@@ -1,76 +1,207 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { rankByPoints } from '@/lib/desperation/scoring'
-import type { BoardPayload, WeekScore } from '@/lib/desperation/types'
+import type { BoardPayload, BoardEntry } from '@/lib/desperation/types'
 import { fmtLockCT } from './format'
-import { WeekScoreLine } from './week-score-line'
+import type { WeekResult } from '@/lib/desperation/types'
+import { WeekStrip, CELL_SIZE, CELL_STYLES } from './week-strip'
 
 interface Props {
   board: BoardPayload
 }
 
 /**
- * Season standings (finalized weeks only) with a live column for the week being
- * viewed. The week cell is X/Y · max for the viewer at all times and for others
- * once the week is locked; a dash until then.
+ * Season standings. Ranked by Season (finalized weeks only). Each row carries a
+ * strip of every week played so far — dots on phones, point pills on wider
+ * screens — and expands to a week-by-week X/Y · points list. Your own row
+ * starts open. Other players' current week stays hidden until the Sunday lock.
  */
 export function StandingsPanel({ board }: Props) {
-  const { week, entries } = board
+  const { entries, currentWeek, weeks } = board
   const ranked = useMemo(() => {
     const rows = rankByPoints(entries.map((e) => ({ entryId: e.id, points: e.seasonPoints })))
     const byId = new Map(entries.map((e) => [e.id, e]))
     return rows.map((r) => ({ ...r, entry: byId.get(r.entryId)! }))
   }, [entries])
 
-  const weekDone = week.status === 'final'
-  const hiddenTitle = `Hidden until ${fmtLockCT(week.lock_at)}`
+  const me = entries.find((e) => e.isMe)
+  const [open, setOpen] = useState<Set<string>>(() => new Set(me ? [me.id] : []))
+  const toggle = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
 
-  const weekCell = (score: WeekScore | null) =>
-    score ? (
-      <WeekScoreLine score={score} />
-    ) : (
-      <span className="text-muted-foreground" title={hiddenTitle}>&mdash;</span>
-    )
+  const current = weeks.find((w) => w.week_number === currentWeek)
+  const currentDone = current?.status === 'final'
+  const hiddenTitle = current ? `Hidden until ${fmtLockCT(current.lock_at)}` : 'Hidden until the week locks'
+
+  // rank | player | strip | season   (phones: strip drops under the player name)
+  const grid = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1fr)_auto_3.5rem] items-center gap-x-2 sm:gap-x-3'
 
   return (
     <div className="space-y-3">
       <div className="overflow-hidden rounded-xl border bg-card">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
-            <tr>
-              <th className="px-2 py-2 text-left font-medium sm:px-3">#</th>
-              <th className="px-2 py-2 text-left font-medium sm:px-3">Player</th>
-              <th className="px-2 py-2 text-right font-medium sm:px-3">Week {week.week_number}</th>
-              <th className="px-2 py-2 text-right font-medium sm:px-3">Season</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ranked.map((r) => (
-              <tr key={r.entryId} className={cn('border-t', r.entry.isMe && 'bg-primary/5')}>
-                <td className="px-2 py-2 tabular-nums text-muted-foreground sm:px-3">
-                  {r.tied ? `T${r.rank}` : r.rank}
-                </td>
-                <td className={cn('max-w-[10rem] truncate px-2 py-2 sm:max-w-none sm:px-3', r.entry.isMe && 'font-semibold text-primary')}>
-                  {r.entry.name}{r.entry.isMe && ' (you)'}
-                </td>
-                <td className="px-2 py-2 text-right sm:px-3">{weekCell(r.entry.score)}</td>
-                <td className="px-2 py-2 text-right font-semibold tabular-nums sm:px-3">{r.points}</td>
-              </tr>
-            ))}
-            {ranked.length === 0 && (
-              <tr><td colSpan={4} className="px-3 py-6 text-center text-muted-foreground">No entries yet</td></tr>
-            )}
-          </tbody>
-        </table>
+        <div className={cn(grid, 'bg-muted/50 px-2 py-2 text-xs uppercase tracking-wide text-muted-foreground sm:px-3')}>
+          <span>#</span>
+          <span>Player</span>
+          <span className="hidden md:block">Weeks</span>
+          <span className="text-right">Season</span>
+        </div>
+
+        {ranked.length === 0 ? (
+          <p className="px-3 py-6 text-center text-sm text-muted-foreground">No entries yet</p>
+        ) : (
+          <ul className="divide-y">
+            {ranked.map((r) => {
+              const isOpen = open.has(r.entryId)
+              return (
+                <StandingsRow
+                  key={r.entryId}
+                  entry={r.entry}
+                  rank={r.tied ? `T${r.rank}` : String(r.rank)}
+                  seasonPoints={r.points}
+                  isOpen={isOpen}
+                  onToggle={() => toggle(r.entryId)}
+                  grid={grid}
+                  hiddenTitle={hiddenTitle}
+                />
+              )
+            })}
+          </ul>
+        )}
       </div>
+
+      <Legend />
+
       <p className="text-xs text-muted-foreground">
-        {weekDone
-          ? `Week ${week.week_number} is final and counted in Season.`
-          : `Week ${week.week_number} points join the Season total when the week's last game ends.`}{' '}
+        {currentWeek !== null && !currentDone
+          ? `Week ${currentWeek} points join the Season total when the week's last game ends.`
+          : 'Season counts every finished week.'}{' '}
         Ties share a rank. There are no tiebreakers.
       </p>
     </div>
+  )
+}
+
+interface RowProps {
+  entry: BoardEntry
+  rank: string
+  seasonPoints: number
+  isOpen: boolean
+  onToggle: () => void
+  grid: string
+  hiddenTitle: string
+}
+
+function StandingsRow({ entry, rank, seasonPoints, isOpen, onToggle, grid, hiddenTitle }: RowProps) {
+  const detailId = `week-detail-${entry.id}`
+  return (
+    <li className={cn(entry.isMe && 'bg-primary/5', isOpen && !entry.isMe && 'bg-muted/30')}>
+      {/* Whole row is a tap target; the button carries keyboard + a11y state */}
+      <div
+        role="presentation"
+        onClick={onToggle}
+        className={cn(grid, 'cursor-pointer px-2 py-2 text-sm transition-colors duration-150 hover:bg-muted/40 sm:px-3')}
+      >
+        <span className="tabular-nums text-muted-foreground">{rank}</span>
+
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls={detailId}
+          onClick={(e) => { e.stopPropagation(); onToggle() }}
+          className={cn(
+            'flex min-w-0 max-w-full items-center gap-1 justify-self-start rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
+            entry.isMe && 'font-semibold text-primary'
+          )}
+        >
+          <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', isOpen && 'rotate-90')} aria-hidden="true" />
+          <span className="truncate">{entry.name}{entry.isMe && ' (you)'}</span>
+        </button>
+
+        <span className="text-right font-semibold tabular-nums md:col-start-4">{seasonPoints}</span>
+
+        <WeekStrip cells={entry.weekly} className="col-start-2 row-start-2 mt-1.5 md:col-start-3 md:row-start-1 md:mt-0" />
+      </div>
+
+      {isOpen && (
+        <div id={detailId} data-testid={detailId} className="px-2 pb-3 pt-1 sm:px-3">
+          {entry.weekly.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No weeks played yet.</p>
+          ) : (
+            <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm md:grid-cols-3 md:gap-x-8 lg:grid-cols-4">
+              {entry.weekly.map((cell) => (
+                <WeekDetailLine key={cell.week_number} weekNumber={cell.week_number} result={cell.result} hiddenTitle={hiddenTitle} />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+/**
+ * One expanded-row line: Week N · X/Y · points · unit, in fixed columns so the
+ * numbers line up down the list. A bust is a red 0 with the same "pts" unit as
+ * a perfect week; the word itself would break the alignment and the red says it.
+ */
+function WeekDetailLine({ weekNumber, result, hiddenTitle }: { weekNumber: number; result: WeekResult | null; hiddenTitle: string }) {
+  return (
+    <li className="grid grid-cols-[auto_1fr_2rem_1.5rem] items-baseline gap-x-1.5 whitespace-nowrap border-b border-dashed border-border/60 py-1 tabular-nums md:grid-cols-[auto_1fr_2.25rem_1.75rem] md:gap-x-2">
+      <span className="text-muted-foreground">
+        <span className="md:hidden">W{weekNumber}</span>
+        <span className="hidden md:inline">Week {weekNumber}</span>
+      </span>
+      {result === null ? (
+        <span className="col-span-3 text-right text-xs text-muted-foreground" title={hiddenTitle}>Hidden until lock</span>
+      ) : result.state === 'no_picks' ? (
+        <>
+          <span className="text-right text-muted-foreground">0 picks</span>
+          <span className="text-right font-semibold text-muted-foreground">0</span>
+          <span />
+        </>
+      ) : (
+        <>
+          <span className="text-right font-medium">{result.right}/{result.counted}</span>
+          <span
+            className={cn(
+              'text-right font-semibold',
+              result.state === 'busted' && 'text-red-600',
+              result.state === 'perfect' && 'text-emerald-700'
+            )}
+          >
+            {result.points}
+          </span>
+          <span className="text-xs text-muted-foreground">{result.pointsLabel}</span>
+        </>
+      )}
+    </li>
+  )
+}
+
+function Legend() {
+  const items: Array<[keyof typeof CELL_STYLES, string]> = [
+    ['perfect', 'Perfect'],
+    ['busted', 'Busted'],
+    ['alive', 'Alive'],
+    ['no_picks', 'No picks'],
+    ['hidden', 'Hidden until lock'],
+  ]
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-muted-foreground" aria-label="Week strip legend">
+      {items.map(([key, label]) => (
+        <li key={key} className="flex items-center gap-1.5">
+          <span aria-hidden="true" className={cn(CELL_SIZE, CELL_STYLES[key], 'md:h-3 md:w-3 md:rounded-[3px]')} />
+          {label}
+        </li>
+      ))}
+    </ul>
   )
 }

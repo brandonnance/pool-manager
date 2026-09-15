@@ -96,7 +96,7 @@ export default async function DesperationPlayerPage({ params }: PageProps) {
     }
   }
 
-  const board = await buildBoard(admin, ctx, current, games)
+  const board = await buildBoard(admin, ctx, current, games, weeks)
   const payload: BoardPayload = {
     ...board,
     currentWeek: current.week_number,

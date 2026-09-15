@@ -15,7 +15,8 @@ import type { JoinClosedReason } from './join'
 export { pickCurrentWeek }
 import { scoreWeek, isTerminal, sumSeasonPoints } from './scoring'
 import { isWeekLocked } from './visibility'
-import type { NdGame, NdWeek, NdPick, Board, BoardEntry } from './types'
+import { stripWeeks, weekCellsForEntry, type StoredWeekScore } from './history'
+import type { NdGame, NdWeek, NdPick, Board, BoardEntry, WeekScore } from './types'
 
 type Admin = SupabaseClient<Database>
 type Tables = Database['public']['Tables']
@@ -376,6 +377,8 @@ export async function buildBoard(
   ctx: EntryContext,
   week: NdWeek,
   games: NdGame[],
+  /** Every week of the season; drives the per-week strip (weeks up to the current one) */
+  weeks: NdWeek[] = [],
   now: Date = new Date()
 ): Promise<Board> {
   const { data: entries } = await admin
@@ -391,16 +394,53 @@ export async function buildBoard(
     ? await admin.from('nd_picks').select('entry_id, game_id, selection').in('entry_id', entryIds).in('game_id', gameIds)
     : { data: [] as Array<{ entry_id: string; game_id: string; selection: string }> }
 
-  // Season total = finalized weeks only (see sumSeasonPoints)
-  const { data: seasonScores } = entryIds.length
+  // Stored week scores: season total (finalized weeks only, see sumSeasonPoints)
+  // and the finished-week cells of each player's strip.
+  const { data: scoreRows } = entryIds.length
     ? await admin
         .from('nd_week_scores')
-        .select('entry_id, points, finalized')
+        .select('entry_id, week_number, points, finalized, correct_picks, qualifying_picks, picks_made, is_perfect')
         .in('entry_id', entryIds)
         .eq('season_year', ctx.ndPool.season_year)
-        .eq('finalized', true)
-    : { data: [] as Array<{ entry_id: string; points: number; finalized: boolean }> }
-  const seasonTotals = sumSeasonPoints(seasonScores ?? [])
+    : { data: [] as StoredWeekScore[] }
+  const seasonTotals = sumSeasonPoints(scoreRows ?? [])
+  const storedByEntry = new Map<string, Map<number, StoredWeekScore>>()
+  for (const r of scoreRows ?? []) {
+    const m = storedByEntry.get(r.entry_id) ?? new Map<number, StoredWeekScore>()
+    m.set(r.week_number, r)
+    storedByEntry.set(r.entry_id, m)
+  }
+
+  // Strip weeks still being played are scored live. The viewed week's games and
+  // picks are already loaded; any other unfinished week (rare) is fetched here.
+  const historyWeeks = stripWeeks(weeks, pickCurrentWeek(weeks, now))
+  const liveByEntry = new Map<string, Map<number, WeekScore>>()
+  const addLive = (weekNumber: number, wkGames: NdGame[], wkPicks: Array<{ entry_id: string; game_id: string; selection: string }>) => {
+    const byEntry = new Map<string, NdPick[]>()
+    for (const p of wkPicks) {
+      const list = byEntry.get(p.entry_id) ?? []
+      list.push({ game_id: p.game_id, selection: p.selection as NdPick['selection'] })
+      byEntry.set(p.entry_id, list)
+    }
+    for (const id of entryIds) {
+      const m = liveByEntry.get(id) ?? new Map<number, WeekScore>()
+      m.set(weekNumber, scoreWeek(byEntry.get(id) ?? [], wkGames))
+      liveByEntry.set(id, m)
+    }
+  }
+  for (const w of historyWeeks) {
+    if (w.status === 'final') continue
+    if (w.week_number === week.week_number) {
+      addLive(w.week_number, games, picks ?? [])
+      continue
+    }
+    const wkGames = await getWeekGames(admin, w.season_year, w.week_number)
+    const wkGameIds = wkGames.map((g) => g.id)
+    const { data: wkPicks } = wkGameIds.length && entryIds.length
+      ? await admin.from('nd_picks').select('entry_id, game_id, selection').in('entry_id', entryIds).in('game_id', wkGameIds)
+      : { data: [] as Array<{ entry_id: string; game_id: string; selection: string }> }
+    addLive(w.week_number, wkGames, wkPicks ?? [])
+  }
 
   // One gate for everything about other entries: locked week → all visible
   const weekVisible = isWeekLocked(week, now)
@@ -424,6 +464,13 @@ export async function buildBoard(
       picks: show ? Object.fromEntries(all.map((p) => [p.game_id, p.selection])) : {},
       score: show ? scoreWeek(all, games) : null,
       seasonPoints: seasonTotals.get(e.id) ?? 0,
+      weekly: weekCellsForEntry({
+        weeks: historyWeeks,
+        stored: storedByEntry.get(e.id) ?? new Map(),
+        live: liveByEntry.get(e.id) ?? new Map(),
+        isMe,
+        now,
+      }),
     }
   })
 

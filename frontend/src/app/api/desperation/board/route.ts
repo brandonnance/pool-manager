@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const board = await buildBoard(admin, ctx, week, games)
+    const board = await buildBoard(admin, ctx, week, games, weeks)
     return NextResponse.json({
       ...board,
       currentWeek: current?.week_number ?? null,

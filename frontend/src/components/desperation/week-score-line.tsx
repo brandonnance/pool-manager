@@ -2,10 +2,10 @@
 
 import { cn } from '@/lib/utils'
 import { summarizeWeekScore } from '@/lib/desperation/scoring'
-import type { WeekScore } from '@/lib/desperation/types'
+import type { WeekScore, WeekResult } from '@/lib/desperation/types'
 
-interface Props {
-  score: WeekScore
+interface SummaryProps {
+  summary: WeekResult & { voided?: number }
   className?: string
 }
 
@@ -17,8 +17,8 @@ interface Props {
  *   no picks → 0 picks · 0
  * Voided picks (tie / canceled) are dropped from the denominator and noted.
  */
-export function WeekScoreLine({ score, className }: Props) {
-  const s = summarizeWeekScore(score)
+export function WeekSummaryLine({ summary: s, className }: SummaryProps) {
+  const voided = s.voided ?? 0
   return (
     <span className={cn('inline-flex items-baseline gap-1.5 whitespace-nowrap tabular-nums', className)}>
       {s.state === 'no_picks' ? (
@@ -26,7 +26,7 @@ export function WeekScoreLine({ score, className }: Props) {
       ) : (
         <span>
           <span className="font-medium">{s.right}/{s.counted}</span>
-          {s.voided > 0 && <span className="ml-1 text-xs text-muted-foreground">({s.voided} voided)</span>}
+          {voided > 0 && <span className="ml-1 text-xs text-muted-foreground">({voided} voided)</span>}
         </span>
       )}
       <span className="text-muted-foreground">·</span>
@@ -44,4 +44,14 @@ export function WeekScoreLine({ score, className }: Props) {
       </span>
     </span>
   )
+}
+
+interface ScoreProps {
+  score: WeekScore
+  className?: string
+}
+
+/** WeekSummaryLine for a live WeekScore. */
+export function WeekScoreLine({ score, className }: ScoreProps) {
+  return <WeekSummaryLine summary={summarizeWeekScore(score)} className={className} />
 }

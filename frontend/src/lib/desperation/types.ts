@@ -73,6 +73,26 @@ export interface WeekScore {
 
 export type EntryWeekState = 'no_picks' | 'alive' | 'busted' | 'perfect'
 
+/** Display-ready outcome of one entry's week: "right/counted · points label". */
+export interface WeekResult {
+  state: EntryWeekState
+  /** Correct picks */
+  right: number
+  /** Picks that count (voided ties/cancellations excluded) */
+  counted: number
+  /** Final points once decided; max still possible while alive; 0 when busted */
+  points: number
+  pointsLabel: 'max' | 'pts'
+}
+
+/** One week in a player's season strip. `result` is null while hidden from the viewer. */
+export interface WeekCell {
+  week_number: number
+  /** true once the week's last game has ended */
+  final: boolean
+  result: WeekResult | null
+}
+
 /** One row of the week board, already visibility-gated for the viewer. */
 export interface BoardEntry {
   id: string
@@ -86,6 +106,8 @@ export interface BoardEntry {
   score: WeekScore | null
   /** Sum of finalized weeks only */
   seasonPoints: number
+  /** Every week up to and including the current one, oldest first. Gated per week like `score`. */
+  weekly: WeekCell[]
 }
 
 export interface Board {

@@ -143,6 +143,8 @@ pool-manager/
 | `frontend/src/app/(dashboard)/settings/page.tsx` | Account settings page |
 | `frontend/src/components/auth/user-dropdown.tsx` | Header user dropdown |
 | `frontend/src/lib/desperation/server.ts` | NFL Desperation: token auth, ESPN sync, `buildBoard()` visibility gating |
+| `frontend/src/lib/desperation/history.ts` | NFL Desperation: per-week season strip cells (`weekCellsForEntry`), same lock gating as the board |
+| `frontend/src/components/desperation/standings-panel.tsx` | NFL Desperation standings: ranked list, week strip per player, tap-to-expand week lines |
 | `frontend/src/lib/supabase/admin.ts` | Service-role client (server only; callers do their own authz) |
 | `frontend/src/app/desperation/[slug]/e/[token]/page.tsx` | NFL Desperation player page (Picks / Board / Standings) |
 
@@ -253,4 +255,5 @@ The MCP server is configured in `.mcp.json`. Use these tools:
 - Org roles: `admin` (full control) or `member` (read-only) - note: renamed from previous "commissioner" terminology
 - Pool types in `pools_type_check`: bowl_buster, squares, golf, march_madness, nfl_desperation — extend the constraint when adding a type
 - NFL Desperation players have NO auth account: each `nd_entries.access_token` is a private URL. Other players' picks, counts, and scores are read only through `buildBoard()`, which hides ALL of them until the Sunday-noon-CT week lock; season totals sum finalized weeks only
+- NFL Desperation standings show a week strip per player (`BoardEntry.weekly`, weeks ≤ current, never future): finished weeks from `nd_week_scores`, unfinished weeks scored live; each week cell obeys the same lock gate (`result: null` = hidden). Dots on phones, point pills from `md` up
 - Pool roles: `commissioner` (manage pool) or `member` (participate only) - stored in `pool_memberships.role`
