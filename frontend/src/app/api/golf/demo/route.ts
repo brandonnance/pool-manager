@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
   // Verify user is commissioner of the pool
   const { data: poolMembership } = await supabase
     .from('pool_memberships')
-    .select('role')
+    .select('role, status')
     .eq('pool_id', poolId)
     .eq('user_id', user.id)
     .single()
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     .eq('id', poolId)
     .single()
 
-  let isCommissioner = poolMembership?.role === 'commissioner'
+  let isCommissioner = (poolMembership?.role === 'commissioner' && poolMembership?.status === 'approved')
   
   if (!isCommissioner && pool?.org_id) {
     const { data: orgMembership } = await supabase

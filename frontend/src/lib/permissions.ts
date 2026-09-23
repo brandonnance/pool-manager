@@ -21,11 +21,18 @@ export function checkOrgAdmin(
   return orgMembership?.role === 'admin' || isSuperAdmin
 }
 
+/**
+ * `status` is required so every caller selects it: a pending row can carry
+ * role='commissioner' and must never grant commissioner access.
+ */
 export function checkPoolCommissioner(
-  poolMembership?: { role?: string | null } | null,
+  poolMembership?: { role?: string | null; status: string | null } | null,
   isOrgAdmin = false
 ): boolean {
-  return poolMembership?.role === 'commissioner' || isOrgAdmin
+  return (
+    (poolMembership?.role === 'commissioner' && poolMembership.status === 'approved') ||
+    isOrgAdmin
+  )
 }
 
 /**

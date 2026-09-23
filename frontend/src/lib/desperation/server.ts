@@ -133,7 +133,7 @@ export async function requireCommissioner(admin: Admin, ndPoolId: string): Promi
   const [{ data: profile }, { data: orgMembership }, { data: poolMembership }] = await Promise.all([
     session.from('profiles').select('is_super_admin, display_name').eq('id', user.id).single(),
     session.from('org_memberships').select('role').eq('org_id', pool.org_id).eq('user_id', user.id).maybeSingle(),
-    session.from('pool_memberships').select('role').eq('pool_id', pool.id).eq('user_id', user.id).maybeSingle(),
+    session.from('pool_memberships').select('role, status').eq('pool_id', pool.id).eq('user_id', user.id).maybeSingle(),
   ])
   const isSuperAdmin = checkSuperAdmin(profile)
   const isOrgAdmin = checkOrgAdmin(orgMembership, isSuperAdmin)

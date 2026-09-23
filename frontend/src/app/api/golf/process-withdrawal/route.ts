@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
 
     const { data: poolMembership } = await supabase
       .from('pool_memberships')
-      .select('role')
+      .select('role, status')
       .eq('pool_id', poolId)
       .eq('user_id', user.id)
       .single()
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
       .eq('user_id', user.id)
       .single()
 
-    const isCommissioner = poolMembership?.role === 'commissioner' || orgMembership?.role === 'admin'
+    const isCommissioner = (poolMembership?.role === 'commissioner' && poolMembership?.status === 'approved') || orgMembership?.role === 'admin'
 
     if (!isCommissioner) {
       return NextResponse.json({ error: 'Must be commissioner' }, { status: 403 })

@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
     const [{ data: profile }, { data: orgMembership }, { data: poolMembership }] = await Promise.all([
       supabase.from('profiles').select('is_super_admin').eq('id', user.id).single(),
       supabase.from('org_memberships').select('role').eq('org_id', mmPool.pools.org_id).eq('user_id', user.id).single(),
-      supabase.from('pool_memberships').select('role').eq('pool_id', mmPool.pool_id).eq('user_id', user.id).single(),
+      supabase.from('pool_memberships').select('role, status').eq('pool_id', mmPool.pool_id).eq('user_id', user.id).single(),
     ])
 
     const isSuperAdmin = checkSuperAdmin(profile)
