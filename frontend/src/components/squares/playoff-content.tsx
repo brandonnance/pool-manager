@@ -503,8 +503,8 @@ function SimplePlayoffGameCard({
         const winnerName = square?.participant_name ?? null
         if (!winnerName) return null
         return (
-          <div className={`mt-2 pt-2 border-t text-center text-xs ${isFinal ? 'border-emerald-200' : 'border-amber-200'}`}>
-            <span className={`inline-block px-2 py-0.5 rounded-full font-medium ${isFinal ? 'bg-emerald-50 text-emerald-700' : 'bg-emerald-100 text-emerald-700'}`}>
+          <div className={`mt-2 pt-2 border-t text-center text-xs ${isFinal ? 'border-ledger/30' : 'border-amber-200'}`}>
+            <span className={`inline-block px-2 py-0.5 rounded-full font-medium ${isFinal ? 'bg-ledger-tint text-ledger' : 'bg-ledger-tint text-ledger'}`}>
               {winnerName}
             </span>
           </div>

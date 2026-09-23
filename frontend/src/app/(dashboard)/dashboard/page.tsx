@@ -30,6 +30,7 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { PoolStatusTag } from '@/components/pools/pool-status-tag'
 import { Button } from '@/components/ui/button'
 import { CreateOrgButton } from '@/components/orgs/create-org-button'
 import { isArchived } from '@/lib/pools/archive'
@@ -246,38 +247,20 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Welcome back! Here&apos;s an overview of your pools.
+      {/* Masthead with a one-line tally instead of stat tiles */}
+      <div className="border-b border-rule pb-4">
+        <h1 className="font-display text-5xl leading-none">Your pools</h1>
+        <p className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-ink-muted">
+          <span><span className="numeral text-2xl text-ink">{activePools}</span> accepting entries</span>
+          <span><span className="numeral text-2xl text-ink">{totalPools}</span> total</span>
+          <span>
+            <span className="numeral text-2xl text-ink">{orgsWithPools.length}</span>{' '}
+            organization{orgsWithPools.length !== 1 ? 's' : ''}
+          </span>
+          {discoverableCount > 0 && (
+            <span className="font-semibold text-ledger">+{discoverableCount} open to join</span>
+          )}
         </p>
-      </div>
-
-      {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="border-l-4 border-l-primary">
-          <CardContent className="p-6">
-            <div className="text-sm font-medium text-muted-foreground">Organizations</div>
-            <div className="mt-2 text-3xl font-bold text-foreground">{orgsWithPools.length}</div>
-          </CardContent>
-        </Card>
-        <Card className="border-l-4 border-l-accent">
-          <CardContent className="p-6">
-            <div className="text-sm font-medium text-muted-foreground">Active Pools</div>
-            <div className="mt-2 text-3xl font-bold text-foreground">{activePools}</div>
-          </CardContent>
-        </Card>
-        <Card className="border-l-4 border-l-primary">
-          <CardContent className="p-6">
-            <div className="text-sm font-medium text-muted-foreground">Total Pools</div>
-            <div className="mt-2 text-3xl font-bold text-foreground">{totalPools}</div>
-            {discoverableCount > 0 && (
-              <div className="mt-1 text-sm text-primary font-medium">
-                +{discoverableCount} available to join
-              </div>
-            )}
-          </CardContent>
-        </Card>
       </div>
 
       {/* Pools grouped by Organization */}
@@ -295,9 +278,9 @@ export default async function DashboardPage() {
       ) : (
         orgsWithPools.map((org) => (
           <Card key={org.id} className="overflow-hidden">
-            <CardHeader className="bg-muted/50 flex flex-row items-center justify-between py-4">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-rule bg-paper-shade py-4">
               <div className="flex items-center gap-3">
-                <Link href={`/orgs/${org.id}`} className="text-lg font-semibold text-foreground hover:text-primary transition-colors">
+                <Link href={`/orgs/${org.id}`} className="text-lg font-bold text-ink underline-offset-4 hover:underline">
                   {org.name}
                 </Link>
                 <Badge variant={org.role === 'admin' ? 'default' : 'secondary'}>
@@ -310,7 +293,7 @@ export default async function DashboardPage() {
                 </Button>
               )}
             </CardHeader>
-            <div className="divide-y divide-border">
+            <div className="divide-y divide-rule">
               {org.pools.length === 0 ? (
                 <div className="px-6 py-6 text-center text-muted-foreground text-sm">
                   No pools in this organization yet.
@@ -320,47 +303,28 @@ export default async function DashboardPage() {
                   <Link
                     key={pool.id}
                     href={`/pools/${pool.id}`}
-                    className="block px-6 py-4 hover:bg-muted/50 transition-colors"
+                    className="block px-6 py-4 transition-colors hover:bg-paper-shade"
                   >
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="text-sm font-medium text-foreground">{pool.name}</div>
+                        <div className="font-semibold text-ink">{pool.name}</div>
                         {pool.season_label && (
                           <div className="text-sm text-muted-foreground">{pool.season_label}</div>
                         )}
                       </div>
                       <div className="flex items-center gap-2">
                         {pool.pending_count !== undefined && pool.pending_count > 0 && (
-                          <Badge variant="outline" className="border-orange-500 bg-orange-50 text-orange-700">
+                          <Badge variant="outline" className="border-ink bg-hl-orange text-ink">
                             {pool.pending_count} pending
                           </Badge>
                         )}
                         {pool.membership_status === 'discoverable' && (
-                          <Badge className="bg-accent text-accent-foreground">Join</Badge>
+                          <Badge>Join</Badge>
                         )}
                         {pool.membership_status === 'pending' && (
-                          <Badge variant="outline" className="border-yellow-500 text-yellow-600">Pending</Badge>
+                          <Badge variant="outline" className="border-dashed border-field text-ink-muted">Request pending</Badge>
                         )}
-                        <Badge
-                          variant={
-                            pool.status === 'open' ? 'default' :
-                            pool.status === 'locked' ? 'default' :
-                            pool.status === 'completed' ? 'secondary' :
-                            'outline'
-                          }
-                          className={
-                            pool.status === 'open' ? 'bg-green-600' :
-                            pool.status === 'locked' ? 'bg-blue-600' :
-                            pool.status === 'draft' ? 'border-yellow-500 text-yellow-600' :
-                            ''
-                          }
-                        >
-                          {pool.status === 'locked' ? 'In Progress' :
-                           pool.status === 'completed' ? 'Completed' :
-                           pool.status === 'open' ? 'Accepting Entries' :
-                           pool.status === 'draft' ? 'Draft' :
-                           pool.status}
-                        </Badge>
+                        <PoolStatusTag status={pool.status} />
                       </div>
                     </div>
                   </Link>

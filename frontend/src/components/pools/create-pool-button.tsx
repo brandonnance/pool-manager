@@ -408,7 +408,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                   <FormItem>
                     <FormLabel>Season Label (optional)</FormLabel>
                     <FormControl>
-                      <Input placeholder="2024-2025" {...field} />
+                      <Input placeholder="e.g. 2026 season" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -565,7 +565,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                         className={`font-mono text-sm ${
                           slugError ? 'border-destructive' :
                           slugAvailable === false ? 'border-destructive' :
-                          slugAvailable === true ? 'border-green-500' : ''
+                          slugAvailable === true ? 'border-ledger' : ''
                         }`}
                       />
                       {checkingSlug && (
@@ -579,7 +579,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                         This slug is already taken. Try a different one.
                       </div>
                     ) : slugAvailable === true ? (
-                      <div className="text-xs text-green-600">
+                      <div className="text-xs text-ledger">
                         This slug is available!
                       </div>
                     ) : (
@@ -622,7 +622,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                         className={`font-mono text-sm ${
                           slugError ? 'border-destructive' :
                           slugAvailable === false ? 'border-destructive' :
-                          slugAvailable === true ? 'border-green-500' : ''
+                          slugAvailable === true ? 'border-ledger' : ''
                         }`}
                       />
                       {checkingSlug && (
@@ -636,7 +636,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                         This slug is already taken. Try a different one.
                       </div>
                     ) : slugAvailable === true ? (
-                      <div className="text-xs text-green-600">
+                      <div className="text-xs text-ledger">
                         This slug is available!
                       </div>
                     ) : (
@@ -663,7 +663,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                         className={`font-mono text-sm ${
                           slugError ? 'border-destructive' :
                           slugAvailable === false ? 'border-destructive' :
-                          slugAvailable === true ? 'border-green-500' : ''
+                          slugAvailable === true ? 'border-ledger' : ''
                         }`}
                       />
                       {checkingSlug && (
@@ -677,7 +677,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                         This slug is already taken. Try a different one.
                       </div>
                     ) : slugAvailable === true ? (
-                      <div className="text-xs text-green-600">
+                      <div className="text-xs text-ledger">
                         This slug is available!
                       </div>
                     ) : (

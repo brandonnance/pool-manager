@@ -35,7 +35,7 @@ export function EntryRequestActions({ entryId, entryName }: EntryRequestActionsP
       <Button
         size="sm"
         variant="ghost"
-        className="h-8 w-8 p-0 text-green-600 hover:text-green-700 hover:bg-green-50"
+        className="h-8 w-8 p-0 text-ledger hover:text-ledger hover:bg-ledger-tint"
         onClick={() => handleAction('approved')}
         disabled={isProcessing}
         title={`Approve ${entryName}`}
@@ -45,7 +45,7 @@ export function EntryRequestActions({ entryId, entryName }: EntryRequestActionsP
       <Button
         size="sm"
         variant="ghost"
-        className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
+        className="h-8 w-8 p-0 text-stamp hover:text-stamp hover:bg-stamp/5"
         onClick={() => handleAction('denied')}
         disabled={isProcessing}
         title={`Deny ${entryName}`}

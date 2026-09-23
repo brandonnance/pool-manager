@@ -106,7 +106,7 @@ export function UserActions({
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className={isDeactivated ? 'text-green-600' : 'text-red-600'}>
+            <DialogTitle className={isDeactivated ? 'text-ledger' : 'text-stamp'}>
               {isDeactivated ? 'Reactivate User' : 'Deactivate User'}
             </DialogTitle>
             <DialogDescription className="text-base">

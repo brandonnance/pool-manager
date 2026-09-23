@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Lock, Clock } from 'lucide-react'
+import { Clock } from 'lucide-react'
+import { Stamp } from '@/components/brand/stamp'
 import { cn } from '@/lib/utils'
 import { gameLockAt } from '@/lib/desperation/visibility'
 import type { NdGame, NdWeek } from '@/lib/desperation/types'
@@ -29,9 +30,9 @@ export function LockCountdown({ week, games, className }: Props) {
 
   if (open.length === 0) {
     return (
-      <div className={cn('flex items-center gap-2 text-sm text-muted-foreground', className)}>
-        <Lock className="size-4" />
-        <span>All picks locked for this week</span>
+      <div className={cn('flex items-center gap-3 text-sm text-ink-muted', className)}>
+        <Stamp className="text-lg" tilt={-2}>Locked</Stamp>
+        <span>All picks are in for this week.</span>
       </div>
     )
   }
@@ -49,10 +50,10 @@ export function LockCountdown({ week, games, className }: Props) {
       : `${lockingNow.length} games lock`
 
   return (
-    <div className={cn('flex items-center gap-2 text-sm', urgent ? 'text-orange-600' : 'text-muted-foreground', className)}>
+    <div className={cn('flex items-center gap-2 text-sm', urgent ? 'text-stamp' : 'text-ink-muted', className)}>
       <Clock className="size-4 shrink-0" />
       <span>
-        {what} in <span className="font-semibold tabular-nums text-foreground">{fmtCountdown(remaining)}</span>
+        {what} in <span className={cn('numeral text-xl', urgent ? 'text-stamp' : 'text-ink')}>{fmtCountdown(remaining)}</span>
         {isWeekLock && <span className="hidden sm:inline"> · {fmtLockCT(week.lock_at)}</span>}
       </span>
     </div>

@@ -12,7 +12,7 @@ import {
 export function AdminDropdown() {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex items-center gap-1 text-primary-foreground/80 hover:text-primary-foreground hover:bg-white/10 px-4 py-2 rounded-md text-sm font-medium transition-colors">
+      <DropdownMenuTrigger className="-mb-px flex items-center gap-1 border-b-[3px] border-transparent px-3 text-sm font-semibold text-ink-muted transition-colors hover:text-ink">
         Admin
         <ChevronDown className="h-4 w-4" />
       </DropdownMenuTrigger>

@@ -47,7 +47,7 @@ export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProp
         row.original.deactivated_at ? (
           <Badge variant="destructive">Deactivated</Badge>
         ) : (
-          <Badge variant="default" className="bg-green-600">Active</Badge>
+          <Badge variant="default" className="bg-ledger">Active</Badge>
         ),
     },
     {
@@ -114,7 +114,7 @@ export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProp
               {user.deactivated_at ? (
                 <Badge variant="destructive">Deactivated</Badge>
               ) : (
-                <Badge variant="default" className="bg-green-600">Active</Badge>
+                <Badge variant="default" className="bg-ledger">Active</Badge>
               )}
               {user.is_super_admin && (
                 <Badge variant="secondary">Super Admin</Badge>

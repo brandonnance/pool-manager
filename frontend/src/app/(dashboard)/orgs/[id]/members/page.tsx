@@ -128,8 +128,8 @@ export default async function OrgMembersPage({ params }: PageProps) {
       {/* Header */}
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Manage Members</h1>
-          <p className="text-gray-600 mt-1">
+          <h1 className="text-2xl font-bold text-ink">Manage Members</h1>
+          <p className="text-ink-muted mt-1">
             {adminCount} admin{adminCount !== 1 ? 's' : ''} &middot; {memberCount} member{memberCount !== 1 ? 's' : ''}
           </p>
         </div>
@@ -145,15 +145,15 @@ export default async function OrgMembersPage({ params }: PageProps) {
 
       {/* Admins Section */}
       <div className="mb-8">
-        <h2 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-ink mb-3 flex items-center gap-2">
           Admins
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
             {adminCount}
           </span>
         </h2>
         {adminCount === 0 ? (
-          <div className="text-center py-8 bg-white rounded-lg shadow">
-            <p className="text-gray-600">No admins found.</p>
+          <div className="text-center py-8 bg-paper rounded-lg shadow">
+            <p className="text-ink-muted">No admins found.</p>
           </div>
         ) : (
           <>
@@ -163,9 +163,9 @@ export default async function OrgMembersPage({ params }: PageProps) {
                 const userProfile = profileMap.get(membership.user_id)
                 const isCurrentUser = membership.user_id === user.id
                 return (
-                  <div key={membership.id} className="bg-white rounded-lg shadow p-4 space-y-3">
+                  <div key={membership.id} className="bg-paper rounded-lg shadow p-4 space-y-3">
                     <div className="flex justify-between items-start">
-                      <div className="font-medium text-gray-900">
+                      <div className="font-medium text-ink">
                         {userProfile?.display_name || 'Unknown User'}
                         {isCurrentUser && (
                           <span className="ml-2 text-xs text-muted-foreground">(you)</span>
@@ -195,36 +195,36 @@ export default async function OrgMembersPage({ params }: PageProps) {
             </div>
 
             {/* Desktop Table View */}
-            <div className="hidden md:block bg-white rounded-lg shadow overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
+            <div className="hidden md:block bg-paper rounded-lg shadow overflow-x-auto">
+              <table className="min-w-full divide-y divide-rule">
+                <thead className="bg-paper-shade">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       User
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       Joined
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
+                <tbody className="bg-paper divide-y divide-rule">
                   {memberships?.filter(m => m.role === 'admin').map((membership) => {
                     const userProfile = profileMap.get(membership.user_id)
                     const isCurrentUser = membership.user_id === user.id
                     return (
                       <tr key={membership.id}>
                         <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-gray-900">
+                          <div className="text-sm font-medium text-ink">
                             {userProfile?.display_name || 'Unknown User'}
                             {isCurrentUser && (
-                              <span className="ml-2 text-xs text-gray-500">(you)</span>
+                              <span className="ml-2 text-xs text-ink-muted">(you)</span>
                             )}
                           </div>
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                           {membership.created_at
                             ? new Date(membership.created_at).toLocaleDateString()
                             : '-'}
@@ -253,15 +253,15 @@ export default async function OrgMembersPage({ params }: PageProps) {
 
       {/* Members Section */}
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-ink mb-3 flex items-center gap-2">
           Members
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-paper-shade text-ink">
             {memberCount}
           </span>
         </h2>
         {memberCount === 0 ? (
-          <div className="text-center py-8 bg-white rounded-lg shadow">
-            <p className="text-gray-600">No members yet. Share a pool invite link to add members.</p>
+          <div className="text-center py-8 bg-paper rounded-lg shadow">
+            <p className="text-ink-muted">No members yet. Share a pool invite link to add members.</p>
           </div>
         ) : (
           <>
@@ -270,9 +270,9 @@ export default async function OrgMembersPage({ params }: PageProps) {
               {memberships?.filter(m => m.role === 'member').map((membership) => {
                 const userProfile = profileMap.get(membership.user_id)
                 return (
-                  <div key={membership.id} className="bg-white rounded-lg shadow p-4 space-y-3">
+                  <div key={membership.id} className="bg-paper rounded-lg shadow p-4 space-y-3">
                     <div className="flex justify-between items-start">
-                      <div className="font-medium text-gray-900">
+                      <div className="font-medium text-ink">
                         {userProfile?.display_name || 'Unknown User'}
                       </div>
                       <span className="text-xs text-muted-foreground">
@@ -299,32 +299,32 @@ export default async function OrgMembersPage({ params }: PageProps) {
             </div>
 
             {/* Desktop Table View */}
-            <div className="hidden md:block bg-white rounded-lg shadow overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
+            <div className="hidden md:block bg-paper rounded-lg shadow overflow-x-auto">
+              <table className="min-w-full divide-y divide-rule">
+                <thead className="bg-paper-shade">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       User
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       Joined
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
+                <tbody className="bg-paper divide-y divide-rule">
                   {memberships?.filter(m => m.role === 'member').map((membership) => {
                     const userProfile = profileMap.get(membership.user_id)
                     return (
                       <tr key={membership.id}>
                         <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-gray-900">
+                          <div className="text-sm font-medium text-ink">
                             {userProfile?.display_name || 'Unknown User'}
                           </div>
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                           {membership.created_at
                             ? new Date(membership.created_at).toLocaleDateString()
                             : '-'}

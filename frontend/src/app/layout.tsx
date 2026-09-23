@@ -1,28 +1,30 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { League_Gothic, Libre_Franklin } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Display + numerals: condensed American gothic of the sports page.
+const leagueGothic = League_Gothic({
+  variable: "--font-league",
   subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+// Everything you read or tap.
+const libreFranklin = Libre_Franklin({
+  variable: "--font-franklin",
   subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
   title: "BN Pools",
-  description: "Bowl pool management for friends and family",
+  description: "Squares, pick'em, and bracket pools for your group — no spreadsheets, no group-text scorekeeping.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: "cover", // Enable safe-area-inset CSS vars for iOS
+  themeColor: "#1f5c3d",
 };
 
 export default function RootLayout({
@@ -31,12 +33,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
+    // Font variables live on <html> so html/body can resolve them.
+    <html lang="en" className={`${leagueGothic.variable} ${libreFranklin.variable}`}>
+      <body className="font-sans antialiased">
         {children}
-        <Toaster position="top-center" richColors />
+        <Toaster position="top-center" />
       </body>
     </html>
   );

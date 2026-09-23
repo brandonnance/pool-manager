@@ -49,10 +49,10 @@ export function PicksPanel({ week, games, picks, saving, now, onPick }: Props) {
 
   return (
     <div className="pb-24">
-      <div className="mb-4 flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+      <div className="mb-4 flex items-start gap-2 rounded-md border border-rule bg-paper-shade px-3 py-2 text-sm text-ink-muted">
         <Info className="mt-0.5 size-3.5 shrink-0" />
         <p>
-          <span className="font-medium text-foreground">Picks save automatically.</span> Tap a team to pick it, tap it again to
+          <span className="font-semibold text-ink">Picks save automatically.</span> Tap a team to pick it, tap it again to
           clear. There&apos;s no submit button. Each game locks at kickoff, and everything locks Sunday at noon Central.
         </p>
       </div>
@@ -62,7 +62,7 @@ export function PicksPanel({ week, games, picks, saving, now, onPick }: Props) {
             <h3 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {grp.label}
             </h3>
-            <div className="grid gap-2 md:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 md:grid-cols-2">
               {grp.games.map((g) => (
                 <GameCard
                   key={g.id}
@@ -79,36 +79,36 @@ export function PicksPanel({ week, games, picks, saving, now, onPick }: Props) {
       </div>
 
       {/* Sticky summary */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 pb-[env(safe-area-inset-bottom)]">
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t-2 border-ink bg-paper pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3 md:max-w-4xl">
           <div className="flex items-center gap-2">
             <Flame
               className={cn(
                 'size-5',
                 summary.state === 'busted'
-                  ? 'text-muted-foreground/50'
-                  : count >= 8 ? 'text-orange-500' : count >= 4 ? 'text-amber-500' : 'text-muted-foreground'
+                  ? 'text-ink-muted/50'
+                  : count >= 4 ? 'text-stamp' : 'text-ink-muted'
               )}
             />
             <div>
-              <div className="text-sm font-semibold tabular-nums">
+              <div className="text-base font-bold tabular-nums">
                 {summary.state === 'no_picks' ? '0 picks' : (
                   <>
-                    {summary.right}/{count} <span className="font-normal text-muted-foreground">right</span>
-                    {summary.voided > 0 && <span className="ml-1 text-xs font-normal text-muted-foreground">({summary.voided} voided)</span>}
+                    {summary.right}/{count} <span className="font-normal text-ink-muted">right</span>
+                    {summary.voided > 0 && <span className="ml-1 text-xs font-normal text-ink-muted">({summary.voided} voided)</span>}
                   </>
                 )}
               </div>
-              <div className={cn('text-xs', summary.state === 'busted' ? 'text-red-600' : summary.state === 'perfect' ? 'text-emerald-700' : 'text-muted-foreground')}>
+              <div className={cn('text-sm', summary.state === 'busted' ? 'text-stamp' : summary.state === 'perfect' ? 'font-semibold text-ledger' : 'text-ink-muted')}>
                 {STATE_TEXT[summary.state]}
               </div>
             </div>
           </div>
           <div className="text-right">
-            <div className={cn('text-2xl font-bold tabular-nums leading-none', summary.state === 'busted' && 'text-red-600', summary.state === 'perfect' && 'text-emerald-700')}>
+            <div className={cn('numeral text-4xl', summary.state === 'busted' && 'text-stamp', summary.state === 'perfect' && 'text-ledger')}>
               {summary.points}
             </div>
-            <div className={cn('text-xs', summary.state === 'busted' ? 'text-red-600' : 'text-muted-foreground')}>
+            <div className={cn('text-xs', summary.state === 'busted' ? 'text-stamp' : 'text-ink-muted')}>
               {summary.state === 'busted' ? 'busted' : summary.pointsLabel === 'max' ? 'max pts' : 'pts'}
             </div>
           </div>

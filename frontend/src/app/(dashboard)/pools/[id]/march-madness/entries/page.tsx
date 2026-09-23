@@ -211,7 +211,7 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="rounded-md border bg-white">
+            <div className="rounded-md border bg-paper">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -368,7 +368,7 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
                           <TableCell>
                             <Badge
                               variant={entry.eliminated ? 'secondary' : 'default'}
-                              className={entry.eliminated ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}
+                              className={entry.eliminated ? 'bg-stamp/10 text-stamp' : 'bg-ledger-tint text-ledger'}
                             >
                               {entry.eliminated ? 'Eliminated' : 'Alive'}
                             </Badge>

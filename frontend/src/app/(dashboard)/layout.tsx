@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server'
 import { UserDropdown } from '@/components/auth/user-dropdown'
 import { MobileNav } from '@/components/nav/mobile-nav'
 import { AdminDropdown } from '@/components/admin/admin-dropdown'
+import { MainNav } from '@/components/nav/main-nav'
+import { Wordmark } from '@/components/brand/wordmark'
 
 export default async function DashboardLayout({
   children,
@@ -33,36 +35,24 @@ export default async function DashboardLayout({
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="bg-primary text-primary-foreground shadow-lg">
+      <div className="pad-binding" />
+      <header className="border-b border-rule bg-paper">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center py-4">
-            <div className="flex items-center space-x-4 md:space-x-8">
+          <div className="flex min-h-16 items-stretch justify-between gap-4">
+            <div className="flex items-center gap-3 md:gap-8">
               <MobileNav isSuperAdmin={profile?.is_super_admin || false} />
-              <Link href="/dashboard" className="text-xl font-bold flex items-center gap-2">
-                <span className="bg-white text-primary px-2 py-0.5 rounded font-black">BN</span>
-                <span>Pools</span>
+              <Link href="/dashboard" aria-label="Dashboard" className="flex items-center">
+                <Wordmark />
               </Link>
-              <nav className="hidden md:flex space-x-1">
-                <Link
-                  href="/dashboard"
-                  className="text-primary-foreground/80 hover:text-primary-foreground hover:bg-white/10 px-4 py-2 rounded-md text-sm font-medium transition-colors"
-                >
-                  Dashboard
-                </Link>
-                <Link
-                  href="/orgs"
-                  className="text-primary-foreground/80 hover:text-primary-foreground hover:bg-white/10 px-4 py-2 rounded-md text-sm font-medium transition-colors"
-                >
-                  Organizations
-                </Link>
-                {profile?.is_super_admin && <AdminDropdown />}
-              </nav>
+              <MainNav>{profile?.is_super_admin && <AdminDropdown />}</MainNav>
             </div>
-            <UserDropdown
-              displayName={profile?.display_name || null}
-              email={user.email || ''}
-              isSuperAdmin={profile?.is_super_admin || false}
-            />
+            <div className="flex items-center">
+              <UserDropdown
+                displayName={profile?.display_name || null}
+                email={user.email || ''}
+                isSuperAdmin={profile?.is_super_admin || false}
+              />
+            </div>
           </div>
         </div>
       </header>

@@ -198,7 +198,7 @@ export function AddOrgMemberButton({ poolId, orgMembers }: AddOrgMemberButtonPro
           )}
 
           {successMessage && (
-            <Alert className="mb-4 border-green-200 bg-green-50 text-green-800">
+            <Alert className="mb-4 border-ledger/30 bg-ledger-tint text-ledger">
               <AlertDescription>{successMessage}</AlertDescription>
             </Alert>
           )}

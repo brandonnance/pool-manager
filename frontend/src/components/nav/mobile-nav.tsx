@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Menu } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Wordmark } from '@/components/brand/wordmark'
 import {
   Sheet,
   SheetContent,
@@ -29,50 +30,50 @@ export function MobileNav({ isSuperAdmin }: MobileNavProps) {
         <Button
           variant="ghost"
           size="icon"
-          className="md:hidden text-primary-foreground hover:bg-white/10"
+          className="-ml-2 text-ink md:hidden"
         >
-          <Menu className="h-6 w-6" />
-          <span className="sr-only">Toggle menu</span>
+          <Menu className="size-6" />
+          <span className="sr-only">Open menu</span>
         </Button>
       </SheetTrigger>
-      <SheetContent side="left" className="w-[280px] bg-primary text-primary-foreground border-primary-foreground/20">
-        <SheetHeader>
-          <SheetTitle className="text-primary-foreground flex items-center gap-2">
-            <span className="bg-white text-primary px-2 py-0.5 rounded font-black">BN</span>
-            <span>Pools</span>
+      <SheetContent side="left" className="w-[280px] border-rule bg-paper text-ink">
+        <div className="pad-binding -mx-0" />
+        <SheetHeader className="border-b-4 border-double border-ink">
+          <SheetTitle>
+            <Wordmark />
           </SheetTitle>
         </SheetHeader>
         <nav className="flex flex-col gap-1 mt-6">
           <Link
             href="/dashboard"
             onClick={handleLinkClick}
-            className="text-primary-foreground/90 hover:text-primary-foreground hover:bg-white/10 px-4 py-3 rounded-md text-base font-medium transition-colors"
+            className="flex min-h-11 items-center rounded-md px-4 text-base font-semibold text-ink transition-colors hover:bg-paper-shade"
           >
             Dashboard
           </Link>
           <Link
             href="/orgs"
             onClick={handleLinkClick}
-            className="text-primary-foreground/90 hover:text-primary-foreground hover:bg-white/10 px-4 py-3 rounded-md text-base font-medium transition-colors"
+            className="flex min-h-11 items-center rounded-md px-4 text-base font-semibold text-ink transition-colors hover:bg-paper-shade"
           >
             Organizations
           </Link>
           {isSuperAdmin && (
             <>
-              <div className="mt-4 mb-2 px-4 text-xs font-semibold uppercase tracking-wider text-primary-foreground/60">
+              <div className="mt-4 mb-2 px-4 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
                 Admin
               </div>
               <Link
                 href="/admin/users"
                 onClick={handleLinkClick}
-                className="text-primary-foreground/90 hover:text-primary-foreground hover:bg-white/10 px-4 py-3 rounded-md text-base font-medium transition-colors"
+                className="flex min-h-11 items-center rounded-md px-4 text-base font-semibold text-ink transition-colors hover:bg-paper-shade"
               >
                 Users
               </Link>
               <Link
                 href="/admin/settings"
                 onClick={handleLinkClick}
-                className="text-primary-foreground/90 hover:text-primary-foreground hover:bg-white/10 px-4 py-3 rounded-md text-base font-medium transition-colors"
+                className="flex min-h-11 items-center rounded-md px-4 text-base font-semibold text-ink transition-colors hover:bg-paper-shade"
               >
                 Site Settings
               </Link>

@@ -38,7 +38,7 @@ export function DeleteLinkButton({ linkId }: DeleteLinkButtonProps) {
     <button
       onClick={handleDelete}
       disabled={isLoading}
-      className="px-3 py-1 text-xs font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded disabled:opacity-50"
+      className="px-3 py-1 text-xs font-medium text-stamp hover:text-stamp hover:bg-stamp/5 rounded disabled:opacity-50"
     >
       {isLoading ? '...' : 'Delete'}
     </button>

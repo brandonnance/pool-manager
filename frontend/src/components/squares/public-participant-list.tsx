@@ -1,7 +1,7 @@
 'use client'
 
-import { useState, useMemo } from 'react'
-import { ChevronDown, ChevronUp, Users } from 'lucide-react'
+import { useState, useMemo, useId } from 'react'
+import { ChevronDown, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Square } from './squares-grid'
 
@@ -17,6 +17,10 @@ interface PublicParticipantListProps {
   className?: string
 }
 
+/**
+ * "Find your squares": type a name (or open the full list) and tap it to
+ * highlight that person's squares on the grid.
+ */
 export function PublicParticipantList({
   squares,
   selectedParticipantName,
@@ -24,6 +28,9 @@ export function PublicParticipantList({
   className,
 }: PublicParticipantListProps) {
   const [isExpanded, setIsExpanded] = useState(false)
+  const [query, setQuery] = useState('')
+  const inputId = useId()
+  const listId = useId()
 
   // Aggregate participant data from squares
   const participants = useMemo(() => {
@@ -51,96 +58,91 @@ export function PublicParticipantList({
     )
   }, [squares])
 
-  const handleRowClick = (participantName: string) => {
-    // Toggle selection - if same participant clicked, deselect
-    if (selectedParticipantName === participantName) {
-      onSelectParticipant(null)
-    } else {
-      onSelectParticipant(participantName)
-    }
+  const trimmed = query.trim().toLowerCase()
+  const matches = trimmed
+    ? participants.filter((p) => p.name.toLowerCase().includes(trimmed))
+    : participants
+  const showList = isExpanded || trimmed.length > 0
+
+  const select = (participantName: string) => {
+    // Toggle selection - if same participant tapped, deselect
+    onSelectParticipant(selectedParticipantName === participantName ? null : participantName)
   }
 
   if (participants.length === 0) {
     return null
   }
 
-  return (
-    <div className={cn('rounded-lg border bg-card', className)}>
-      {/* Header - always visible */}
-      <button
-        type="button"
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
-      >
-        <div className="flex items-center gap-2">
-          <Users className="size-5 text-muted-foreground" />
-          <span className="font-medium">Participants</span>
-          <span className="text-sm text-muted-foreground">
-            ({participants.length})
-          </span>
-        </div>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-muted-foreground">
-            {squares.filter((s) => s.participant_name).length} squares claimed
-          </span>
-          {isExpanded ? (
-            <ChevronUp className="size-5 text-muted-foreground" />
-          ) : (
-            <ChevronDown className="size-5 text-muted-foreground" />
-          )}
-        </div>
-      </button>
+  const claimed = squares.filter((s) => s.participant_name).length
 
-      {/* Expanded content */}
-      {isExpanded && (
-        <div className="border-t">
-          <div className="max-h-64 overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/80 sticky top-0">
-                <tr>
-                  <th className="text-left px-4 py-2 font-medium">Name</th>
-                  <th className="text-center px-4 py-2 font-medium w-24">Squares</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {participants.map((participant) => {
-                  const isSelected = selectedParticipantName === participant.name
-                  return (
-                    <tr
-                      key={participant.name.toLowerCase()}
-                      onClick={() => handleRowClick(participant.name)}
+  return (
+    <div className={cn('rounded-md border border-rule bg-paper-shade', className)}>
+      <div className="flex flex-wrap items-end gap-3 p-3 sm:p-4">
+        <div className="min-w-0 flex-1 basis-56">
+          <label htmlFor={inputId} className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+            Find your squares
+          </label>
+          <div className="relative mt-1.5">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+            <input
+              id={inputId}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Type your name"
+              autoComplete="off"
+              aria-controls={listId}
+              className="h-11 w-full rounded-md border border-field bg-paper pl-9 pr-3 text-base outline-none focus-visible:border-ledger focus-visible:ring-[3px] focus-visible:ring-ledger/25"
+            />
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsExpanded(!isExpanded)}
+          aria-expanded={isExpanded}
+          aria-controls={listId}
+          className="flex h-11 items-center gap-2 rounded-md px-3 text-sm font-semibold text-ink hover:bg-paper"
+        >
+          Everyone ({participants.length})
+          <ChevronDown className={cn('size-4 transition-transform', isExpanded && 'rotate-180')} />
+        </button>
+      </div>
+
+      {showList && (
+        <div id={listId} className="border-t border-rule">
+          {matches.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-ink-muted">No one named &ldquo;{query.trim()}&rdquo; has a square.</p>
+          ) : (
+            <ul className="max-h-72 divide-y divide-rule overflow-y-auto bg-paper">
+              {matches.map((participant) => {
+                const isSelected = selectedParticipantName === participant.name
+                return (
+                  <li key={participant.name.toLowerCase()}>
+                    <button
+                      type="button"
+                      onClick={() => select(participant.name)}
+                      aria-pressed={isSelected}
                       className={cn(
-                        'cursor-pointer transition-colors',
-                        isSelected
-                          ? 'bg-sky-100 hover:bg-sky-150'
-                          : 'hover:bg-muted/30'
+                        'flex min-h-11 w-full items-center justify-between gap-4 px-4 text-left text-sm transition-colors hover:bg-paper-shade',
+                        isSelected && 'bg-ledger-tint'
                       )}
                     >
-                      <td
-                        className={cn(
-                          'px-4 py-2',
-                          isSelected ? 'font-semibold text-sky-700' : 'font-medium'
-                        )}
-                      >
-                        {participant.name}
-                      </td>
-                      <td
-                        className={cn(
-                          'text-center px-4 py-2',
-                          isSelected && 'text-sky-700'
-                        )}
-                      >
-                        {participant.totalSquares}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="px-4 py-2 text-xs text-muted-foreground border-t bg-muted/30">
-            Click a row to highlight their squares on the grid
-          </div>
+                      <span className={cn('font-medium', isSelected && 'font-bold')}>
+                        {isSelected ? <span className="hl">{participant.name}</span> : participant.name}
+                      </span>
+                      <span className="shrink-0 text-ink-muted">
+                        <span className="numeral text-lg text-ink">{participant.totalSquares}</span>{' '}
+                        square{participant.totalSquares !== 1 ? 's' : ''}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <p className="border-t border-rule px-4 py-2 text-xs text-ink-muted">
+            {claimed} of 100 squares claimed · tap a name to highlight their squares
+          </p>
         </div>
       )}
     </div>

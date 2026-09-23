@@ -213,7 +213,7 @@ export function MemberActions({
           onClick={handleApprove}
           disabled={isLoading}
           size="sm"
-          className="h-8 bg-green-600 hover:bg-green-700"
+          className="h-8 bg-ledger hover:bg-ledger-deep"
         >
           {isLoading ? '...' : 'Approve'}
         </Button>

@@ -187,7 +187,7 @@ export function GameCard({
             higherSpreadUpset && winner === 'higher'
               ? 'bg-amber-50 border border-amber-300' // Team won but owner eliminated (spread upset)
               : winner === 'higher' && !isSpreadUpset
-              ? 'bg-emerald-50 border border-emerald-200' // Normal win + cover
+              ? 'bg-ledger-tint border border-ledger/30' // Normal win + cover
               : isFinal && winner === 'lower'
               ? 'bg-muted/40 border border-muted' // Team lost (even if owner advances via spread)
               : userIsHigherSeed
@@ -197,12 +197,12 @@ export function GameCard({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
                 <span className={`text-xs font-bold bg-muted px-1.5 py-0.5 rounded ${
-                  higherSpreadUpset && winner === 'higher' ? 'text-amber-700' : winner === 'higher' ? 'text-emerald-700' : 'text-muted-foreground'
+                  higherSpreadUpset && winner === 'higher' ? 'text-amber-700' : winner === 'higher' ? 'text-ledger' : 'text-muted-foreground'
                 } ${isFinal && winner === 'lower' ? 'opacity-50' : ''}`}>
                   #{higherSeedTeam?.seed || '?'}
                 </span>
                 <span className={`font-semibold truncate ${
-                  higherSpreadUpset && winner === 'higher' ? 'text-amber-700' : winner === 'higher' ? 'text-emerald-700' : ''
+                  higherSpreadUpset && winner === 'higher' ? 'text-amber-700' : winner === 'higher' ? 'text-ledger' : ''
                 } ${isFinal && winner === 'lower' ? 'line-through decoration-red-400/70 text-muted-foreground' : ''}`}>
                   {higherSeedTeam?.bb_teams?.name || 'TBD'}
                 </span>
@@ -213,7 +213,7 @@ export function GameCard({
               </div>
             </div>
             <div className={`text-2xl font-bold tabular-nums ${
-              higherSpreadUpset && winner === 'higher' ? 'text-amber-700' : winner === 'higher' ? 'text-emerald-700' : ''
+              higherSpreadUpset && winner === 'higher' ? 'text-amber-700' : winner === 'higher' ? 'text-ledger' : ''
             } ${isFinal && winner === 'lower' ? 'opacity-50' : ''}`}>
               {game.higher_seed_score ?? '-'}
             </div>
@@ -231,7 +231,7 @@ export function GameCard({
             lowerSpreadUpset && winner === 'lower'
               ? 'bg-amber-50 border border-amber-300' // Team won but owner eliminated (spread upset)
               : winner === 'lower' && !isSpreadUpset
-              ? 'bg-emerald-50 border border-emerald-200' // Normal win + cover
+              ? 'bg-ledger-tint border border-ledger/30' // Normal win + cover
               : isFinal && winner === 'higher'
               ? 'bg-muted/40 border border-muted' // Team lost (even if owner advances via spread)
               : userIsLowerSeed
@@ -241,12 +241,12 @@ export function GameCard({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
                 <span className={`text-xs font-bold bg-muted px-1.5 py-0.5 rounded ${
-                  lowerSpreadUpset && winner === 'lower' ? 'text-amber-700' : winner === 'lower' ? 'text-emerald-700' : 'text-muted-foreground'
+                  lowerSpreadUpset && winner === 'lower' ? 'text-amber-700' : winner === 'lower' ? 'text-ledger' : 'text-muted-foreground'
                 } ${isFinal && winner === 'higher' ? 'opacity-50' : ''}`}>
                   #{lowerSeedTeam?.seed || '?'}
                 </span>
                 <span className={`font-semibold truncate ${
-                  lowerSpreadUpset && winner === 'lower' ? 'text-amber-700' : winner === 'lower' ? 'text-emerald-700' : ''
+                  lowerSpreadUpset && winner === 'lower' ? 'text-amber-700' : winner === 'lower' ? 'text-ledger' : ''
                 } ${isFinal && winner === 'higher' ? 'line-through decoration-red-400/70 text-muted-foreground' : ''}`}>
                   {lowerSeedTeam?.bb_teams?.name || 'TBD'}
                 </span>
@@ -257,7 +257,7 @@ export function GameCard({
               </div>
             </div>
             <div className={`text-2xl font-bold tabular-nums ${
-              lowerSpreadUpset && winner === 'lower' ? 'text-amber-700' : winner === 'lower' ? 'text-emerald-700' : ''
+              lowerSpreadUpset && winner === 'lower' ? 'text-amber-700' : winner === 'lower' ? 'text-ledger' : ''
             } ${isFinal && winner === 'higher' ? 'opacity-50' : ''}`}>
               {game.lower_seed_score ?? '-'}
             </div>
@@ -269,7 +269,7 @@ export function GameCard({
           <div className={`mt-4 p-2 rounded-lg text-center text-sm ${
             isSpreadUpset
               ? 'bg-amber-100 text-amber-800 border border-amber-300'
-              : 'bg-emerald-100 text-emerald-800'
+              : 'bg-ledger-tint text-ledger'
           }`}>
             <span className="font-semibold">
               {spreadCover === 'higher' ? higherSeedTeam?.bb_teams?.name : lowerSeedTeam?.bb_teams?.name}
@@ -289,7 +289,7 @@ export function GameCard({
             userAdvanced && isSpreadUpset
               ? 'bg-amber-100 text-amber-800 border border-amber-300'
               : userAdvanced
-              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+              ? 'bg-ledger-tint text-ledger border border-ledger/30'
               : isSpreadUpset
               ? 'bg-amber-50 text-amber-800 border border-amber-200'
               : 'bg-muted text-foreground'

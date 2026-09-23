@@ -69,7 +69,7 @@ describe('StandingsPanel', () => {
     const detail = screen.getByTestId('week-detail-m')
     expect(within(detail).queryByText(/busted/i)).not.toBeInTheDocument()
     const week1 = within(detail).getByText('Week 1').closest('li')!
-    expect(within(week1).getByText('0')).toHaveClass('text-red-600')
+    expect(within(week1).getByText('0')).toHaveClass('text-stamp')
     expect(within(week1).getByText('pts')).toBeInTheDocument()
     const week2 = within(detail).getByText('Week 2').closest('li')!
     expect(within(week2).getByText('6')).toBeInTheDocument()

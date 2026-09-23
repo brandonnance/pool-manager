@@ -221,7 +221,7 @@ export function DeletePoolButton({ poolId, poolName, poolType, orgId }: DeletePo
             e.stopPropagation()
             setIsOpen(true)
           }}
-          className="p-1 rounded hover:bg-red-100 text-red-500 hover:text-red-700 transition-colors"
+          className="p-1 rounded hover:bg-stamp/10 text-stamp hover:text-stamp transition-colors"
           title="Delete pool (Org Admin only)"
         >
           <svg
@@ -240,7 +240,7 @@ export function DeletePoolButton({ poolId, poolName, poolType, orgId }: DeletePo
       </DialogTrigger>
       <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>
         <DialogHeader>
-          <DialogTitle className="text-red-600">Delete Pool</DialogTitle>
+          <DialogTitle className="text-stamp">Delete Pool</DialogTitle>
           <DialogDescription className="text-base">
             You are about to permanently delete <strong>{poolName}</strong>.
           </DialogDescription>

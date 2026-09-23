@@ -398,7 +398,7 @@ export function MarchMadnessContent({
             {/* Step: Add Entries */}
             <div className="flex items-center gap-3">
               <div className={`w-6 h-6 rounded-full flex items-center justify-center text-sm ${
-                entriesReady ? 'bg-emerald-100 text-emerald-700' : 'bg-muted text-muted-foreground'
+                entriesReady ? 'bg-ledger-tint text-ledger' : 'bg-muted text-muted-foreground'
               }`}>
                 {entriesReady ? '✓' : stepNum}
               </div>
@@ -421,7 +421,7 @@ export function MarchMadnessContent({
             {(() => { stepNum++; return null })()}
             <div className="flex items-center gap-3">
               <div className={`w-6 h-6 rounded-full flex items-center justify-center text-sm ${
-                drawDone ? 'bg-emerald-100 text-emerald-700' : 'bg-muted text-muted-foreground'
+                drawDone ? 'bg-ledger-tint text-ledger' : 'bg-muted text-muted-foreground'
               }`}>
                 {drawDone ? '✓' : stepNum}
               </div>
@@ -453,7 +453,7 @@ export function MarchMadnessContent({
                 {(() => { stepNum++; return null })()}
                 <div className="flex items-center gap-3">
                   <div className={`w-6 h-6 rounded-full flex items-center justify-center text-sm ${
-                    teamsReady ? 'bg-emerald-100 text-emerald-700' : 'bg-muted text-muted-foreground'
+                    teamsReady ? 'bg-ledger-tint text-ledger' : 'bg-muted text-muted-foreground'
                   }`}>
                     {teamsReady ? '✓' : stepNum}
                   </div>
@@ -480,7 +480,7 @@ export function MarchMadnessContent({
                 {(() => { stepNum++; return null })()}
                 <div className="flex items-center gap-3">
                   <div className={`w-6 h-6 rounded-full flex items-center justify-center text-sm ${
-                    teamsLinked ? 'bg-emerald-100 text-emerald-700' : 'bg-muted text-muted-foreground'
+                    teamsLinked ? 'bg-ledger-tint text-ledger' : 'bg-muted text-muted-foreground'
                   }`}>
                     {teamsLinked ? '✓' : stepNum}
                   </div>
@@ -575,7 +575,7 @@ export function MarchMadnessContent({
                   {currentRoundPending} game{currentRoundPending !== 1 ? 's' : ''} remaining
                 </span>
               ) : (
-                <span className="text-sm text-emerald-600 font-medium">Round complete</span>
+                <span className="text-sm text-ledger font-medium">Round complete</span>
               )}
             </div>
             <span className="text-sm font-medium">{completedGames}/{totalGames} games</span>
@@ -661,7 +661,7 @@ export function MarchMadnessContent({
             <CardContent className="p-4">
               <p className="text-sm font-medium text-muted-foreground mb-1">Next Action</p>
               {completedGames === totalGames && totalGames > 0 ? (
-                <p className="font-semibold text-emerald-600">Tournament complete!</p>
+                <p className="font-semibold text-ledger">Tournament complete!</p>
               ) : currentRoundPending > 0 ? (
                 <p className="font-semibold">
                   {currentRoundPending} game{currentRoundPending !== 1 ? 's' : ''} in {currentRound.label} need scores

@@ -59,7 +59,7 @@ export function CreateEntryButton({ poolId }: CreateEntryButtonProps) {
         {isLoading ? 'Creating...' : 'Create Entry'}
       </button>
       {error && (
-        <p className="mt-2 text-sm text-red-600">{error}</p>
+        <p className="mt-2 text-sm text-stamp">{error}</p>
       )}
     </div>
   )

@@ -43,8 +43,8 @@ const ROUND_OPTIONS = [
 
 const ROUND_COLORS: Record<string, string> = {
   wild_card: 'bg-amber-100 text-amber-800 border-amber-300',
-  divisional: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-  conference: 'bg-red-100 text-red-800 border-red-300',
+  divisional: 'bg-ledger-tint text-ledger border-ledger/30',
+  conference: 'bg-stamp/10 text-stamp border-stamp/30',
   super_bowl: 'bg-purple-100 text-purple-800 border-purple-300',
 }
 

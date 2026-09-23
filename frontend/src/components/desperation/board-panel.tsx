@@ -28,11 +28,11 @@ function pickOutcome(game: NdGame, sel: Selection): 'won' | 'lost' | 'tie' | 'li
 function StateBadge({ state }: { state: ReturnType<typeof entryWeekState> }) {
   switch (state) {
     case 'busted':
-      return <Badge variant="destructive" className="gap-1"><Skull className="size-3" /> Busted</Badge>
+      return <Badge variant="outline" className="gap-1 border-stamp text-stamp"><Skull className="size-3" /> Busted</Badge>
     case 'perfect':
-      return <Badge className="gap-1 bg-emerald-600 hover:bg-emerald-600"><Trophy className="size-3" /> Perfect</Badge>
+      return <Badge className="gap-1"><Trophy className="size-3" /> Perfect</Badge>
     case 'alive':
-      return <Badge variant="secondary" className="gap-1 text-emerald-700"><Activity className="size-3" /> Alive</Badge>
+      return <Badge variant="secondary" className="gap-1"><Activity className="size-3" /> Alive</Badge>
     default:
       return <Badge variant="outline">No picks</Badge>
   }
@@ -71,11 +71,11 @@ export function BoardPanel({ board, viewWeek, onChangeWeek }: Props) {
       <WeekNav board={board} viewWeek={viewWeek} onChangeWeek={onChangeWeek} />
 
       {!countsVisible && (
-        <div className="flex items-start gap-2 rounded-lg border border-dashed bg-muted/40 p-3 text-sm text-muted-foreground">
+        <div className="flex items-start gap-2 rounded-md border border-dashed border-field bg-paper-shade p-3 text-sm text-ink-muted">
           <EyeOff className="mt-0.5 size-4 shrink-0" />
           <div>
             Everyone&apos;s picks, counts, and points stay hidden until{' '}
-            <span className="font-medium text-foreground">{fmtLockCT(week.lock_at)}</span>. Only you can see yours.
+            <span className="font-semibold text-ink">{fmtLockCT(week.lock_at)}</span>. Only you can see yours.
           </div>
         </div>
       )}
@@ -88,9 +88,11 @@ export function BoardPanel({ board, viewWeek, onChangeWeek }: Props) {
             .map((g) => ({ g, sel: e.picks[g.id] }))
             .filter((x): x is { g: NdGame; sel: Selection } => !!x.sel)
           return (
-            <li key={e.id} className={cn('rounded-xl border bg-card p-3', e.isMe && 'border-primary/60 ring-1 ring-primary/30')}>
+            <li key={e.id} className={cn('rounded-md border bg-paper p-3 shadow-sheet', e.isMe ? 'border-ink' : 'border-rule')}>
               <div className="flex flex-wrap items-center gap-2">
-                <span className={cn('font-medium', e.isMe && 'text-primary')}>{e.name}{e.isMe && ' (you)'}</span>
+                <span className={cn('font-semibold', e.isMe && 'font-bold')}>
+                  {e.isMe ? <span className="hl">{e.name} (you)</span> : e.name}
+                </span>
                 {state && <StateBadge state={state} />}
                 {e.score && <WeekScoreLine score={e.score} className="ml-auto text-sm" />}
               </div>
@@ -103,12 +105,12 @@ export function BoardPanel({ board, viewWeek, onChangeWeek }: Props) {
                       <span
                         key={g.id}
                         className={cn(
-                          'rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums',
-                          o === 'won' && 'border-emerald-600 bg-emerald-50 text-emerald-800',
-                          o === 'lost' && 'border-red-500 bg-red-50 text-red-700 line-through',
-                          o === 'tie' && 'border-border bg-muted text-muted-foreground line-through',
-                          o === 'live' && 'border-amber-500 bg-amber-50 text-amber-800',
-                          o === 'pending' && 'border-border text-foreground'
+                          'rounded-sm border px-2 py-0.5 text-xs font-bold tabular-nums',
+                          o === 'won' && 'border-ledger bg-hl-green text-ink',
+                          o === 'lost' && 'border-stamp/60 bg-paper text-stamp line-through',
+                          o === 'tie' && 'border-rule bg-paper-shade text-ink-muted line-through',
+                          o === 'live' && 'border-ink bg-hl-orange text-ink',
+                          o === 'pending' && 'border-rule text-ink'
                         )}
                         title={`${g.away_abbr} @ ${g.home_abbr}`}
                       >

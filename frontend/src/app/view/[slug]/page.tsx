@@ -5,7 +5,7 @@
  * @layout Standalone (custom header/footer)
  *
  * @description
- * Public view for NFL Playoff Squares pools.
+ * Public view for squares pools (single game, NFL playoffs, March Madness).
  * Allows anyone with the slug to view the grid, games, and winners
  * without needing an account. Uses realtime subscriptions for live updates.
  *
@@ -30,6 +30,7 @@
  * - sq_winners: Winner records for highlighting
  * - sq_score_changes: Score change history (for score_change mode)
  */
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
@@ -37,6 +38,9 @@ import { PublicRealtimeGrid } from '@/components/squares/public-realtime-grid'
 import { PublicRealtimeGames } from '@/components/squares/public-realtime-games'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { PublicShell } from '@/components/brand/public-shell'
+import { Stamp } from '@/components/brand/stamp'
+import { BRAND_NAME } from '@/components/brand/wordmark'
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -51,6 +55,21 @@ function createAnonClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   )
+}
+
+/** Link preview for group texts: the pool's own name, not the app's. */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params
+  const supabase = createAnonClient()
+  const { data: sqPool } = await supabase.from('sq_pools').select('pool_id').eq('public_slug', slug).maybeSingle()
+  if (!sqPool) return { title: BRAND_NAME }
+  const { data: pool } = await supabase.from('pools').select('name').eq('id', sqPool.pool_id).maybeSingle()
+  const name = pool?.name ?? 'Squares'
+  return {
+    title: `${name} · ${BRAND_NAME}`,
+    description: `The ${name} squares sheet: find your squares and see every winner.`,
+    openGraph: { title: name, description: 'Find your squares and see every winner.' },
+  }
 }
 
 export default async function PublicViewPage({ params }: PageProps) {
@@ -185,37 +204,27 @@ export default async function PublicViewPage({ params }: PageProps) {
       ? 'march_madness'
       : 'full_playoff'
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">{pool.name}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {sqPool.mode === 'single_game'
-                  ? 'Single Game Squares'
-                  : sqPool.event_type === 'march_madness'
-                    ? 'March Madness Squares'
-                    : 'NFL Playoff Squares'}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {sqPool.numbers_locked ? (
-                <Badge variant="default">Numbers Locked</Badge>
-              ) : (
-                <Badge variant="secondary">Collecting Squares</Badge>
-              )}
-              {sqPool.reverse_scoring && (
-                <Badge variant="outline">Reverse Scoring</Badge>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
+  const formatLabel = sqPool.mode === 'single_game'
+    ? 'Single-game squares'
+    : sqPool.event_type === 'march_madness'
+      ? 'March Madness squares'
+      : 'NFL playoff squares'
 
-      <main className="max-w-6xl mx-auto p-4 space-y-6">
+  return (
+    <PublicShell
+      kicker={formatLabel}
+      title={pool.name}
+      aside={
+        <>
+          {sqPool.reverse_scoring && <Badge variant="outline">Reverse scoring</Badge>}
+          {sqPool.numbers_locked ? (
+            <Stamp>Numbers locked</Stamp>
+          ) : (
+            <Badge variant="secondary">Collecting squares</Badge>
+          )}
+        </>
+      }
+    >
         {/* Grid - with realtime updates (renders its own card + final winner banner) */}
         <PublicRealtimeGrid
           sqPoolId={sqPool.id}
@@ -282,12 +291,6 @@ export default async function PublicViewPage({ params }: PageProps) {
             </CardContent>
           </Card>
         )}
-      </main>
-
-      {/* Footer */}
-      <footer className="mt-8 py-6 text-center text-sm text-muted-foreground border-t bg-white">
-        <p>Powered by BN Pools</p>
-      </footer>
-    </div>
+    </PublicShell>
   )
 }

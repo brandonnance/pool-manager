@@ -7,6 +7,8 @@ import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SquaresGrid, type Square } from './squares-grid'
 import { PublicParticipantList } from './public-participant-list'
+import { Stamp } from '@/components/brand/stamp'
+import { sheetHeadingClass } from '@/components/brand/public-shell'
 import { buildWinningRoundsMap } from '@/lib/squares'
 import type { Winner, Game } from '@/lib/squares'
 
@@ -294,9 +296,53 @@ export function PublicRealtimeGrid({
 
   return (
     <>
+      {/* Once the game is final, the result leads the page */}
+      {showFinalBanner && (
+        <section
+          aria-label="Final result"
+          className="rounded-md border border-rule bg-paper px-5 py-6 shadow-sheet sm:px-8 sm:py-8"
+        >
+          <div className="flex items-start justify-between gap-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+              Final winner{reverseScoring ? 's' : ''}
+            </p>
+            <Stamp className="text-2xl" tilt={-4}>Final</Stamp>
+          </div>
+          <div className="mt-2 flex flex-wrap items-end gap-x-12 gap-y-5">
+            {finalWinner && (
+              <div>
+                {reverseScoring && (
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">Forward</p>
+                )}
+                <p className="font-display text-[clamp(2.75rem,11vw,5rem)] leading-[0.9]">
+                  <span className="hl-swipe hl-green">{finalWinner.winner_name || 'Unclaimed'}</span>
+                </p>
+              </div>
+            )}
+            {reverseScoring && finalReverseWinner && (
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">Reverse</p>
+                <p className="font-display text-[clamp(2.75rem,11vw,5rem)] leading-[0.9]">
+                  <span className="hl-swipe hl-pink">{finalReverseWinner.winner_name || 'Unclaimed'}</span>
+                </p>
+              </div>
+            )}
+          </div>
+          {firstGame && firstGame.away_score !== null && firstGame.home_score !== null && (
+            <p className="mt-6 flex flex-wrap items-baseline gap-x-3 border-t border-rule pt-4 text-ink-muted">
+              <span className="text-sm font-semibold uppercase tracking-[0.06em]">{awayTeamLabel}</span>
+              <span className="numeral text-3xl text-ink">{firstGame.away_score}</span>
+              <span aria-hidden="true">–</span>
+              <span className="numeral text-3xl text-ink">{firstGame.home_score}</span>
+              <span className="text-sm font-semibold uppercase tracking-[0.06em]">{homeTeamLabel}</span>
+            </p>
+          )}
+        </section>
+      )}
+
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-lg">Squares Grid</CardTitle>
+          <CardTitle className={sheetHeadingClass}>The grid</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
@@ -323,37 +369,6 @@ export function PublicRealtimeGrid({
           </div>
         </CardContent>
       </Card>
-
-      {/* Final Winner Banner */}
-      {showFinalBanner && (
-        <div className="rounded-lg border-2 border-purple-300 bg-purple-50 p-6">
-          <div className="text-center space-y-3">
-            <div className="text-sm font-medium text-purple-600 uppercase tracking-wide">
-              Final Winner{reverseScoring ? 's' : ''}
-            </div>
-            <div className="flex items-center justify-center gap-8">
-              {finalWinner && (
-                <div className="text-center">
-                  {reverseScoring && (
-                    <div className="text-xs text-muted-foreground mb-1">Forward</div>
-                  )}
-                  <div className="text-2xl font-bold text-purple-700">
-                    {finalWinner.winner_name || 'Unclaimed'}
-                  </div>
-                </div>
-              )}
-              {reverseScoring && finalReverseWinner && (
-                <div className="text-center">
-                  <div className="text-xs text-muted-foreground mb-1">Reverse</div>
-                  <div className="text-2xl font-bold text-fuchsia-700">
-                    {finalReverseWinner.winner_name || 'Unclaimed'}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </>
   )
 }

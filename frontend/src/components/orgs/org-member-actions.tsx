@@ -173,12 +173,12 @@ export function OrgMemberActions({
   }
 
   if (error) {
-    return <span className="text-red-600 text-xs">{error}</span>
+    return <span className="text-stamp text-xs">{error}</span>
   }
 
   // Don't show any actions for current user (can't remove yourself)
   if (isCurrentUser) {
-    return <span className="text-xs text-gray-400">-</span>
+    return <span className="text-xs text-ink-muted">-</span>
   }
 
   // Super admins can only be managed by other super admins
@@ -200,7 +200,7 @@ export function OrgMemberActions({
         <button
           onClick={handleRemove}
           disabled={isLoading || adminCount <= 1}
-          className="px-3 py-1 text-xs font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-3 py-1 text-xs font-medium text-stamp hover:text-stamp hover:bg-stamp/5 rounded disabled:opacity-50 disabled:cursor-not-allowed"
           title={adminCount <= 1 ? 'Cannot remove the last admin' : ''}
         >
           {isLoading ? '...' : 'Remove'}
@@ -222,7 +222,7 @@ export function OrgMemberActions({
         <button
           onClick={handleRemove}
           disabled={isLoading}
-          className="px-3 py-1 text-xs font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded disabled:opacity-50"
+          className="px-3 py-1 text-xs font-medium text-stamp hover:text-stamp hover:bg-stamp/5 rounded disabled:opacity-50"
         >
           {isLoading ? '...' : 'Remove'}
         </button>

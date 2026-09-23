@@ -154,9 +154,9 @@ export function ParticipantSummaryPanel({ sqPoolId, className }: ParticipantSumm
         </div>
         <div className="flex items-center gap-4">
           <div className="text-sm">
-            <span className="text-green-600 font-medium">{totalVerified}</span>
+            <span className="text-ledger font-medium">{totalVerified}</span>
             <span className="text-muted-foreground"> / </span>
-            <span className="text-red-600 font-medium">{totalUnverified}</span>
+            <span className="text-stamp font-medium">{totalUnverified}</span>
             <span className="text-muted-foreground text-xs ml-1">verified/unverified</span>
           </div>
           {isExpanded ? (
@@ -186,15 +186,15 @@ export function ParticipantSummaryPanel({ sqPoolId, className }: ParticipantSumm
                     <td className="px-4 py-2 font-medium">{participant.name}</td>
                     <td className="text-center px-2 py-2">{participant.totalSquares}</td>
                     <td className="text-center px-2 py-2">
-                      <span className="text-green-600">{participant.verifiedCount}</span>
+                      <span className="text-ledger">{participant.verifiedCount}</span>
                       <span className="text-muted-foreground"> / </span>
-                      <span className="text-red-600">{participant.unverifiedCount}</span>
+                      <span className="text-stamp">{participant.unverifiedCount}</span>
                     </td>
                     <td className="text-right px-4 py-2">
                       {actionLoading === participant.name ? (
                         <span className="text-xs text-muted-foreground">Updating...</span>
                       ) : participant.verifiedCount === participant.totalSquares ? (
-                        <span className="text-xs text-green-600 flex items-center justify-end gap-1">
+                        <span className="text-xs text-ledger flex items-center justify-end gap-1">
                           <CheckCircle2 className="size-3" />
                           All verified
                         </span>
@@ -202,7 +202,7 @@ export function ParticipantSummaryPanel({ sqPoolId, className }: ParticipantSumm
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 text-xs text-green-600 hover:text-green-700 hover:bg-green-50"
+                          className="h-7 text-xs text-ledger hover:text-ledger hover:bg-ledger-tint"
                           onClick={() => handleBulkVerify(participant, true)}
                         >
                           <CheckCircle2 className="size-3 mr-1" />
@@ -213,7 +213,7 @@ export function ParticipantSummaryPanel({ sqPoolId, className }: ParticipantSumm
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 text-xs text-green-600 hover:text-green-700 hover:bg-green-50 px-2"
+                            className="h-7 text-xs text-ledger hover:text-ledger hover:bg-ledger-tint px-2"
                             onClick={() => handleBulkVerify(participant, true)}
                           >
                             <CheckCircle2 className="size-3" />
@@ -221,7 +221,7 @@ export function ParticipantSummaryPanel({ sqPoolId, className }: ParticipantSumm
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 px-2"
+                            className="h-7 text-xs text-stamp hover:text-stamp hover:bg-stamp/5 px-2"
                             onClick={() => handleBulkVerify(participant, false)}
                           >
                             <XCircle className="size-3" />

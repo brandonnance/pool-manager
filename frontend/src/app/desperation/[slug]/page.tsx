@@ -9,18 +9,35 @@
  * form re-sends the link to players already in the pool. Nothing about the
  * pool's entries or picks is shown here.
  */
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { Flame } from 'lucide-react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getJoinState } from '@/lib/desperation/server'
 import { joinClosedMessage } from '@/lib/desperation/join'
 import { fmtLockCT } from '@/components/desperation/format'
 import { JoinForm } from '@/components/desperation/join-form'
+import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
+import { BRAND_NAME } from '@/components/brand/wordmark'
 
 export const dynamic = 'force-dynamic'
 
 interface PageProps {
   params: Promise<{ slug: string }>
+}
+
+/** Link preview for group texts: the pool's own name, not the app's. */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params
+  const admin = createAdminClient()
+  const { data: ndPool } = await admin.from('nd_pools').select('pool_id').eq('public_slug', slug).maybeSingle()
+  if (!ndPool) return { title: BRAND_NAME }
+  const { data: pool } = await admin.from('pools').select('name').eq('id', ndPool.pool_id).maybeSingle()
+  const name = pool?.name ?? 'NFL Desperation'
+  return {
+    title: `${name} · ${BRAND_NAME}`,
+    description: 'How desperate are you willing to get? Pick as many games as you dare — every pick has to win.',
+    openGraph: { title: name, description: 'How desperate are you willing to get?' },
+  }
 }
 
 export default async function DesperationLandingPage({ params }: PageProps) {
@@ -37,48 +54,83 @@ export default async function DesperationLandingPage({ params }: PageProps) {
   const startWeek = join.open && join.joinWeek ? join.weeks.find((w) => w.week_number === join.joinWeek) ?? null : null
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-12">
-      <div className="mb-8 text-center">
-        <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-orange-100 text-orange-600">
-          <Flame className="size-6" />
-        </div>
-        <h1 className="text-2xl font-bold">{pool.name}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">How desperate are you willing to get?</p>
-      </div>
+    <PublicShell
+      kicker={`NFL Desperation · ${ndPool.season_year} season`}
+      title={pool.name}
+      subtitle="How desperate are you willing to get?"
+      width="md"
+    >
+      <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,24rem)] md:items-start">
+        {/* The rules, before we ask for anything */}
+        <section aria-labelledby="how-it-works">
+          <h2 id="how-it-works" className={sheetHeadingClass}>How it works</h2>
+          <ol className="mt-3 divide-y divide-rule border-y border-rule">
+            <li className="flex gap-4 py-3">
+              <span className="numeral w-6 shrink-0 text-3xl text-ink">1</span>
+              <p className="text-ink">
+                <span className="font-bold">Pick as many games as you dare.</span>{' '}
+                <span className="text-ink-muted">Straight-up winners, any number each week — one game or the whole slate.</span>
+              </p>
+            </li>
+            <li className="flex gap-4 py-3">
+              <span className="numeral w-6 shrink-0 text-3xl text-ink">2</span>
+              <p className="text-ink">
+                <span className="font-bold">Every pick has to win.</span>{' '}
+                <span className="text-ink-muted">Miss one and the week scores zero. Hit them all and it pays big: 3 for 3 is 6 points, 5 for 5 is 15, 10 for 10 is 55.</span>
+              </p>
+            </li>
+            <li className="flex gap-4 py-3">
+              <span className="numeral w-6 shrink-0 text-3xl text-ink">3</span>
+              <p className="text-ink">
+                <span className="font-bold">Everything locks Sunday at noon CT.</span>{' '}
+                <span className="text-ink-muted">Games lock at kickoff, and nobody sees anyone else&apos;s picks until the Sunday lock.</span>
+              </p>
+            </li>
+          </ol>
+        </section>
 
-      <div className="rounded-xl border bg-card p-5 shadow-sm">
-        {join.open ? (
-          <>
-            <h2 className="font-semibold">Join the pool</h2>
-            <p className="mb-4 mt-1 text-sm text-muted-foreground">
-              Enter your email and we&apos;ll send you a private link for your picks. Already in? Use the same email and
-              we&apos;ll re-send yours.
-            </p>
-            <JoinForm slug={slug} mode="join" />
-            {startWeek && (
-              <div className="mt-4 space-y-1 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
-                <div>
-                  You&apos;d start with <span className="font-medium text-foreground">Week {startWeek.week_number}</span>.
-                </div>
-                {startWeek.first_kickoff_at && <div>First game: {fmtLockCT(startWeek.first_kickoff_at)}</div>}
-                <div>All picks lock: {fmtLockCT(startWeek.lock_at)}</div>
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <h2 className="font-semibold">Lost your link?</h2>
-            <p className="mb-4 mt-1 text-sm text-muted-foreground">
-              Your picks live at a private link that was emailed to you. Enter your email and we&apos;ll send it again.
-            </p>
-            <JoinForm slug={slug} mode="resend" />
-          </>
-        )}
+        <section className="rounded-md border border-rule bg-paper p-5 shadow-sheet sm:p-6">
+          {join.open ? (
+            <>
+              <h2 className="text-lg font-bold">Join the pool</h2>
+              <p className="mb-4 mt-1 text-sm text-ink-muted">
+                We&apos;ll email you a private link for your picks — no password. Already in? Use the same email and
+                we&apos;ll re-send yours.
+              </p>
+              <JoinForm slug={slug} mode="join" />
+              {startWeek && (
+                <dl className="mt-5 space-y-1 border-t border-rule pt-4 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-ink-muted">You&apos;d start with</dt>
+                    <dd className="font-semibold">Week {startWeek.week_number}</dd>
+                  </div>
+                  {startWeek.first_kickoff_at && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-ink-muted">First game</dt>
+                      <dd className="font-semibold">{fmtLockCT(startWeek.first_kickoff_at)}</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-ink-muted">All picks lock</dt>
+                    <dd className="font-semibold">{fmtLockCT(startWeek.lock_at)}</dd>
+                  </div>
+                </dl>
+              )}
+            </>
+          ) : (
+            <>
+              <h2 className="text-lg font-bold">Lost your link?</h2>
+              <p className="mb-4 mt-1 text-sm text-ink-muted">
+                Your picks live at a private link that was emailed to you. Enter your email and we&apos;ll send it again.
+              </p>
+              <JoinForm slug={slug} mode="resend" />
+            </>
+          )}
+          <p className="mt-4 text-xs text-ink-muted">
+            {join.open ? 'One entry per person. Your link is private — don’t share it.' : joinClosedMessage(join.reason)}
+          </p>
+        </section>
       </div>
-
-      <p className="mt-6 text-center text-xs text-muted-foreground">
-        {join.open ? 'One entry per person. Your link is private — don’t share it.' : joinClosedMessage(join.reason)}
-      </p>
-    </main>
+    </PublicShell>
   )
 }

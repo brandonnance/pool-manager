@@ -33,12 +33,12 @@ export function WeekSummaryLine({ summary: s, className }: SummaryProps) {
       <span
         className={cn(
           'font-semibold',
-          s.state === 'busted' && 'text-red-600',
-          s.state === 'perfect' && 'text-emerald-700'
+          s.state === 'busted' && 'text-stamp',
+          s.state === 'perfect' && 'text-ledger'
         )}
       >
         {s.points}
-        <span className={cn('ml-0.5 text-xs font-normal', s.state === 'busted' ? 'text-red-600' : 'text-muted-foreground')}>
+        <span className={cn('ml-0.5 text-xs font-normal', s.state === 'busted' ? 'text-stamp' : 'text-ink-muted')}>
           {s.state === 'busted' ? 'busted' : s.state === 'no_picks' ? '' : s.pointsLabel}
         </span>
       </span>

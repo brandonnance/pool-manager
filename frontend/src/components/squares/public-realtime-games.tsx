@@ -6,6 +6,8 @@ import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { sheetHeadingClass } from '@/components/brand/public-shell'
+import { MARKS } from './square-cell'
 import { formatRoundWins as formatRoundWinsFromConfig } from '@/lib/squares/round-config'
 
 interface Game {
@@ -323,7 +325,7 @@ export function PublicRealtimeGames({
     <div className={cn("grid gap-6", isPlayoffPool ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
       {/* Games Column */}
       <div className={cn(isPlayoffPool ? "lg:col-span-3" : "lg:col-span-2", "space-y-4")}>
-        <h2 className="text-lg font-semibold">Games</h2>
+        <h2 className={sheetHeadingClass}>Games</h2>
 
         <div className="grid gap-4 sm:grid-cols-2">
           {games.map((game) => {
@@ -367,104 +369,80 @@ export function PublicRealtimeGames({
               <div
                 key={game.id}
                 className={cn(
-                  'rounded-lg border p-4 transition-all duration-300',
-                  // Scheduled: subtle, muted
-                  isScheduled && 'bg-muted/30 border-muted',
-                  // In Progress: highlighted with glow animation
-                  isLive && 'bg-amber-50 border-amber-300 animate-game-live',
-                  // Final: clean completion state
-                  isFinal && 'bg-white border-emerald-200'
+                  'rounded-md border bg-paper p-4 shadow-sheet',
+                  isScheduled && 'border-rule',
+                  // In progress: stamp-red edge that breathes
+                  isLive && 'border-stamp animate-game-live',
+                  isFinal && 'border-rule'
                 )}
               >
                 <div className="flex items-center justify-between mb-3">
                   <span className={cn(
-                    'text-sm font-medium',
-                    isScheduled && 'text-muted-foreground',
-                    isLive && 'text-amber-900',
-                    isFinal && 'text-foreground'
+                    'text-sm font-bold',
+                    isScheduled ? 'text-ink-muted' : 'text-ink'
                   )}>
                     {game.game_name}
                   </span>
                   <div className="flex items-center gap-2">
                     {scoringMode === 'quarter' && isLive && currentPeriod && (
-                      <span className="text-xs text-amber-700">{currentPeriod}</span>
+                      <span className="text-xs font-semibold text-stamp">{currentPeriod}</span>
                     )}
                     <Badge
-                      variant={isFinal ? 'secondary' : isLive ? 'default' : 'outline'}
-                      className={cn(
-                        isLive && 'bg-amber-500 hover:bg-amber-500 text-white animate-pulse',
-                        isFinal && 'bg-emerald-100 text-emerald-700 border-emerald-200'
-                      )}
+                      variant={isFinal ? 'secondary' : 'outline'}
+                      className={cn(isLive && 'border-stamp text-stamp')}
                     >
+                      {isLive && <span aria-hidden="true" className="size-1.5 rounded-full bg-stamp motion-safe:animate-pulse" />}
                       {isFinal
-                        ? '✓ Final'
+                        ? 'Final'
                         : isLive
-                        ? `● ${formatGameClock(game.current_period, game.current_clock) || 'Live'}`
+                        ? formatGameClock(game.current_period, game.current_clock) || 'Live'
                         : 'Scheduled'}
                     </Badge>
                   </div>
                 </div>
                 <div className="flex items-center justify-center gap-4">
                   <div className="text-center flex-1">
-                    <div className={cn(
-                      'text-sm font-medium truncate',
-                      isScheduled && 'text-muted-foreground'
-                    )}>
+                    <div className="truncate text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
                       {game.away_team}
                     </div>
-                    <div className={cn(
-                      'text-3xl font-bold tabular-nums mt-1',
-                      isScheduled && 'text-muted-foreground/50',
-                      isLive && 'text-amber-900'
-                    )}>
-                      {hasScores ? displayAwayScore : '-'}
+                    <div className={cn('numeral mt-1 text-5xl', isScheduled ? 'text-ink-muted' : 'text-ink')}>
+                      {hasScores ? displayAwayScore : '–'}
                     </div>
                   </div>
-                  <div className={cn(
-                    isScheduled ? 'text-muted-foreground/50' : 'text-muted-foreground'
-                  )}>
-                    @
-                  </div>
+                  <div className="text-sm text-ink-muted">at</div>
                   <div className="text-center flex-1">
-                    <div className={cn(
-                      'text-sm font-medium truncate',
-                      isScheduled && 'text-muted-foreground'
-                    )}>
+                    <div className="truncate text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
                       {game.home_team}
                     </div>
-                    <div className={cn(
-                      'text-3xl font-bold tabular-nums mt-1',
-                      isScheduled && 'text-muted-foreground/50',
-                      isLive && 'text-amber-900'
-                    )}>
-                      {hasScores ? displayHomeScore : '-'}
+                    <div className={cn('numeral mt-1 text-5xl', isScheduled ? 'text-ink-muted' : 'text-ink')}>
+                      {hasScores ? displayHomeScore : '–'}
                     </div>
                   </div>
                 </div>
                 {/* Quarter scores for quarter mode */}
                 {scoringMode === 'quarter' && (
-                  <div className="mt-3 pt-3 border-t grid grid-cols-4 gap-2 text-xs text-center">
+                  <div className="mt-3 grid grid-cols-4 gap-2 border-t border-rule pt-3 text-center text-xs">
                     <div>
-                      <div className="text-muted-foreground">Q1</div>
-                      <div className="font-mono">
+                      <div className="font-semibold uppercase tracking-[0.06em] text-ink-muted">Q1</div>
+                      <div className="numeral text-xl">
                         {game.q1_away_score ?? '-'} - {game.q1_home_score ?? '-'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-muted-foreground">Half</div>
-                      <div className="font-mono">
+                      <div className="font-semibold uppercase tracking-[0.06em] text-ink-muted">Half</div>
+                      <div className="numeral text-xl">
                         {game.halftime_away_score ?? '-'} - {game.halftime_home_score ?? '-'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-muted-foreground">Q3</div>
-                      <div className="font-mono">
+                      <div className="font-semibold uppercase tracking-[0.06em] text-ink-muted">Q3</div>
+                      <div className="numeral text-xl">
                         {game.q3_away_score ?? '-'} - {game.q3_home_score ?? '-'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-muted-foreground">Final</div>
-                      <div className="font-mono font-bold">
+                      <div className="font-semibold uppercase tracking-[0.06em] text-ink-muted">Final</div>
+                      <div className="numeral text-xl text-ink">
                         {game.away_score ?? '-'} - {game.home_score ?? '-'}
                       </div>
                     </div>
@@ -473,36 +451,25 @@ export function PublicRealtimeGames({
 
                 {/* Current winners based on score */}
                 {hasScores && (isLive || isFinal) && (
-                  <div className={cn(
-                    'mt-3 pt-3 border-t text-xs',
-                    isLive && 'border-amber-200',
-                    isFinal && 'border-emerald-100'
-                  )}>
-                    <div className="flex flex-wrap gap-2 justify-center">
+                  <div className="mt-3 border-t border-rule pt-3 text-sm">
+                    <p className="mb-1.5 text-center text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      {isLive ? 'Winning right now' : 'Won'}
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
                       {/* Forward winner */}
-                      <div className={cn(
-                        'px-2 py-1 rounded-full',
-                        isLive && 'bg-emerald-100 text-emerald-700',
-                        isFinal && 'bg-emerald-50 text-emerald-600'
-                      )}>
-                        <span className="font-medium">
-                          {getWinnerForScore(game.home_score!, game.away_score!, false)}
-                        </span>
-                      </div>
+                      <span className={cn('hl font-bold', `hl-${roundMarkFill(game.round)}`)}>
+                        {getWinnerForScore(game.home_score!, game.away_score!, false)}
+                      </span>
                       {/* Reverse winner (if enabled and different) */}
                       {reverseScoring && (() => {
                         const forwardWinner = getWinnerForScore(game.home_score!, game.away_score!, false)
                         const reverseWinner = getWinnerForScore(game.home_score!, game.away_score!, true)
                         if (reverseWinner && reverseWinner !== forwardWinner) {
                           return (
-                            <div className={cn(
-                              'px-2 py-1 rounded-full',
-                              isLive && 'bg-rose-100 text-rose-700',
-                              isFinal && 'bg-rose-50 text-rose-600'
-                            )}>
-                              <span className="text-[10px] opacity-70 mr-1">(R)</span>
-                              <span className="font-medium">{reverseWinner}</span>
-                            </div>
+                            <span className="inline-flex items-baseline gap-1.5">
+                              <span className="text-xs text-ink-muted">Reverse</span>
+                              <span className="hl hl-pink font-bold">{reverseWinner}</span>
+                            </span>
                           )
                         }
                         return null
@@ -519,10 +486,10 @@ export function PublicRealtimeGames({
         {(scoringMode === 'score_change' || scoringMode === 'hybrid') && scoreChanges.length > 0 && (
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Score Changes</CardTitle>
+              <CardTitle className={sheetHeadingClass}>Every score</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="space-y-2">
+              <ol className="divide-y divide-rule">
                 {scoreChanges
                   .filter((sc) => sc.sq_game_id === games[0]?.id)
                   .sort((a, b) => b.change_order - a.change_order)
@@ -531,40 +498,29 @@ export function PublicRealtimeGames({
                     const homeDigit = change.home_score % 10
                     const awayDigit = change.away_score % 10
 
-                    // Get quarter badge color
-                    const getQuarterBadgeStyle = (quarter: string) => {
-                      switch (quarter) {
-                        case 'q1': return 'bg-amber-100 text-amber-700'
-                        case 'halftime': return 'bg-blue-100 text-blue-700'
-                        case 'q3': return 'bg-teal-100 text-teal-700'
-                        case 'final': return 'bg-purple-100 text-purple-700'
-                        default: return 'bg-gray-100 text-gray-700'
-                      }
-                    }
-
                     return (
-                      <div key={change.id} className="p-3 rounded-lg border bg-muted/30">
+                      <li key={change.id} className="py-3">
                         <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <Badge variant="outline" className="text-xs">
-                              #{change.change_order}
-                            </Badge>
-                            <div className="font-mono text-lg font-bold">
-                              {change.away_score} - {change.home_score}
-                            </div>
-                            <span className="text-xs text-muted-foreground font-mono">
-                              [{awayDigit}-{homeDigit}]
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <span className="w-7 text-xs tabular-nums text-ink-muted">
+                              {change.change_order}.
+                            </span>
+                            <span className="numeral text-3xl text-ink">
+                              {change.away_score}–{change.home_score}
+                            </span>
+                            <span className="text-xs text-ink-muted">
+                              square {awayDigit}-{homeDigit}
                             </span>
                             {change.quarter_marker && change.quarter_marker.length > 0 && (
                               <>
                                 {change.quarter_marker.map((qm) => (
-                                  <span key={qm} className={`text-xs px-1.5 py-0.5 rounded font-medium ${getQuarterBadgeStyle(qm)}`}>
+                                  <Badge key={qm} variant="outline" className={cn(qm === 'final' && 'border-stamp text-stamp')}>
                                     {qm === 'q1' ? 'Q1' :
                                      qm === 'halftime' ? 'HALF' :
                                      qm === 'q3' ? 'Q3' :
                                      qm === 'final' ? 'FINAL' :
                                      qm.toUpperCase()}
-                                  </span>
+                                  </Badge>
                                 ))}
                               </>
                             )}
@@ -572,40 +528,24 @@ export function PublicRealtimeGames({
                         </div>
 
                         {changeWinners.length > 0 && (
-                          <div className="mt-2 pt-2 border-t border-dashed flex flex-wrap gap-2">
+                          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5 pl-10 text-sm">
                             {changeWinners.map((winner) => {
-                              // Get appropriate color based on win type
-                              const getWinnerBadgeStyle = (winType: string) => {
-                                if (winType.includes('_reverse')) {
-                                  if (winType.startsWith('hybrid_q1')) return 'bg-orange-100 text-orange-700'
-                                  if (winType.startsWith('hybrid_halftime')) return 'bg-cyan-100 text-cyan-700'
-                                  if (winType.startsWith('hybrid_q3')) return 'bg-green-100 text-green-700'
-                                  if (winType.startsWith('hybrid_final')) return 'bg-fuchsia-100 text-fuchsia-700'
-                                  return 'bg-rose-100 text-rose-700'
-                                }
-                                if (winType.startsWith('hybrid_q1')) return 'bg-amber-100 text-amber-700'
-                                if (winType.startsWith('hybrid_halftime')) return 'bg-blue-100 text-blue-700'
-                                if (winType.startsWith('hybrid_q3')) return 'bg-teal-100 text-teal-700'
-                                if (winType.startsWith('hybrid_final')) return 'bg-purple-100 text-purple-700'
-                                return 'bg-emerald-100 text-emerald-700'
-                              }
-
+                              const isReverse = winner.win_type.includes('_reverse')
                               return (
-                                <div
-                                  key={winner.id}
-                                  className={`text-xs px-2 py-1 rounded ${getWinnerBadgeStyle(winner.win_type)}`}
-                                >
-                                  {winner.win_type.includes('_reverse') && <span className="mr-1">(R)</span>}
-                                  {winner.winner_name || 'Unclaimed'}
-                                </div>
+                                <span key={winner.id} className="inline-flex items-baseline gap-1.5">
+                                  {isReverse && <span className="text-xs text-ink-muted">Reverse</span>}
+                                  <span className={cn('hl font-semibold', isReverse ? 'hl-pink' : 'hl-green')}>
+                                    {winner.winner_name || 'Unclaimed'}
+                                  </span>
+                                </span>
                               )
                             })}
                           </div>
                         )}
-                      </div>
+                      </li>
                     )
                   })}
-              </div>
+              </ol>
             </CardContent>
           </Card>
         )}
@@ -613,28 +553,31 @@ export function PublicRealtimeGames({
 
       {/* Winners Column */}
       <div className="space-y-4">
-        <h2 className="text-lg font-semibold">Winners</h2>
+        <h2 className={sheetHeadingClass}>Winners</h2>
         {leaderboardEntries.length > 0 ? (
           <Card>
-            <CardContent className="pt-4">
-              <div className="space-y-1">
+            <CardContent>
+              <ol className="divide-y divide-rule">
                 {leaderboardEntries.map((entry) => (
-                  <div
-                    key={entry.name}
-                    className="flex items-center justify-between text-sm px-2 py-1.5 rounded hover:bg-muted/50"
-                  >
-                    <span className="truncate">{entry.name}</span>
-                    <span className="text-xs text-muted-foreground ml-2 whitespace-nowrap">
-                      {isPlayoffPool ? formatRoundWinsFromConfig(eventType, entry.rounds) : `${entry.total} win${entry.total !== 1 ? 's' : ''}`}
-                    </span>
-                  </div>
+                  <li key={entry.name} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                    <span className="truncate font-medium">{entry.name}</span>
+                    {isPlayoffPool ? (
+                      <span className="whitespace-nowrap text-xs text-ink-muted">
+                        {formatRoundWinsFromConfig(eventType, entry.rounds)}
+                      </span>
+                    ) : (
+                      <span className="whitespace-nowrap text-ink-muted">
+                        <span className="numeral text-xl text-ink">{entry.total}</span> win{entry.total !== 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ol>
             </CardContent>
           </Card>
         ) : (
           <Card>
-            <CardContent className="py-8 text-center text-muted-foreground">
+            <CardContent className="py-6 text-center text-ink-muted">
               No winners yet
             </CardContent>
           </Card>
@@ -642,4 +585,9 @@ export function PublicRealtimeGames({
       </div>
     </div>
   )
+}
+
+/** Same highlighter the grid uses for this round's winning square. */
+function roundMarkFill(round: string): string {
+  return MARKS[round as keyof typeof MARKS]?.fill ?? 'green'
 }

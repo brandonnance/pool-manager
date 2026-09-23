@@ -36,37 +36,38 @@ function TeamButton({
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
-        'flex flex-1 items-center gap-2 rounded-lg border-2 px-3 py-2.5 text-left transition-all min-w-0',
+        'flex min-h-14 min-w-0 flex-1 items-center gap-2 rounded-md border-2 px-3 py-2 text-left transition-colors',
         selected
           ? outcome === 'lost'
-            ? 'border-red-500 bg-red-50'
+            ? 'border-stamp bg-stamp/5'
             : outcome === 'won'
-              ? 'border-emerald-600 bg-emerald-50'
-              : 'border-primary bg-primary/10'
-          : 'border-border bg-card',
-        editable && 'hover:border-muted-foreground active:scale-[0.99]',
-        !editable && !selected && 'opacity-60'
+              ? 'border-ledger bg-hl-green'
+              : 'border-ink bg-hl-yellow'
+          : editable
+            ? 'border-rule bg-paper hover:border-field'
+            : 'border-dashed border-rule bg-paper text-ink-muted',
+        editable && 'active:scale-[0.99]'
       )}
     >
       {logo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={logo} alt="" className="size-7 shrink-0" />
       ) : (
-        <div className="size-7 shrink-0 rounded-full bg-muted" />
+        <div className="size-7 shrink-0 rounded-full bg-paper-shade" />
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-1.5">
-          <span className="font-bold leading-tight">{abbr}</span>
-          <span className="truncate text-xs text-muted-foreground">{name}</span>
+          <span className={cn('font-display text-2xl leading-none tracking-[0.03em]', outcome === 'lost' && 'line-through decoration-stamp decoration-2')}>{abbr}</span>
+          <span className="truncate text-xs text-ink-muted">{name}</span>
         </div>
       </div>
       {showScore && (
-        <span className={cn('text-lg font-bold tabular-nums', outcome === 'won' && 'text-emerald-700')}>
+        <span className={cn('numeral text-3xl', outcome === 'won' ? 'text-ledger' : 'text-ink')}>
           {score}
         </span>
       )}
-      {selected && outcome === 'won' && <Check className="size-4 text-emerald-700 shrink-0" />}
-      {selected && outcome === 'lost' && <X className="size-4 text-red-600 shrink-0" />}
+      {selected && outcome === 'won' && <Check aria-label="Won" className="size-5 shrink-0 text-ledger" />}
+      {selected && outcome === 'lost' && <X aria-label="Lost" className="size-5 shrink-0 text-stamp" />}
     </button>
   )
 }
@@ -91,20 +92,20 @@ export function GameCard({ game, selection, editable, saving, onSelect }: Props)
           : fmtKickoff(game.kickoff_at)
 
   return (
-    <div className={cn('rounded-xl border bg-card p-3 shadow-sm', saving && 'opacity-70')}>
+    <div className={cn('rounded-md border border-rule bg-paper p-3 shadow-sheet', saving && 'opacity-70')} aria-busy={saving || undefined}>
       <div className="mb-2 flex items-center justify-between text-xs">
-        <span className={cn('font-medium', isLive ? 'text-red-600' : 'text-muted-foreground')}>
-          {isLive && <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-red-600 align-middle" />}
+        <span className={cn('font-semibold uppercase tracking-[0.05em]', isLive ? 'text-stamp' : 'text-ink-muted')}>
+          {isLive && <span className="mr-1 inline-block size-1.5 rounded-full bg-stamp align-middle motion-safe:animate-pulse" />}
           {statusLine}
         </span>
-        <span className="flex items-center gap-1.5 text-muted-foreground">
+        <span className="flex items-center gap-1.5 text-ink-muted">
           {game.odds_details && (
             <span className="tabular-nums" title="Line for reference only — does not affect scoring">
               {game.odds_details}
-              {game.over_under != null && <span className="text-muted-foreground/70"> · O/U {game.over_under}</span>}
+              {game.over_under != null && <span> · O/U {game.over_under}</span>}
             </span>
           )}
-          {game.neutral_site && <span className="rounded bg-muted px-1.5 py-0.5">Neutral</span>}
+          {game.neutral_site && <span className="rounded-sm border border-rule px-1.5 py-0.5">Neutral</span>}
           {!editable && game.status === 'scheduled' && <Lock className="size-3" />}
         </span>
       </div>
@@ -117,7 +118,7 @@ export function GameCard({ game, selection, editable, saving, onSelect }: Props)
           outcome={selection === 'away' ? outcomeFor('away') : null}
           onClick={() => onSelect(selection === 'away' ? null : 'away')}
         />
-        <div className="flex items-center text-xs text-muted-foreground">@</div>
+        <div className="flex items-center text-xs text-ink-muted">at</div>
         <TeamButton
           side="home"
           game={game}
@@ -128,7 +129,7 @@ export function GameCard({ game, selection, editable, saving, onSelect }: Props)
         />
       </div>
       {!selection && !editable && (
-        <div className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+        <div className="mt-2 flex items-center gap-1 text-xs text-ink-muted">
           <Minus className="size-3" /> Skipped
         </div>
       )}

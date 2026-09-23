@@ -1,8 +1,8 @@
 'use client'
 
 import { Fragment, useState, useRef, useEffect } from 'react'
-import { Maximize2, Minimize2 } from 'lucide-react'
-import { SquareCell } from './square-cell'
+import { Maximize2, Minimize2, X } from 'lucide-react'
+import { SquareCell, MarkSwatch, MARKS } from './square-cell'
 import { cn } from '@/lib/utils'
 import type { WinningRound } from './square-cell'
 
@@ -184,23 +184,23 @@ export function SquaresGrid({
           </span>
           {isCommissioner && (
             <span>
-              <strong className="text-green-600">{verifiedSquares}</strong> verified
+              <strong className="text-ledger">{verifiedSquares}</strong> verified
             </span>
           )}
         </div>
-        <div className="flex sm:hidden items-center rounded-md border border-input p-0.5 shrink-0">
+        <div className="flex sm:hidden items-stretch rounded-md border border-field bg-paper p-0.5 shrink-0">
           <button
             type="button"
             onClick={() => changeViewMode('expand')}
             aria-pressed={viewMode === 'expand'}
             className={cn(
-              'flex items-center gap-1 rounded px-2 py-1 text-xs font-medium',
+              'flex min-h-11 items-center gap-1.5 rounded-sm px-3 text-sm font-semibold',
               viewMode === 'expand'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground'
+                : 'text-ink-muted'
             )}
           >
-            <Maximize2 className="size-3" />
+            <Maximize2 className="size-4" />
             Zoom
           </button>
           <button
@@ -208,13 +208,13 @@ export function SquaresGrid({
             onClick={() => changeViewMode('fit')}
             aria-pressed={viewMode === 'fit'}
             className={cn(
-              'flex items-center gap-1 rounded px-2 py-1 text-xs font-medium',
+              'flex min-h-11 items-center gap-1.5 rounded-sm px-3 text-sm font-semibold',
               viewMode === 'fit'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground'
+                : 'text-ink-muted'
             )}
           >
-            <Minimize2 className="size-3" />
+            <Minimize2 className="size-4" />
             Fit
           </button>
         </div>
@@ -224,22 +224,20 @@ export function SquaresGrid({
       {selectedParticipantName && (
         <div
           ref={tooltipRef}
-          className="mb-3 p-3 bg-primary/10 border border-primary/20 rounded-lg flex items-center justify-between gap-4"
+          className="mb-3 flex items-center justify-between gap-4 rounded-md border border-rule bg-paper-shade p-3"
         >
           <div>
-            <p className="font-semibold text-foreground">{selectedParticipantName}</p>
+            <p className="font-bold text-ink"><span className="hl">{selectedParticipantName}</span></p>
             <p className="text-sm text-muted-foreground">
-              {selectedParticipantSquareCount} square{selectedParticipantSquareCount !== 1 ? 's' : ''} (highlighted in blue)
+              {selectedParticipantSquareCount} square{selectedParticipantSquareCount !== 1 ? 's' : ''} (highlighted on the grid)
             </p>
           </div>
           <button
             onClick={() => setSelectedParticipant(null)}
-            className="text-muted-foreground hover:text-foreground p-1"
-            aria-label="Close"
+            className="flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-paper hover:text-ink"
+            aria-label="Clear highlight"
           >
-            <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <X className="size-5" />
           </button>
         </div>
       )}
@@ -247,25 +245,25 @@ export function SquaresGrid({
       <div className="-mx-4 px-4 sm:mx-0 sm:px-0">
         {/* Away team axis label */}
         <div className="flex items-center justify-center mb-1 sm:mb-2 ml-7 sm:ml-10">
-          <div className="flex items-center gap-1 sm:gap-2 px-2 sm:px-4 py-0.5 sm:py-1 bg-primary/10 rounded-full">
-            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-primary">
+          <div className="flex items-center gap-1.5 text-ink">
+            <span className="font-display text-lg sm:text-xl uppercase leading-none tracking-[0.06em]">
               {awayTeamLabel}
             </span>
-            <span className="text-primary text-xs sm:text-base">→</span>
+            <span aria-hidden="true" className="text-sm sm:text-base">→</span>
           </div>
         </div>
 
         <div className="flex">
           {/* Home team axis label */}
           <div className="flex items-center justify-center mr-1 sm:mr-2 w-6 sm:w-8">
-            <div className="flex flex-col items-center gap-0.5 sm:gap-1 px-0.5 sm:px-1 py-2 sm:py-3 bg-primary/10 rounded-full">
+            <div className="flex flex-col items-center gap-1 text-ink">
               <span
-                className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-primary"
+                className="font-display text-lg sm:text-xl uppercase leading-none tracking-[0.06em]"
                 style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
               >
                 {homeTeamLabel}
               </span>
-              <span className="text-primary text-xs sm:text-base">↓</span>
+              <span aria-hidden="true" className="text-sm sm:text-base">↓</span>
             </div>
           </div>
 
@@ -282,22 +280,21 @@ export function SquaresGrid({
           >
             <div
               className={cn(
-                'grid gap-px bg-border p-px rounded-lg',
+                'grid gap-px bg-rule-strong p-px rounded-[2px]',
                 viewMode === 'expand'
                   ? 'grid-cols-[44px_repeat(10,72px)] grid-rows-[44px_repeat(10,72px)] sm:grid-cols-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] sm:grid-rows-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] w-max sm:w-auto'
                   : 'grid-cols-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] grid-rows-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))]'
               )}
             >
               {/* Top-left corner cell - empty */}
-              <div className="bg-slate-100 rounded-tl-lg sticky top-0 left-0 z-30" />
+              <div className="bg-paper-shade sticky top-0 left-0 z-30" />
 
               {/* Column headers (Away team score - 0-9) */}
               {Array.from({ length: 10 }, (_, colIdx) => (
                 <div
                   key={`col-header-${colIdx}`}
                   className={cn(
-                    'bg-slate-100 flex items-center justify-center font-bold text-base sm:text-lg text-slate-700 sticky top-0 z-20',
-                    colIdx === 9 && 'rounded-tr-lg'
+                    'numeral bg-paper-shade flex items-center justify-center text-xl sm:text-2xl text-ink sticky top-0 z-20'
                   )}
                 >
                   {numbersLocked && colNumbers ? colNumbers[colIdx] : '?'}
@@ -311,8 +308,7 @@ export function SquaresGrid({
                   <div
                     key={`row-header-${rowIdx}`}
                     className={cn(
-                      'bg-slate-100 flex items-center justify-center font-bold text-base sm:text-lg text-slate-700 sticky left-0 z-20',
-                      rowIdx === 9 && 'rounded-bl-lg'
+                      'numeral bg-paper-shade flex items-center justify-center text-xl sm:text-2xl text-ink sticky left-0 z-20'
                     )}
                   >
                     {numbersLocked && rowNumbers ? rowNumbers[rowIdx] : '?'}
@@ -353,117 +349,57 @@ export function SquaresGrid({
         </div>
       </div>
 
-      {/* Legend */}
-      <div className="flex flex-wrap gap-2 sm:gap-4 text-[10px] sm:text-xs text-muted-foreground mt-2">
-        <div className="flex items-center gap-1">
-          <div className="size-3 sm:size-4 rounded border border-gray-300 bg-gray-100 flex items-center justify-center text-[6px] sm:text-[8px] text-gray-400">
-            00
-          </div>
-          <span>Available</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <div className="size-3 sm:size-4 rounded border border-gray-300 bg-white" />
-          <span>Claimed/Verified</span>
-        </div>
-        {isCommissioner && (
-          <>
-            <div className="flex items-center gap-1">
-              <div
-                className="size-3 sm:size-4 rounded border border-red-300 bg-white"
-                style={{
-                  background:
-                    'linear-gradient(135deg, white 45%, rgb(239 68 68 / 0.3) 45%, rgb(239 68 68 / 0.3) 55%, white 55%)',
-                }}
-              />
-              <span>Not Verified</span>
-            </div>
-          </>
-        )}
-        {/* Winner colors based on legend mode */}
-        {legendMode === 'full_playoff' ? (
-          <>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-amber-400 bg-amber-100" />
-              <span>Wild Card</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-emerald-400 bg-emerald-100" />
-              <span>Divisional</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-red-400 bg-red-100" />
-              <span>Conference</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-violet-300 bg-violet-50" />
-              <span>SB Half</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-purple-400 bg-purple-100" />
-              <span>Super Bowl</span>
-            </div>
-          </>
-        ) : legendMode === 'march_madness' ? (
-          <>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-slate-400 bg-slate-100" />
-              <span>R64</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-amber-400 bg-amber-100" />
-              <span>R32</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-emerald-400 bg-emerald-100" />
-              <span>Sweet 16</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-blue-400 bg-blue-100" />
-              <span>Elite 8</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-red-400 bg-red-100" />
-              <span>Final Four</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-purple-400 bg-purple-100" />
-              <span>Championship</span>
-            </div>
-          </>
-        ) : legendMode === 'score_change' ? (
-          <>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-emerald-400 bg-emerald-100" />
-              <span>Forward</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-rose-400 bg-rose-100" />
-              <span>Reverse</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-purple-400 bg-gradient-to-br from-emerald-100 from-50% to-rose-100 to-50%" />
-              <span>Both</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-purple-400 bg-purple-100" />
-              <span>Final</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-fuchsia-400 bg-fuchsia-100" />
-              <span>Final Rev</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="size-3 sm:size-4 rounded border border-violet-400 bg-gradient-to-br from-purple-100 from-50% to-fuchsia-100 to-50%" />
-              <span>Final Both</span>
-            </div>
-          </>
-        ) : (
-          <div className="flex items-center gap-1">
-            <div className="size-3 sm:size-4 rounded border border-teal-400 bg-teal-100" />
-            <span>Winner</span>
-          </div>
-        )}
-      </div>
+      {/* Legend — same marks the grid uses */}
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs sm:text-sm text-ink-muted">
+        <LegendItem swatch={<MarkSwatch mark="open" />} label="Open" />
+        <LegendItem swatch={<MarkSwatch mark="claimed" />} label="Claimed" />
+        {isCommissioner && <LegendItem swatch={<MarkSwatch mark="unverified" />} label="Not verified" />}
+        {legendItems(legendMode).map(([key, label]) => (
+          <LegendItem key={key} swatch={<MarkSwatch mark={MARKS[key]} />} label={label} />
+        ))}
+      </ul>
     </div>
+  )
+}
+
+type MarkKey = keyof typeof MARKS
+
+function legendItems(mode: LegendMode): Array<[MarkKey, string]> {
+  switch (mode) {
+    case 'full_playoff':
+      return [
+        ['wild_card', 'Wild card'],
+        ['divisional', 'Divisional'],
+        ['conference', 'Conference'],
+        ['super_bowl_halftime', 'Super Bowl half'],
+        ['super_bowl', 'Super Bowl (circled)'],
+      ]
+    case 'march_madness':
+      return [
+        ['mm_r64', 'Round of 64'],
+        ['mm_r32', 'Round of 32'],
+        ['mm_s16', 'Sweet 16'],
+        ['mm_e8', 'Elite 8'],
+        ['mm_f4', 'Final Four'],
+        ['mm_final', 'Championship (circled)'],
+      ]
+    case 'score_change':
+      return [
+        ['score_change_forward', 'Won'],
+        ['score_change_reverse', 'Won reverse (folded corner)'],
+        ['score_change_both', 'Won both ways'],
+        ['score_change_final', 'Final score (circled)'],
+      ]
+    default:
+      return [['single_game', 'Winner']]
+  }
+}
+
+function LegendItem({ swatch, label }: { swatch: React.ReactNode; label: string }) {
+  return (
+    <li className="flex items-center gap-1.5">
+      {swatch}
+      <span>{label}</span>
+    </li>
   )
 }

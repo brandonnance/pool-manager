@@ -61,7 +61,7 @@ export function EspnLoadButton({ mmPoolId, poolId, variant, className }: EspnLoa
         {label}
       </Button>
       {message && (
-        <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-green-600'}`}>
+        <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-ledger'}`}>
           {message.text}
         </p>
       )}

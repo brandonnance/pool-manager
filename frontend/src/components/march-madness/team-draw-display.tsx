@@ -152,7 +152,7 @@ export function TeamDrawDisplay({
               </div>
               <Badge
                 variant={userEntry.eliminated ? 'secondary' : 'default'}
-                className={userEntry.eliminated ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}
+                className={userEntry.eliminated ? 'bg-stamp/10 text-stamp' : 'bg-ledger-tint text-ledger'}
               >
                 {userEntry.eliminated ? 'Eliminated' : 'Alive'}
               </Badge>
@@ -210,7 +210,7 @@ export function TeamDrawDisplay({
                             </span>
                           )}
                           {isTeamEliminated && (
-                            <Badge variant="outline" className="text-xs text-red-600 border-red-200">
+                            <Badge variant="outline" className="text-xs text-stamp border-stamp/30">
                               Out
                             </Badge>
                           )}

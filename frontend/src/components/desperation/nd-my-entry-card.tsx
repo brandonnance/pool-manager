@@ -78,7 +78,7 @@ export function NdMyEntryCard({ ndPoolId, publicSlug, mine, viewerEmail, seasonP
                   aria-label="Copy my link"
                   onClick={async () => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500) }}
                 >
-                  {copied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
+                  {copied ? <Check className="size-4 text-ledger" /> : <Copy className="size-4" />}
                 </Button>
               </div>
             ) : (

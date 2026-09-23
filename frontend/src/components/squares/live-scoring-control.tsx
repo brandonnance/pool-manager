@@ -228,7 +228,7 @@ export function LiveScoringControl({
           variant="outline"
           size="sm"
           onClick={() => setIsPolling(false)}
-          className="h-7 text-xs gap-1.5 bg-green-50 border-green-200 text-green-700 hover:bg-green-100"
+          className="h-7 text-xs gap-1.5 bg-ledger-tint border-ledger/30 text-ledger hover:bg-ledger-tint"
         >
           <Wifi className="h-3 w-3" />
           Live

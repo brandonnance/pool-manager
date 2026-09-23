@@ -23,6 +23,7 @@
  * - StandingsTable: Ranked list of entries by status
  * - TeamDrawDisplay: Shows which entry has which team
  */
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
@@ -32,6 +33,9 @@ import { TeamDrawDisplay } from '@/components/march-madness/team-draw-display'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PublicShell } from '@/components/brand/public-shell'
+import { Stamp } from '@/components/brand/stamp'
+import { BRAND_NAME } from '@/components/brand/wordmark'
 import type { MmGame, MmEntry, MmPoolTeam } from '@/components/march-madness/game-card'
 
 /** Page props with dynamic route parameters */
@@ -65,6 +69,21 @@ function createAnonClient() {
  * - mm_pool_teams: All teams with bb_teams names
  * - mm_games: All tournament games
  */
+/** Link preview for group texts: the pool's own name, not the app's. */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params
+  const supabase = createAnonClient()
+  const { data: mmPool } = await supabase.from('mm_pools').select('pool_id').eq('public_slug', slug).maybeSingle()
+  if (!mmPool) return { title: BRAND_NAME }
+  const { data: pool } = await supabase.from('pools').select('name').eq('id', mmPool.pool_id).maybeSingle()
+  const name = pool?.name ?? 'March Madness'
+  return {
+    title: `${name} · ${BRAND_NAME}`,
+    description: `The ${name} bracket: who's alive, who's out, and who's holding what.`,
+    openGraph: { title: name, description: "Who's alive, who's out, and who's holding what." },
+  }
+}
+
 export default async function PublicMarchMadnessPage({ params }: PageProps) {
   const { slug } = await params
   const supabase = createAnonClient()
@@ -164,39 +183,35 @@ export default async function PublicMarchMadnessPage({ params }: PageProps) {
   const isPreDrawDone = drawReady && !teamsLinked
   const needsSetup = !drawReady || !teamsLinked
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 py-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">{pool.name}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                March Madness {mmPool.tournament_year} - 64-Player Blind Draw
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {teamsLinked ? (
-                <Badge variant="default">Draw Complete</Badge>
-              ) : isPreDrawDone ? (
-                <Badge variant="outline" className="border-amber-500 text-amber-600">Positions Drawn</Badge>
-              ) : (
-                <Badge variant="secondary">Setup in Progress</Badge>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
+  // Once every game is final, the last entry standing is the champion
+  const isComplete = totalGames > 0 && completedGames === totalGames
+  const champion = isComplete ? entries.find(e => !e.eliminated) ?? null : null
+  const championTeam = champion
+    ? poolTeams.find(t => t.id === champion.current_team_id)?.bb_teams?.name ?? null
+    : null
 
-      <main className="max-w-7xl mx-auto p-4 space-y-6">
+  return (
+    <PublicShell
+      kicker={`March Madness ${mmPool.tournament_year} · 64-player blind draw`}
+      title={pool.name}
+      width="xl"
+      aside={
+        teamsLinked ? (
+          isComplete ? <Stamp>Final</Stamp> : <Badge variant="secondary">Draw complete</Badge>
+        ) : isPreDrawDone ? (
+          <Badge variant="outline">Positions drawn</Badge>
+        ) : (
+          <Badge variant="outline" className="border-dashed border-field text-ink-muted">Setup in progress</Badge>
+        )
+      }
+    >
         {/* Setup in progress or pre-draw view */}
         {needsSetup ? (
           isPreDrawDone ? (
           <>
             <Card>
               <CardContent className="py-6 text-center">
-                <h3 className="text-lg font-semibold mb-2">Position Draw Complete</h3>
+                <h3 className="text-lg font-bold mb-2">Positions are drawn</h3>
                 <p className="text-muted-foreground mb-4">
                   Bracket positions have been drawn. Waiting for tournament teams to be announced and linked.
                 </p>
@@ -221,7 +236,7 @@ export default async function PublicMarchMadnessPage({ params }: PageProps) {
           ) : (
           <Card>
             <CardContent className="py-8 text-center">
-              <h3 className="text-lg font-semibold mb-2">Pool Setup in Progress</h3>
+              <h3 className="text-lg font-bold mb-2">Pool setup in progress</h3>
               <p className="text-muted-foreground mb-4">
                 The commissioner is still setting up this pool.
               </p>
@@ -238,33 +253,24 @@ export default async function PublicMarchMadnessPage({ params }: PageProps) {
           )
         ) : (
           <>
-            {/* Stats bar */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <Card>
-                <CardContent className="p-4 text-center">
-                  <p className="text-2xl font-bold">{aliveCount}</p>
-                  <p className="text-sm text-muted-foreground">Players Alive</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4 text-center">
-                  <p className="text-2xl font-bold">{64 - aliveCount}</p>
-                  <p className="text-sm text-muted-foreground">Eliminated</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4 text-center">
-                  <p className="text-2xl font-bold">{completedGames}</p>
-                  <p className="text-sm text-muted-foreground">Games Played</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4 text-center">
-                  <p className="text-2xl font-bold">{totalGames - completedGames}</p>
-                  <p className="text-sm text-muted-foreground">Games Remaining</p>
-                </CardContent>
-              </Card>
-            </div>
+            {champion ? (
+              <section aria-label="Champion" className="rounded-md border border-rule bg-paper px-5 py-6 shadow-sheet sm:px-8">
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">Champion</p>
+                <p className="mt-2 font-display text-[clamp(2.75rem,11vw,5rem)] leading-[0.9]">
+                  <span className="hl-swipe hl-green">{champion.display_name || 'Unclaimed'}</span>
+                </p>
+                {championTeam && (
+                  <p className="mt-3 text-ink-muted">
+                    Last one standing, holding <span className="font-semibold text-ink">{championTeam}</span>
+                  </p>
+                )}
+              </section>
+            ) : (
+              <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-b border-rule pb-3 text-sm text-ink-muted">
+                <span><span className="numeral text-3xl text-ink">{aliveCount}</span> of 64 still alive</span>
+                <span><span className="numeral text-3xl text-ink">{completedGames}</span> of {totalGames} games played</span>
+              </p>
+            )}
 
             {/* Main content tabs */}
             <Tabs defaultValue="bracket">
@@ -303,12 +309,6 @@ export default async function PublicMarchMadnessPage({ params }: PageProps) {
             </Tabs>
           </>
         )}
-      </main>
-
-      {/* Footer */}
-      <footer className="mt-8 py-6 text-center text-sm text-muted-foreground border-t bg-white">
-        <p>Powered by BN Pools</p>
-      </footer>
-    </div>
+    </PublicShell>
   )
 }

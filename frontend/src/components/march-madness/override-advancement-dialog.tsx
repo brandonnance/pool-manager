@@ -155,7 +155,7 @@ export function OverrideAdvancementDialog({
             onClick={() => setSelectedEntryId(game.higher_seed_entry_id)}
             className={`w-full p-3 rounded-lg border-2 text-left transition-all ${
               selectedEntryId === game.higher_seed_entry_id
-                ? 'border-emerald-500 bg-emerald-50'
+                ? 'border-ledger bg-ledger-tint'
                 : 'border-muted hover:border-muted-foreground/30'
             }`}
           >
@@ -169,7 +169,7 @@ export function OverrideAdvancementDialog({
                 </span>
               </div>
               {selectedEntryId === game.higher_seed_entry_id && (
-                <Badge className="bg-emerald-600">Advances</Badge>
+                <Badge className="bg-ledger">Advances</Badge>
               )}
               {game.advancing_entry_id === game.higher_seed_entry_id && selectedEntryId !== game.higher_seed_entry_id && (
                 <Badge variant="outline" className="text-muted-foreground">Current</Badge>
@@ -183,7 +183,7 @@ export function OverrideAdvancementDialog({
             onClick={() => setSelectedEntryId(game.lower_seed_entry_id)}
             className={`w-full p-3 rounded-lg border-2 text-left transition-all ${
               selectedEntryId === game.lower_seed_entry_id
-                ? 'border-emerald-500 bg-emerald-50'
+                ? 'border-ledger bg-ledger-tint'
                 : 'border-muted hover:border-muted-foreground/30'
             }`}
           >
@@ -197,7 +197,7 @@ export function OverrideAdvancementDialog({
                 </span>
               </div>
               {selectedEntryId === game.lower_seed_entry_id && (
-                <Badge className="bg-emerald-600">Advances</Badge>
+                <Badge className="bg-ledger">Advances</Badge>
               )}
               {game.advancing_entry_id === game.lower_seed_entry_id && selectedEntryId !== game.lower_seed_entry_id && (
                 <Badge variant="outline" className="text-muted-foreground">Current</Badge>
@@ -220,7 +220,7 @@ export function OverrideAdvancementDialog({
 
         {/* Result feedback */}
         {result && (
-          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+          <div className="p-3 rounded-lg bg-ledger-tint border border-ledger/30 text-sm text-ledger">
             {result.message}
             {result.cascade.length > 0 && (
               <ul className="mt-1 space-y-0.5">

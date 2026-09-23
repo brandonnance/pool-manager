@@ -54,6 +54,7 @@ import { appUrl } from '@/lib/desperation/emails'
 import { GpPublicUrlDisplay } from '@/components/golf/gp-public-url-display'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { PoolStatusTag } from '@/components/pools/pool-status-tag'
 import { Button } from '@/components/ui/button'
 
 /** Page props with dynamic route parameters */
@@ -156,55 +157,36 @@ export default async function PoolDetailPage({ params }: PageProps) {
       </Breadcrumb>
 
       {/* Pool Header */}
-      <Card className="mb-6 border-l-4 border-l-primary">
+      <Card className="mb-6">
         <CardContent className="p-4 sm:p-6">
           <div className="flex flex-col gap-4">
             {/* Top section - pool info and role badge */}
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
               <div className="min-w-0 flex-1">
-                <h1 className="text-xl sm:text-2xl font-bold text-foreground break-words">{pool.name}</h1>
-                <div className="flex flex-wrap items-center gap-2 mt-1">
-                  <Badge
-                    variant={
-                      pool.status === 'open' ? 'default' :
-                      pool.status === 'locked' ? 'default' :
-                      pool.status === 'completed' ? 'secondary' :
-                      'outline'
-                    }
-                    className={
-                      pool.status === 'open' ? 'bg-green-600' :
-                      pool.status === 'locked' ? 'bg-blue-600' :
-                      pool.status === 'draft' ? 'border-amber-500 text-amber-600' :
-                      ''
-                    }
-                  >
-                    {pool.status === 'locked' ? 'In Progress' :
-                     pool.status === 'completed' ? 'Completed' :
-                     pool.status === 'open' ? 'Accepting Entries' :
-                     pool.status === 'draft' ? 'Draft' :
-                     pool.status}
-                  </Badge>
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  {pool.type === 'squares' ? 'Squares' : pool.type === 'march_madness' ? 'March Madness blind draw' : pool.type === 'golf' ? 'Golf pool' : pool.type === 'nfl_desperation' ? 'NFL Desperation' : pool.type}
+                  {pool.season_label && ` · ${pool.season_label}`}
+                </p>
+                <h1 className="mt-1 font-display text-4xl leading-[0.95] break-words sm:text-5xl">{pool.name}</h1>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <PoolStatusTag status={pool.status} />
                   {pool.archived_at && (
-                    <Badge variant="outline" className="border-muted-foreground/40 text-muted-foreground shrink-0">
+                    <Badge variant="outline" className="shrink-0 border-field text-ink-muted">
                       Archived
                     </Badge>
                   )}
                   {isCommissioner && (
-                    <Badge variant="secondary" className="bg-primary/10 text-primary shrink-0">
+                    <Badge variant="secondary" className="shrink-0">
                       Commissioner
                     </Badge>
                   )}
                   {isPending && (
-                    <Badge variant="outline" className="border-amber-500 text-amber-600 shrink-0">
+                    <Badge variant="outline" className="shrink-0 border-dashed border-field text-ink-muted">
                       Pending Approval
                     </Badge>
                   )}
                 </div>
-                <p className="text-muted-foreground text-sm mt-2">
-                  {pool.type === 'squares' ? 'Squares' : pool.type === 'march_madness' ? 'March Madness Blind Draw' : pool.type === 'golf' ? 'Golf Pool' : pool.type === 'nfl_desperation' ? 'NFL Desperation' : pool.type}
-                  {pool.season_label && ` - ${pool.season_label}`}
-                </p>
-                <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                <p className="mt-2 text-sm text-ink-muted">
                   {memberCount} member{memberCount !== 1 ? 's' : ''}
                 </p>
               </div>
@@ -212,16 +194,16 @@ export default async function PoolDetailPage({ params }: PageProps) {
               {/* Action buttons - right side on desktop, below on mobile */}
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {isCommissioner && (
-                  <Link href={`/pools/${id}/members`}>
-                    <Button variant="outline" size="sm">
-                      Manage Members
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href={`/pools/${id}/members`}>
+                      Manage members
                       {(pendingMemberCount ?? 0) > 0 && (
-                        <span className="ml-1.5 inline-flex items-center justify-center size-5 rounded-full bg-amber-500 text-white text-xs font-medium">
+                        <span className="ml-1.5 inline-flex size-5 items-center justify-center rounded-full bg-ink text-xs font-bold text-paper" aria-label={`${pendingMemberCount} pending`}>
                           {pendingMemberCount}
                         </span>
                       )}
-                    </Button>
-                  </Link>
+                    </Link>
+                  </Button>
                 )}
                 {/* Super admin not yet a member - show special join button */}
                 {isSuperAdmin && !poolMembership && (
@@ -284,7 +266,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
           <CardContent className="py-8 text-center">
             <h2 className="text-lg font-semibold text-foreground mb-2">Pool Not Configured</h2>
             <p className="text-muted-foreground">
-              This Playoff Squares pool hasn&apos;t been set up yet.
+              This squares pool hasn&apos;t been set up yet.
             </p>
           </CardContent>
         </Card>

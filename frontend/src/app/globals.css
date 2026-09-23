@@ -1,25 +1,43 @@
 @import "tailwindcss";
 
+/* Scope `dark:` to a .dark class that is never applied, so OS dark mode can't
+   switch on stray dark: utilities in shadcn components. */
 @custom-variant dark (&:is(.dark *));
+
+/*
+ * "The Break-Room Sheet" — see DESIGN.md at the repo root.
+ * White sheets on a pale engineering-pad desk, ink type, ledger green for
+ * action, highlighter fills for people and outcomes, stamp red for finality.
+ * Light theme only.
+ */
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
+  --font-sans: var(--font-franklin), system-ui, sans-serif;
+  --font-display: var(--font-league), Impact, "Arial Narrow", sans-serif;
+
+  /* Named world tokens */
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-desk: var(--desk);
+  --color-paper: var(--paper);
+  --color-paper-shade: var(--paper-shade);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-field: var(--field-border);
+  --color-ledger: var(--ledger);
+  --color-ledger-deep: var(--ledger-deep);
+  --color-ledger-tint: var(--ledger-tint);
+  --color-stamp: var(--stamp);
+  --color-hl-yellow: var(--hl-yellow);
+  --color-hl-pink: var(--hl-pink);
+  --color-hl-green: var(--hl-green);
+  --color-hl-blue: var(--hl-blue);
+  --color-hl-orange: var(--hl-orange);
+  --color-hl-violet: var(--hl-violet);
+
+  /* shadcn roles, remapped onto the world */
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -36,123 +54,181 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
-}
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
 
-/* Ensure input text is always readable */
-input,
-textarea,
-select {
-  color: #111827;
-}
+  /* Squared-off printed forms: sheets/buttons/inputs 4px, tags 2px */
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+  --radius-3xl: 10px;
+  --radius-4xl: 12px;
 
-input::placeholder,
-textarea::placeholder {
-  color: #9ca3af;
+  --shadow-sheet: 0 1px 0 rgb(26 31 28 / 0.04), 0 1px 3px rgb(26 31 28 / 0.06);
+  --shadow-lifted: 0 8px 24px -8px rgb(26 31 28 / 0.25);
 }
 
 :root {
-  --radius: 0.5rem;
-  /* Sports Theme - Emerald Green Primary, Orange Accent */
-  --background: #fafafa;
-  --foreground: #0f172a;
-  --card: #ffffff;
-  --card-foreground: #0f172a;
-  --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  /* Primary - Emerald Green */
-  --primary: #10b981;
-  --primary-foreground: #ffffff;
-  /* Secondary - Slate */
-  --secondary: #f1f5f9;
-  --secondary-foreground: #1e293b;
-  /* Muted */
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  /* Accent - Orange */
-  --accent: #f97316;
-  --accent-foreground: #ffffff;
-  /* Destructive - Red */
-  --destructive: #ef4444;
-  /* Borders & Input */
-  --border: #e2e8f0;
-  --input: #e2e8f0;
-  --ring: #10b981;
-  /* Chart colors */
-  --chart-1: #10b981;
-  --chart-2: #f97316;
-  --chart-3: #3b82f6;
-  --chart-4: #eab308;
-  --chart-5: #8b5cf6;
-  /* Sidebar */
-  --sidebar: #ffffff;
-  --sidebar-foreground: #0f172a;
-  --sidebar-primary: #10b981;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f1f5f9;
-  --sidebar-accent-foreground: #1e293b;
-  --sidebar-border: #e2e8f0;
-  --sidebar-ring: #10b981;
-}
+  --radius: 4px;
 
-.dark {
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  --ink: #1a1f1c;
+  --ink-muted: #56605a;
+  --desk: #edf0ea;
+  --paper: #ffffff;
+  --paper-shade: #f4f6f1;
+  --rule: #cdd6c8;
+  --rule-strong: #9fb09a;
+  --field-border: #7f8c7c;
+  --ledger: #1f5c3d;
+  --ledger-deep: #174830;
+  --ledger-tint: #e3eee5;
+  --stamp: #c1352b;
+  --hl-yellow: #fff04a;
+  --hl-pink: #ffb3d1;
+  --hl-green: #b9f18a;
+  --hl-blue: #a8dcff;
+  --hl-orange: #ffc27a;
+  --hl-violet: #d7c2ff;
+
+  --background: var(--desk);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--ledger);
+  --primary-foreground: var(--paper);
+  --secondary: var(--paper-shade);
+  --secondary-foreground: var(--ink);
+  --muted: var(--paper-shade);
+  --muted-foreground: var(--ink-muted);
+  --accent: var(--ledger-tint);
+  --accent-foreground: var(--ink);
+  --destructive: var(--stamp);
+  --border: var(--rule);
+  --input: var(--field-border);
+  --ring: var(--ledger);
+  --chart-1: var(--ledger);
+  --chart-2: var(--stamp);
+  --chart-3: #2f6fa3;
+  --chart-4: #9a6b0c;
+  --chart-5: #6b4fa0;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    font-family: var(--font-franklin), system-ui, sans-serif;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+    font-feature-settings: "kern", "liga";
+  }
+  input,
+  textarea,
+  select {
+    color: var(--ink);
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #6b746e;
+  }
+  :focus-visible {
+    outline-color: var(--ledger);
   }
 }
 
-/* Live winning square pulse animation */
+@layer components {
+  /* The glued binding strip across the top of a pad. */
+  .pad-binding {
+    height: 6px;
+    background: var(--ledger);
+    box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18);
+  }
+
+  /* Scores, grid digits, standings points. */
+  .numeral {
+    font-family: var(--font-league), Impact, "Arial Narrow", sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+
+  /* A highlighter stroke behind ink text. Yellow = you. */
+  .hl {
+    --hl: var(--hl-yellow);
+    background-image: linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--hl) 0%, transparent) 0,
+      var(--hl) 0.2em,
+      var(--hl) calc(100% - 0.2em),
+      color-mix(in srgb, var(--hl) 20%, transparent) 100%
+    );
+    border-radius: 0.2em 0.45em 0.3em 0.5em;
+    padding: 0.05em 0.3em;
+    margin: 0 -0.1em;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    color: var(--ink);
+  }
+  /* Display-size names: a swipe across the lower body of the letters. */
+  .hl-swipe {
+    --hl: var(--hl-yellow);
+    /* slanted ends, like a chisel-tip marker */
+    background-image: linear-gradient(
+      100deg,
+      transparent 0.05em,
+      var(--hl) 0.14em,
+      var(--hl) calc(100% - 0.14em),
+      transparent calc(100% - 0.03em)
+    );
+    background-repeat: no-repeat;
+    background-position: 0 82%;
+    background-size: 100% 52%;
+    padding: 0 0.12em;
+    margin: 0 -0.06em;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .hl-pink { --hl: var(--hl-pink); }
+  .hl-green { --hl: var(--hl-green); }
+  .hl-blue { --hl: var(--hl-blue); }
+  .hl-orange { --hl: var(--hl-orange); }
+  .hl-violet { --hl: var(--hl-violet); }
+
+  /* Rubber stamp: ink pressed onto the sheet. */
+  .stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    font-family: var(--font-league), Impact, "Arial Narrow", sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    line-height: 1;
+    color: var(--stamp-ink, var(--stamp));
+    border: 3px double currentColor;
+    border-radius: 2px;
+    padding: 0.2em 0.45em 0.15em;
+    transform: rotate(var(--stamp-tilt, -3deg));
+    mix-blend-mode: multiply;
+    white-space: nowrap;
+  }
+}
+
+/* Live winning square: a ledger ring that breathes while the game is on */
 @keyframes live-winner-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.6);
-    background-color: rgba(16, 185, 129, 0.15);
+    box-shadow: inset 0 0 0 2px rgb(31 92 61 / 0.9);
   }
   50% {
-    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.4);
-    background-color: rgba(16, 185, 129, 0.25);
+    box-shadow: inset 0 0 0 4px rgb(31 92 61 / 0.45);
   }
 }
 
@@ -162,16 +238,26 @@ textarea::placeholder {
   z-index: 10;
 }
 
-/* In-progress game card glow */
+/* In-progress game card */
 @keyframes game-live-glow {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.3);
+    box-shadow: 0 0 0 1px rgb(193 53 43 / 0.35);
   }
   50% {
-    box-shadow: 0 0 8px 2px rgba(245, 158, 11, 0.4);
+    box-shadow: 0 0 0 3px rgb(193 53 43 / 0.2);
   }
 }
 
 .animate-game-live {
   animation: game-live-glow 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-live-winner,
+  .animate-game-live {
+    animation: none;
+  }
+  .animate-live-winner {
+    box-shadow: inset 0 0 0 3px rgb(31 92 61 / 0.9);
+  }
 }

@@ -9,6 +9,7 @@
  * the current week (lazy-refreshing scores if stale), and hands the
  * visibility-gated board to the client app.
  */
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
@@ -26,9 +27,17 @@ import {
   entryDisplayName,
 } from '@/lib/desperation/server'
 import { PlayerApp } from '@/components/desperation/player-app'
+import { BRAND_NAME } from '@/components/brand/wordmark'
 import type { BoardPayload } from '@/lib/desperation/types'
 
 export const dynamic = 'force-dynamic'
+
+// A private pick link is a credential: never index it or leak it via Referer.
+export const metadata: Metadata = {
+  title: `Your picks · ${BRAND_NAME}`,
+  robots: { index: false, follow: false },
+  referrer: 'no-referrer',
+}
 
 interface PageProps {
   params: Promise<{ slug: string; token: string }>
@@ -107,6 +116,7 @@ export default async function DesperationPlayerPage({ params }: PageProps) {
 
   return (
     <main className="min-h-dvh bg-background">
+      <div className="pad-binding" />
       <PlayerApp token={token} poolName={ctx.pool.name} entryName={entryDisplayName(ctx.entry)} initial={payload} adminHref={adminHref} />
     </main>
   )

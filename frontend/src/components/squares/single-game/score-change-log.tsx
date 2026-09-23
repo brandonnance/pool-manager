@@ -71,7 +71,7 @@ export function SimpleScoreChangeLog({
       case 'halftime': return 'bg-blue-100 text-blue-700'
       case 'q3': return 'bg-teal-100 text-teal-700'
       case 'final': return 'bg-purple-100 text-purple-700'
-      default: return 'bg-gray-100 text-gray-700'
+      default: return 'bg-paper-shade text-ink'
     }
   }
 
@@ -80,7 +80,7 @@ export function SimpleScoreChangeLog({
     if (winType.includes('_reverse')) {
       if (winType.startsWith('hybrid_q1')) return 'bg-orange-100 text-orange-700'
       if (winType.startsWith('hybrid_halftime')) return 'bg-cyan-100 text-cyan-700'
-      if (winType.startsWith('hybrid_q3')) return 'bg-green-100 text-green-700'
+      if (winType.startsWith('hybrid_q3')) return 'bg-ledger-tint text-ledger'
       if (winType.startsWith('hybrid_final')) return 'bg-fuchsia-100 text-fuchsia-700'
       return 'bg-rose-100 text-rose-700'
     }
@@ -88,7 +88,7 @@ export function SimpleScoreChangeLog({
     if (winType.startsWith('hybrid_halftime')) return 'bg-blue-100 text-blue-700'
     if (winType.startsWith('hybrid_q3')) return 'bg-teal-100 text-teal-700'
     if (winType.startsWith('hybrid_final')) return 'bg-purple-100 text-purple-700'
-    return 'bg-emerald-100 text-emerald-700'
+    return 'bg-ledger-tint text-ledger'
   }
 
   return (

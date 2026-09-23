@@ -54,7 +54,7 @@ export function EspnLoadSquaresButton({ sqPoolId, poolId, className }: EspnLoadS
         {isLoading ? 'Loading R64 from ESPN...' : 'Load R64 from ESPN'}
       </Button>
       {message && (
-        <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-green-600'}`}>
+        <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-ledger'}`}>
           {message.text}
         </p>
       )}

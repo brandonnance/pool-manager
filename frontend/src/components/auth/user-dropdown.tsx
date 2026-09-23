@@ -35,11 +35,11 @@ export function UserDropdown({ displayName, email, isSuperAdmin }: UserDropdownP
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="flex items-center gap-2 text-primary-foreground hover:bg-white/10 hover:text-primary-foreground"
+          className="flex max-w-[55vw] items-center gap-2 text-ink"
         >
-          <span className="font-medium">{displayName || email}</span>
+          <span className="truncate font-semibold">{displayName || email}</span>
           {isSuperAdmin && (
-            <Badge variant="secondary" className="bg-accent text-accent-foreground">
+            <Badge variant="secondary" className="hidden sm:inline-flex">
               Admin
             </Badge>
           )}

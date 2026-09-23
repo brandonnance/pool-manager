@@ -7,7 +7,6 @@ import { Pencil, Check, Loader2, RefreshCw, ArrowRight, ArrowLeft } from 'lucide
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import type { BoardPayload, Selection } from '@/lib/desperation/types'
 import { LockCountdown } from './lock-countdown'
 import { PicksPanel } from './picks-panel'
@@ -156,42 +155,48 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-8 pt-4 md:max-w-4xl">
-      <header className="mb-4">
+    <>
+      {/* Masthead: the pool's sheet header, full width, double rule underneath */}
+      <header className="border-b-4 border-double border-ink bg-paper">
+        <div className="mx-auto max-w-2xl px-4 pb-4 pt-3 md:max-w-4xl">
         {adminHref && (
-          <Link href={adminHref} className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-3" /> Back to pool admin
+          <Link href={adminHref} className="mb-2 inline-flex min-h-9 items-center gap-1 text-sm text-ink-muted hover:text-ink">
+            <ArrowLeft className="size-4" /> Back to pool admin
           </Link>
         )}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="truncate text-xl font-bold leading-tight">{poolName}</h1>
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+              NFL Desperation · Week {board.week.week_number}
+            </p>
+            <h1 className="mt-1 truncate font-display text-[2.4rem] leading-[0.95]">{poolName}</h1>
             <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
               {editingName ? (
                 <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); saveName() }}>
-                  <Input autoFocus value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} maxLength={40} className="h-7 w-44 text-sm" />
-                  <Button type="submit" size="icon" variant="ghost" className="size-7" disabled={savingName} aria-label="Save name">
+                  <Input autoFocus value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} maxLength={40} aria-label="Name on the board" className="h-10 w-48 md:h-9" />
+                  <Button type="submit" size="icon" variant="ghost" className="size-10 md:size-9" disabled={savingName} aria-label="Save name">
                     {savingName ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
                   </Button>
                 </form>
               ) : (
-                <button type="button" onClick={() => { setNameDraft(name); setEditingName(true) }} className="group inline-flex items-center gap-1 hover:text-foreground">
-                  <span className="font-medium text-foreground">{name}</span>
-                  <Pencil className="size-3 opacity-50 group-hover:opacity-100" />
+                <button type="button" onClick={() => { setNameDraft(name); setEditingName(true) }} aria-label={`Edit your name (${name})`} className="group -ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-sm px-1 hover:text-ink md:min-h-9">
+                  <span className="font-semibold text-ink">{name}</span>
+                  <Pencil className="size-4 opacity-60 group-hover:opacity-100" />
                 </button>
               )}
             </div>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <Badge variant="secondary" className="text-sm">Week {board.week.week_number}</Badge>
-            <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => fetchBoard(viewWeek)} disabled={refreshing}>
-              <RefreshCw className={refreshing ? 'size-3 animate-spin' : 'size-3'} /> Refresh
+          <div className="flex shrink-0 items-center">
+            <Button variant="ghost" className="-mr-2 gap-1.5 px-2.5" onClick={() => fetchBoard(viewWeek)} disabled={refreshing}>
+              <RefreshCw className={refreshing ? 'size-4 animate-spin' : 'size-4'} /> Refresh
             </Button>
           </div>
         </div>
-        <LockCountdown week={board.week} games={board.games} className="mt-3" />
+        <LockCountdown week={board.week} games={board.games} className="mt-1" />
+        </div>
       </header>
 
+      <div className="mx-auto max-w-2xl px-4 pb-8 pt-2 md:max-w-4xl">
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="picks">Picks</TabsTrigger>
@@ -208,13 +213,13 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
             <button
               type="button"
               onClick={() => changeWeek(board.nextOpenWeek!)}
-              className="flex w-full items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2.5 text-left text-sm hover:bg-primary/10"
+              className="flex min-h-12 w-full items-center justify-between gap-3 rounded-md border border-ledger/40 bg-ledger-tint px-3 py-2.5 text-left text-sm hover:border-ledger"
             >
               <span>
-                <span className="font-medium">Week {board.week.week_number} is locked.</span>{' '}
-                <span className="text-muted-foreground">Week {board.nextOpenWeek} is open for picks.</span>
+                <span className="font-semibold">Week {board.week.week_number} is locked.</span>{' '}
+                <span className="text-ink-muted">Week {board.nextOpenWeek} is open for picks.</span>
               </span>
-              <ArrowRight className="size-4 shrink-0 text-primary" />
+              <ArrowRight className="size-4 shrink-0 text-ledger" />
             </button>
           )}
           {isNextOpenWeek && (
@@ -240,6 +245,7 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
           <StandingsPanel board={board} />
         </TabsContent>
       </Tabs>
-    </div>
+      </div>
+    </>
   )
 }

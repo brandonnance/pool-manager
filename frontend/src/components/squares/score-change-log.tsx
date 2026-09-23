@@ -129,7 +129,7 @@ export function ScoreChangeLog({
                             className={`text-xs px-2 py-1 rounded ${
                               isCurrentUser
                                 ? 'bg-amber-100 text-amber-800 font-medium'
-                                : 'bg-white text-muted-foreground'
+                                : 'bg-paper text-muted-foreground'
                             }`}
                           >
                             {winner.win_type === 'score_change_reverse' && (

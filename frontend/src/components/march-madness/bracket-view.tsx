@@ -158,7 +158,7 @@ function TeamSlot({
     : isSpreadUpset && isAdvancing
     ? "bg-muted/50 opacity-60" // Team lost but owner advances - still mute the losing team
     : isAdvancing
-    ? "bg-emerald-50" // Normal advance (team won + covered)
+    ? "bg-ledger-tint" // Normal advance (team won + covered)
     : isEliminated
     ? "bg-muted/50 opacity-60"
     : isCurrentUser
@@ -192,9 +192,9 @@ function TeamSlot({
     : isSpreadUpset && isAdvancing
     ? "text-muted-foreground" // Team lost but owner advances - still mute the loser
     : isWinner && isAdvancing
-    ? "text-emerald-700" // Normal winner + advancer
+    ? "text-ledger" // Normal winner + advancer
     : isWinner
-    ? "text-emerald-700"
+    ? "text-ledger"
     : isLoser
     ? "text-muted-foreground"
     : "";
@@ -202,7 +202,7 @@ function TeamSlot({
   const seedTextClass = isSpreadUpset && isWinner
     ? "text-amber-600" // Winning team in spread upset
     : isWinner
-    ? "text-emerald-600"
+    ? "text-ledger"
     : "text-muted-foreground";
 
   return (
@@ -234,7 +234,7 @@ function TeamSlot({
         {score !== null && (
           <span
             className={`font-mono font-bold text-xs ${
-              isSpreadUpset ? "text-amber-700" : isWinner ? "text-emerald-700" : "text-muted-foreground"
+              isSpreadUpset ? "text-amber-700" : isWinner ? "text-ledger" : "text-muted-foreground"
             } ${isLoser ? "opacity-50" : ""}`}
           >
             {score}
@@ -715,11 +715,11 @@ export function BracketView({
       <Card className="p-3">
         <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-muted-foreground">
           <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded ring-[3px] ring-sky-500 ring-offset-1 shadow-[0_0_8px_rgba(14,165,233,0.5)] bg-white border border-border" />
+            <div className="w-3 h-3 rounded ring-[3px] ring-sky-500 ring-offset-1 shadow-[0_0_8px_rgba(14,165,233,0.5)] bg-paper border border-border" />
             <span>Highlighted</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded border-l-2 border-l-emerald-500 bg-emerald-50 border border-border" />
+            <div className="w-3 h-3 rounded border-l-2 border-l-emerald-500 bg-ledger-tint border border-border" />
             <span>Won + covered</span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -731,7 +731,7 @@ export function BracketView({
             <span>Eliminated</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded ring-2 ring-amber-400 ring-offset-1 bg-white border border-border" />
+            <div className="w-3 h-3 rounded ring-2 ring-amber-400 ring-offset-1 bg-paper border border-border" />
             <span>Live</span>
           </div>
         </div>

@@ -112,7 +112,7 @@ export function NdScheduleCard({ seasonYear, weeks, currentWeek, currentGames, i
                         {g.away_score}–{g.home_score} F{g.winner === 'tie' ? ' (tie)' : ''}
                       </span>
                     ) : g.status === 'in_progress' ? (
-                      <span className="text-red-600">{g.away_score}–{g.home_score} · {fmtPeriod(g.period, g.clock)}</span>
+                      <span className="text-stamp">{g.away_score}–{g.home_score} · {fmtPeriod(g.period, g.clock)}</span>
                     ) : g.status === 'scheduled' ? (
                       fmtKickoffLong(g.kickoff_at)
                     ) : (

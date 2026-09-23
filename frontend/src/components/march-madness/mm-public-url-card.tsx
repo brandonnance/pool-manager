@@ -102,7 +102,7 @@ export function MmPublicUrlCard({ mmPoolId, publicSlug }: MmPublicUrlCardProps) 
                 disabled={isUpdating}
                 className={`flex-1 font-mono text-sm ${
                   slugAvailable === false ? 'border-destructive' :
-                  slugAvailable === true ? 'border-green-500' : ''
+                  slugAvailable === true ? 'border-ledger' : ''
                 }`}
               />
               {checkingSlug && (
@@ -113,7 +113,7 @@ export function MmPublicUrlCard({ mmPoolId, publicSlug }: MmPublicUrlCardProps) 
               <p className="text-xs text-destructive">This slug is already taken. Try a different one.</p>
             )}
             {slugAvailable === true && slugInput !== publicSlug && (
-              <p className="text-xs text-green-600">This slug is available!</p>
+              <p className="text-xs text-ledger">This slug is available!</p>
             )}
             <div className="flex gap-2">
               <Button
@@ -193,7 +193,7 @@ export function MmPublicUrlCard({ mmPoolId, publicSlug }: MmPublicUrlCardProps) 
                 disabled={isUpdating}
                 className={`flex-1 font-mono text-sm ${
                   slugAvailable === false ? 'border-destructive' :
-                  slugAvailable === true ? 'border-green-500' : ''
+                  slugAvailable === true ? 'border-ledger' : ''
                 }`}
               />
               {checkingSlug && (
@@ -204,7 +204,7 @@ export function MmPublicUrlCard({ mmPoolId, publicSlug }: MmPublicUrlCardProps) 
               <p className="text-xs text-destructive">This slug is already taken. Try a different one.</p>
             )}
             {slugAvailable === true && (
-              <p className="text-xs text-green-600">This slug is available!</p>
+              <p className="text-xs text-ledger">This slug is available!</p>
             )}
             <Button
               onClick={handleUpdateSlug}

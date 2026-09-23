@@ -22,18 +22,20 @@ export function describeCell(cell: WeekCell): string {
  * rare perfect week is what stands out. Hidden cells are a hollow dashed outline.
  */
 export const CELL_STYLES: Record<EntryWeekState | 'hidden', string> = {
-  perfect: 'bg-emerald-500 md:bg-emerald-100 md:text-emerald-800',
-  busted: 'bg-red-300 md:bg-red-50 md:text-red-700',
-  alive: 'bg-amber-400 md:bg-amber-100 md:text-amber-900',
-  no_picks: 'bg-muted-foreground/30 md:bg-muted md:text-muted-foreground',
-  hidden: 'border border-dashed border-muted-foreground/40 text-muted-foreground/70 md:border-border',
+  // Phones: solid = perfect, orange = alive, slashed = busted, hollow = no picks, dashed = hidden
+  perfect: 'bg-ledger md:bg-hl-green md:text-ink',
+  busted:
+    'border border-stamp/60 bg-[linear-gradient(135deg,transparent_40%,var(--stamp)_40%,var(--stamp)_60%,transparent_60%)] md:border-0 md:bg-paper-shade md:bg-none md:text-stamp',
+  alive: 'border border-ink/40 bg-hl-orange md:border-0 md:text-ink',
+  no_picks: 'border border-rule-strong bg-paper md:border-0 md:bg-paper-shade md:text-ink-muted',
+  hidden: 'border border-dashed border-field text-ink-muted',
 }
 
 /** Shared sizing: a dot on phones, a labeled pill from `md` up. */
-export const CELL_SIZE = 'inline-flex shrink-0 items-center justify-center rounded-[3px] size-3 md:h-6 md:w-7 md:rounded-md'
+export const CELL_SIZE = 'inline-flex shrink-0 items-center justify-center rounded-[2px] size-3.5 md:h-6 md:w-8 md:rounded-sm'
 
 /**
- * One cell per played week, oldest first. Green perfect, red busted, amber still
+ * One cell per played week, oldest first. Green perfect, red busted, orange still
  * alive, gray no picks, hollow while hidden. Phones get dots; wider screens get
  * pills carrying the points. Every cell is labeled for screen readers and hover.
  */
@@ -51,7 +53,7 @@ export function WeekStrip({ cells, className }: Props) {
             role="img"
             aria-label={label}
             title={label}
-            className={cn(CELL_SIZE, CELL_STYLES[key], 'md:text-[11px] md:font-semibold md:tabular-nums')}
+            className={cn(CELL_SIZE, CELL_STYLES[key], 'md:text-xs md:font-bold md:tabular-nums')}
           >
             <span className="hidden md:inline">{text}</span>
           </span>

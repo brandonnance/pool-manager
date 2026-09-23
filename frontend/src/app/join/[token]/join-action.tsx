@@ -87,11 +87,11 @@ export function JoinPoolAction({ token, poolId }: JoinPoolActionProps) {
   if (success) {
     return (
       <div className="space-y-4">
-        <div className="p-4 bg-green-50 text-green-700 rounded-md">
+        <div className="p-4 bg-ledger-tint text-ledger rounded-md">
           <p className="font-medium">Request submitted!</p>
           <p className="text-sm mt-1">Your request to join is pending approval by a commissioner.</p>
         </div>
-        <p className="text-sm text-gray-500">Redirecting to your dashboard...</p>
+        <p className="text-sm text-ink-muted">Redirecting to your dashboard...</p>
       </div>
     )
   }
@@ -99,7 +99,7 @@ export function JoinPoolAction({ token, poolId }: JoinPoolActionProps) {
   return (
     <div className="space-y-4">
       {error && (
-        <div className="p-4 bg-red-50 text-red-700 rounded-md text-sm">
+        <div className="p-4 bg-stamp/5 text-stamp rounded-md text-sm">
           {error}
         </div>
       )}
@@ -107,12 +107,12 @@ export function JoinPoolAction({ token, poolId }: JoinPoolActionProps) {
       <button
         onClick={handleJoin}
         disabled={isLoading}
-        className="w-full px-6 py-3 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md disabled:opacity-50"
+        className="w-full min-h-11 px-6 py-3 text-sm font-semibold text-white bg-ledger hover:bg-ledger-deep rounded-md disabled:opacity-50"
       >
         {isLoading ? 'Joining...' : 'Request to Join'}
       </button>
 
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-ink-muted">
         After joining, a commissioner will need to approve your request.
       </p>
     </div>

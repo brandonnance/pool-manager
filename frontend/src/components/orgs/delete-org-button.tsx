@@ -190,7 +190,7 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
       </DialogTrigger>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-red-600">Delete Organization</DialogTitle>
+          <DialogTitle className="text-stamp">Delete Organization</DialogTitle>
           <DialogDescription className="text-base">
             You are about to permanently delete <strong>{orgName}</strong>.
           </DialogDescription>

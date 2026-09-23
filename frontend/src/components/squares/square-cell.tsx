@@ -6,140 +6,131 @@ import type { WinningRound } from '@/lib/squares'
 // Canonical definition lives in lib/squares/types.ts
 export type { WinningRound }
 
-// Winning colors for each round type
-const winningColors = {
-  wild_card: {
-    normal: 'bg-amber-100 border-amber-400',
-    text: 'text-amber-700',
-  },
-  divisional: {
-    normal: 'bg-emerald-100 border-emerald-400',
-    text: 'text-emerald-700',
-  },
-  conference: {
-    normal: 'bg-red-100 border-red-400',
-    text: 'text-red-700',
-  },
-  super_bowl: {
-    normal: 'bg-purple-100 border-purple-400',
-    text: 'text-purple-700',
-  },
-  super_bowl_halftime: {
-    normal: 'bg-violet-50 border-violet-300',
-    text: 'text-violet-600',
-  },
-  single_game: {
-    normal: 'bg-teal-100 border-teal-400',
-    text: 'text-teal-700',
-  },
-  // March Madness rounds
-  mm_r64: {
-    normal: 'bg-slate-100 border-slate-400',
-    text: 'text-slate-700',
-  },
-  mm_r32: {
-    normal: 'bg-amber-100 border-amber-400',
-    text: 'text-amber-700',
-  },
-  mm_s16: {
-    normal: 'bg-emerald-100 border-emerald-400',
-    text: 'text-emerald-700',
-  },
-  mm_e8: {
-    normal: 'bg-blue-100 border-blue-400',
-    text: 'text-blue-700',
-  },
-  mm_f4: {
-    normal: 'bg-red-100 border-red-400',
-    text: 'text-red-700',
-  },
-  mm_final: {
-    normal: 'bg-purple-100 border-purple-400',
-    text: 'text-purple-700',
-  },
-  score_change_forward: {
-    normal: 'bg-emerald-100 border-emerald-400',
-    text: 'text-emerald-700',
-  },
-  score_change_reverse: {
-    normal: 'bg-rose-100 border-rose-400',
-    text: 'text-rose-700',
-  },
-  score_change_both: {
-    normal: 'border-purple-400',
-    text: 'text-purple-700',
-  },
-  score_change_final: {
-    normal: 'bg-purple-100 border-purple-400',
-    text: 'text-purple-700',
-  },
-  score_change_final_reverse: {
-    normal: 'bg-fuchsia-100 border-fuchsia-400',
-    text: 'text-fuchsia-700',
-  },
-  score_change_final_both: {
-    normal: 'border-violet-400',
-    text: 'text-violet-700',
-  },
-  // Hybrid mode quarter winners
-  hybrid_q1: {
-    normal: 'bg-amber-100 border-amber-400',
-    text: 'text-amber-700',
-  },
-  hybrid_q1_reverse: {
-    normal: 'bg-orange-100 border-orange-400',
-    text: 'text-orange-700',
-  },
-  hybrid_q1_both: {
-    normal: 'border-amber-400',
-    text: 'text-amber-700',
-  },
-  hybrid_halftime: {
-    normal: 'bg-blue-100 border-blue-400',
-    text: 'text-blue-700',
-  },
-  hybrid_halftime_reverse: {
-    normal: 'bg-cyan-100 border-cyan-400',
-    text: 'text-cyan-700',
-  },
-  hybrid_halftime_both: {
-    normal: 'border-blue-400',
-    text: 'text-blue-700',
-  },
-  hybrid_q3: {
-    normal: 'bg-teal-100 border-teal-400',
-    text: 'text-teal-700',
-  },
-  hybrid_q3_reverse: {
-    normal: 'bg-green-100 border-green-400',
-    text: 'text-green-700',
-  },
-  hybrid_q3_both: {
-    normal: 'border-teal-400',
-    text: 'text-teal-700',
-  },
-  hybrid_final: {
-    normal: 'bg-purple-100 border-purple-400',
-    text: 'text-purple-700',
-  },
-  hybrid_final_reverse: {
-    normal: 'bg-fuchsia-100 border-fuchsia-400',
-    text: 'text-fuchsia-700',
-  },
-  hybrid_final_both: {
-    normal: 'border-purple-400',
-    text: 'text-purple-700',
-  },
-} as const
+/**
+ * How a winning square is marked on the sheet (DESIGN.md → Squares Grid):
+ * - fill: highlighter color behind the name (never yellow — yellow is "you")
+ * - split: a square that won forward and reverse, highlighted diagonally in both
+ * - reverse: a folded corner, so reverse wins don't rely on color alone
+ * - final: circled in red marker
+ */
+type Highlighter = 'pink' | 'green' | 'blue' | 'orange' | 'violet'
 
-// Gradient backgrounds for "both" winning states
-const bothGradient = 'bg-gradient-to-br from-emerald-100 from-50% to-rose-100 to-50%'
-const finalBothGradient = 'bg-gradient-to-br from-purple-100 from-50% to-fuchsia-100 to-50%'
-// Hybrid mode gradients
-const hybridQ1BothGradient = 'bg-gradient-to-br from-amber-100 from-50% to-orange-100 to-50%'
-const hybridHalftimeBothGradient = 'bg-gradient-to-br from-blue-100 from-50% to-cyan-100 to-50%'
-const hybridQ3BothGradient = 'bg-gradient-to-br from-teal-100 from-50% to-green-100 to-50%'
-const hybridFinalBothGradient = 'bg-gradient-to-br from-purple-100 from-50% to-fuchsia-100 to-50%'
+interface Mark {
+  fill: Highlighter
+  split?: Highlighter
+  reverse?: boolean
+  final?: boolean
+}
+
+const FORWARD: Mark = { fill: 'green' }
+const REVERSE: Mark = { fill: 'pink', reverse: true }
+const BOTH: Mark = { fill: 'green', split: 'pink' }
+
+export const MARKS: Record<Exclude<WinningRound, null>, Mark> = {
+  // NFL playoffs: one highlighter per round, the Super Bowl circled
+  wild_card: { fill: 'orange' },
+  divisional: { fill: 'green' },
+  conference: { fill: 'blue' },
+  super_bowl_halftime: { fill: 'pink' },
+  super_bowl: { fill: 'violet', final: true },
+  single_game: FORWARD,
+  // March Madness rounds, the championship circled
+  mm_r64: { fill: 'blue' },
+  mm_r32: { fill: 'orange' },
+  mm_s16: { fill: 'green' },
+  mm_e8: { fill: 'pink' },
+  mm_f4: { fill: 'violet' },
+  mm_final: { fill: 'violet', final: true },
+  // Every-score / quarter squares: forward, reverse, both; the final score circled
+  score_change_forward: FORWARD,
+  score_change_reverse: REVERSE,
+  score_change_both: BOTH,
+  score_change_final: { ...FORWARD, final: true },
+  score_change_final_reverse: { ...REVERSE, final: true },
+  score_change_final_both: { ...BOTH, final: true },
+  hybrid_q1: FORWARD,
+  hybrid_q1_reverse: REVERSE,
+  hybrid_q1_both: BOTH,
+  hybrid_halftime: FORWARD,
+  hybrid_halftime_reverse: REVERSE,
+  hybrid_halftime_both: BOTH,
+  hybrid_q3: FORWARD,
+  hybrid_q3_reverse: REVERSE,
+  hybrid_q3_both: BOTH,
+  hybrid_final: { ...FORWARD, final: true },
+  hybrid_final_reverse: { ...REVERSE, final: true },
+  hybrid_final_both: { ...BOTH, final: true },
+}
+
+function markBackground(mark: Mark): React.CSSProperties {
+  if (mark.split) {
+    return {
+      background: `linear-gradient(135deg, var(--hl-${mark.fill}) 50%, var(--hl-${mark.split}) 50%)`,
+    }
+  }
+  return { background: `var(--hl-${mark.fill})` }
+}
+
+/** The red marker circle drawn around a final-score square. */
+function MarkerCircle() {
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-[3px] z-20 overflow-visible"
+    >
+      <ellipse
+        cx="50"
+        cy="50"
+        rx="47"
+        ry="44"
+        transform="rotate(-6 50 50)"
+        fill="none"
+        stroke="var(--stamp)"
+        strokeWidth="2.25"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  )
+}
+
+/** Folded corner marking a reverse win. */
+function DogEar() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute right-0 top-0 z-10 size-2.5 sm:size-3"
+      style={{ background: 'linear-gradient(225deg, var(--ink-muted) 50%, transparent 50%)' }}
+    />
+  )
+}
+
+/** Legend swatch drawn with the exact same marks as the grid. */
+export function MarkSwatch({ mark, className }: { mark: Mark | 'open' | 'claimed' | 'unverified'; className?: string }) {
+  const base = cn('relative inline-block size-5 shrink-0 overflow-hidden rounded-[2px] border border-rule-strong', className)
+  if (mark === 'open') {
+    return <span aria-hidden="true" className={cn(base, 'bg-paper-shade')} />
+  }
+  if (mark === 'claimed') {
+    return <span aria-hidden="true" className={cn(base, 'bg-paper')} />
+  }
+  if (mark === 'unverified') {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(base, 'bg-paper')}
+        style={{ background: 'linear-gradient(135deg, var(--paper) 42%, var(--stamp) 42%, var(--stamp) 58%, var(--paper) 58%)' }}
+      />
+    )
+  }
+  return (
+    <span aria-hidden="true" className={base} style={markBackground(mark)}>
+      {mark.reverse && <DogEar />}
+      {mark.final && <MarkerCircle />}
+    </span>
+  )
+}
 
 // "Brandon Nance" -> "BN", "Brandon" -> "Br"
 export function getInitials(name: string): string {
@@ -177,85 +168,24 @@ export function SquareCell({
   onClick,
   className,
 }: SquareCellProps) {
-  const isWinning = winningRound !== null
+  const mark = winningRound ? MARKS[winningRound] : null
   const isAssigned = participantName !== null
   const gridNumber = `${rowIndex}${colIndex}`
+  const isUnverified = isCommissioner && isAssigned && !verified
 
-  // Build class list based on state
-  const getStateClasses = () => {
-    const base =
-      'flex items-center justify-center text-[8px] sm:text-[10px] font-medium transition-all border aspect-square relative overflow-hidden'
+  const state = mark ? 'winner' : !isAssigned ? 'open' : isUnverified ? 'unverified' : 'claimed'
 
-    if (isWinning && winningRound) {
-      const colors = winningColors[winningRound]
-      // Special handling for "both" states with diagonal gradient
-      if (winningRound === 'score_change_both') {
-        return cn(base, bothGradient, colors.normal)
-      }
-      if (winningRound === 'score_change_final_both') {
-        return cn(base, finalBothGradient, colors.normal)
-      }
-      // Hybrid mode "both" gradients
-      if (winningRound === 'hybrid_q1_both') {
-        return cn(base, hybridQ1BothGradient, colors.normal)
-      }
-      if (winningRound === 'hybrid_halftime_both') {
-        return cn(base, hybridHalftimeBothGradient, colors.normal)
-      }
-      if (winningRound === 'hybrid_q3_both') {
-        return cn(base, hybridQ3BothGradient, colors.normal)
-      }
-      if (winningRound === 'hybrid_final_both') {
-        return cn(base, hybridFinalBothGradient, colors.normal)
-      }
-      return cn(base, colors.normal)
-    }
+  const surface = mark
+    ? undefined
+    : !isAssigned
+      ? 'bg-paper-shade'
+      : isHighlighted
+        ? 'bg-hl-yellow'
+        : 'bg-paper'
 
-    if (!isAssigned) {
-      // Available square - light background with visible grid number
-      return cn(base, 'bg-gray-50 border-gray-300')
-    }
-
-    // Assigned square
-    if (isCommissioner) {
-      // Commissioner sees verified status
-      if (verified) {
-        return cn(base, 'bg-white border-gray-300')
-      } else {
-        // Unverified - white with red diagonal stripe
-        return cn(base, 'bg-white border-red-300')
-      }
-    }
-
-    // Public view - show as assigned, with optional highlight
-    if (isHighlighted) {
-      return cn(base, 'bg-sky-100 border-sky-400')
-    }
-    return cn(base, 'bg-white border-gray-300')
-  }
-
-  // Get text classes based on state
-  const getTextClasses = () => {
-    if (isWinning && winningRound) {
-      return cn('truncate font-semibold', winningColors[winningRound].text)
-    }
-    if (!isAssigned) {
-      // Grid numbers like "00" - larger and darker for visibility
-      return 'text-gray-500 text-[10px] sm:text-xs font-semibold'
-    }
-    // Names need truncation but no padding to maximize space
-    if (isCommissioner && !verified) {
-      return 'truncate text-red-600'
-    }
-    if (isCommissioner && verified) {
-      return 'truncate text-gray-700'
-    }
-    // Highlighted squares in public view
-    if (isHighlighted) {
-      return 'truncate text-sky-700 font-semibold'
-    }
-    return 'truncate text-gray-700'
-  }
+  const textClasses = !isAssigned
+    ? 'numeral text-sm sm:text-base text-ink-muted'
+    : cn('truncate px-0.5', mark || isHighlighted ? 'font-bold text-ink' : 'font-medium text-ink', isUnverified && 'text-stamp')
 
   const displayText = isAssigned ? participantName : gridNumber
   // Commissioner can always click, public view can click assigned squares for tooltip
@@ -275,9 +205,17 @@ export function SquareCell({
       disabled={!isClickable}
       title={title}
       aria-label={title}
+      data-state={state}
+      data-mark={mark ? (mark.split ? 'both' : mark.reverse ? 'reverse' : 'forward') : undefined}
+      data-final={mark?.final ? 'true' : undefined}
+      data-highlighted={isHighlighted ? 'true' : undefined}
+      style={mark ? markBackground(mark) : undefined}
       className={cn(
-        getStateClasses(),
-        isClickable && 'cursor-pointer hover:opacity-80',
+        'relative flex aspect-square items-center justify-center overflow-hidden text-xs transition-[filter]',
+        surface,
+        // "You" stays outlined in ink even when the square is also a winner
+        isHighlighted && 'shadow-[inset_0_0_0_2px_var(--ink)]',
+        isClickable && 'cursor-pointer hover:brightness-95',
         !isClickable && 'cursor-default',
         isLoading && 'animate-pulse cursor-wait',
         isLiveWinning && 'animate-live-winner',
@@ -287,28 +225,30 @@ export function SquareCell({
       data-col={colIndex}
     >
       {/* Red diagonal stripe for unverified commissioner view - always on top */}
-      {isCommissioner && isAssigned && !verified && (
+      {isUnverified && (
         <div
-          className="absolute inset-0 pointer-events-none z-20"
+          className="pointer-events-none absolute inset-0 z-20"
           style={{
-            background: 'linear-gradient(135deg, transparent 45%, rgb(239 68 68 / 0.5) 45%, rgb(239 68 68 / 0.5) 55%, transparent 55%)',
+            background: 'linear-gradient(135deg, transparent 45%, rgb(193 53 43 / 0.45) 45%, rgb(193 53 43 / 0.45) 55%, transparent 55%)',
           }}
         />
       )}
+      {mark?.reverse && <DogEar />}
+      {mark?.final && <MarkerCircle />}
 
       {isLoading ? (
-        <span className="size-2 rounded-full bg-muted-foreground/50" />
+        <span className="size-2 rounded-full bg-ink-muted/50" />
       ) : mobileInitials && isAssigned && participantName ? (
         <>
-          <span className={cn(getTextClasses(), 'relative z-10 text-[10px] sm:hidden')}>
+          <span className={cn(textClasses, 'relative z-10 sm:hidden')}>
             {getInitials(participantName)}
           </span>
-          <span className={cn(getTextClasses(), 'relative z-10 hidden sm:inline')}>
+          <span className={cn(textClasses, 'relative z-10 hidden sm:inline')}>
             {participantName}
           </span>
         </>
       ) : (
-        <span className={cn(getTextClasses(), 'relative z-10')}>{displayText}</span>
+        <span className={cn(textClasses, 'relative z-10')}>{displayText}</span>
       )}
     </button>
   )

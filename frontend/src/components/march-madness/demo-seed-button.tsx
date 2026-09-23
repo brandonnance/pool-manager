@@ -63,7 +63,7 @@ export function DemoSeedButton({ mmPoolId, variant = 'full', className }: DemoSe
           {isLoading ? 'Seeding...' : 'Seed Demo Bracket'}
         </Button>
         {message && (
-          <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-green-600'}`}>
+          <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-ledger'}`}>
             {message.text}
           </p>
         )}
@@ -85,7 +85,7 @@ export function DemoSeedButton({ mmPoolId, variant = 'full', className }: DemoSe
           {isLoading ? 'Seeding...' : 'Fill with Demo Names'}
         </Button>
         {message && (
-          <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-green-600'}`}>
+          <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-ledger'}`}>
             {message.text}
           </p>
         )}
@@ -123,7 +123,7 @@ export function DemoSeedButton({ mmPoolId, variant = 'full', className }: DemoSe
         </DropdownMenuContent>
       </DropdownMenu>
       {message && (
-        <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-green-600'}`}>
+        <p className={`text-xs ${message.type === 'error' ? 'text-destructive' : 'text-ledger'}`}>
           {message.text}
         </p>
       )}

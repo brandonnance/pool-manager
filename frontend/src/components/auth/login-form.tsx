@@ -85,7 +85,7 @@ export function LoginForm() {
 
       <div className="text-center text-sm space-y-2">
         <div>
-          <Link href="/forgot-password" className="text-muted-foreground hover:text-primary">
+          <Link href="/forgot-password" className="text-ink-muted underline decoration-rule-strong underline-offset-4 hover:text-ink">
             Forgot your password?
           </Link>
         </div>

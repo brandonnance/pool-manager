@@ -90,7 +90,7 @@ export default async function AdminUsersPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Active Users</CardDescription>
-            <CardTitle className="text-3xl text-green-600">
+            <CardTitle className="text-3xl text-ledger">
               {users?.filter(u => !u.deactivated_at).length ?? 0}
             </CardTitle>
           </CardHeader>
@@ -98,7 +98,7 @@ export default async function AdminUsersPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Deactivated Users</CardDescription>
-            <CardTitle className="text-3xl text-red-600">
+            <CardTitle className="text-3xl text-stamp">
               {users?.filter(u => u.deactivated_at).length ?? 0}
             </CardTitle>
           </CardHeader>

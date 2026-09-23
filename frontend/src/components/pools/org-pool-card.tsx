@@ -7,6 +7,7 @@
 import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { PoolStatusTag } from '@/components/pools/pool-status-tag'
 import { DeletePoolButton } from '@/components/pools/delete-pool-button'
 import { ArchivePoolButton } from '@/components/pools/archive-pool-button'
 import { canArchive, isArchived } from '@/lib/pools/archive'
@@ -52,14 +53,14 @@ export function OrgPoolCard({ pool, orgId, userId, isOrgAdmin }: OrgPoolCardProp
   return (
     <Link href={`/pools/${pool.id}`} className="block group">
       <Card
-        className={`h-full transition-all duration-200 hover:shadow-md hover:border-primary/20 relative overflow-visible ${
-          archived ? 'bg-muted/30' : ''
+        className={`relative h-full overflow-visible transition-colors hover:border-field ${
+          archived ? 'bg-paper-shade' : ''
         }`}
       >
         {/* iPhone-style notification badge */}
         {isPoolCommissioner && pendingCount > 0 && (
           <div className="absolute -top-2 -left-2 z-10">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-500 text-[11px] font-bold text-white shadow-sm ring-2 ring-background">
+            <span className="flex size-6 items-center justify-center rounded-full bg-ink text-xs font-bold text-paper ring-2 ring-desk" aria-label={`${pendingCount} pending join requests`}>
               {pendingCount > 9 ? '9+' : pendingCount}
             </span>
           </div>
@@ -85,7 +86,7 @@ export function OrgPoolCard({ pool, orgId, userId, isOrgAdmin }: OrgPoolCardProp
         <CardHeader className="pb-2">
           <div className="flex items-start justify-between gap-2">
             <CardTitle
-              className={`text-base group-hover:text-primary transition-colors ${
+              className={`text-base underline-offset-4 group-hover:underline ${
                 controlCount === 2 ? 'pr-16' : controlCount === 1 ? 'pr-8' : ''
               }`}
             >
@@ -100,45 +101,26 @@ export function OrgPoolCard({ pool, orgId, userId, isOrgAdmin }: OrgPoolCardProp
 
         <CardContent className="pt-0">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-muted-foreground">
+            <span className="text-sm text-ink-muted">
               {poolMemberCount} member{poolMemberCount !== 1 ? 's' : ''}
             </span>
             <div className="flex items-center gap-2">
               {isPoolCommissioner ? (
-                <Badge variant="default" className="text-[10px] px-1.5 py-0">
-                  Commissioner
-                </Badge>
+                <Badge variant="secondary">Commissioner</Badge>
               ) : myMembership ? (
                 <Badge
                   variant={myMembership.status === 'approved' ? 'secondary' : 'outline'}
-                  className={`text-[10px] px-1.5 py-0 ${
-                    myMembership.status === 'pending' ? 'border-yellow-500 text-yellow-600' : ''
-                  }`}
+                  className={myMembership.status === 'pending' ? 'border-dashed border-field text-ink-muted' : undefined}
                 >
                   {myMembership.status === 'approved' ? 'Joined' : 'Pending'}
                 </Badge>
               ) : (
-                <span className="text-xs text-muted-foreground">Not a member</span>
+                <span className="text-xs text-ink-muted">Not a member</span>
               )}
               {archived && (
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-muted-foreground/40 text-muted-foreground">
-                  Archived
-                </Badge>
+                <Badge variant="outline" className="border-field text-ink-muted">Archived</Badge>
               )}
-              <Badge
-                variant={
-                  pool.status === 'open' ? 'default' :
-                  pool.status === 'completed' ? 'secondary' :
-                  'outline'
-                }
-                className={`text-[10px] px-1.5 py-0 ${
-                  pool.status === 'open' ? 'bg-green-600' :
-                  pool.status === 'draft' ? 'border-yellow-500 text-yellow-600' :
-                  ''
-                }`}
-              >
-                {pool.status}
-              </Badge>
+<PoolStatusTag status={pool.status} />
             </div>
           </div>
         </CardContent>

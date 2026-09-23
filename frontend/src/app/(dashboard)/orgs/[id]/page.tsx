@@ -151,7 +151,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
         <CardHeader className="pb-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <CardTitle className="text-2xl">{org.name}</CardTitle>
+              <CardTitle className="font-display text-5xl font-normal leading-none">{org.name}</CardTitle>
               <CardDescription className="mt-1">
                 {memberCount} member{memberCount !== 1 ? 's' : ''} · Created {org.created_at ? new Date(org.created_at).toLocaleDateString() : ''}
               </CardDescription>
@@ -238,7 +238,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
           <div className="space-y-4 pt-4">
             <div className="flex items-center gap-2">
               <h3 className="text-lg font-semibold text-muted-foreground">Archived</h3>
-              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{archivedPools.length}</Badge>
+              <Badge variant="secondary">{archivedPools.length}</Badge>
             </div>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {archivedPools.map((pool) => (

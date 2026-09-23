@@ -98,12 +98,12 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      // Verified squares use white background with gray border
-      expect(button.className).toContain('bg-white')
-      expect(button.className).toContain('border-gray')
+      // Verified squares render as plain claimed paper
+      expect(button).toHaveAttribute('data-state', 'claimed')
+      expect(button.className).toContain('bg-paper')
     })
 
-    it('applies red styling for unverified squares in commissioner view', () => {
+    it('marks unverified squares in commissioner view', () => {
       render(
         <SquareCell
           {...defaultProps}
@@ -114,7 +114,7 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      expect(button.className).toContain('red')
+      expect(button).toHaveAttribute('data-state', 'unverified')
     })
   })
 
@@ -131,7 +131,7 @@ describe('SquareCell', () => {
       expect(screen.getByRole('button')).toHaveAttribute('title', 'Square 00 - Available')
     })
 
-    it('applies sky blue styling for highlighted squares', () => {
+    it('highlights the selected participant with the yellow highlighter', () => {
       render(
         <SquareCell
           {...defaultProps}
@@ -141,7 +141,8 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      expect(button.className).toContain('sky')
+      expect(button).toHaveAttribute('data-highlighted', 'true')
+      expect(button.className).toContain('bg-hl-yellow')
     })
   })
 
@@ -247,7 +248,7 @@ describe('SquareCell', () => {
       expect(screen.getByRole('button')).toHaveTextContent('Winner')
     })
 
-    it('applies gradient for score_change_both', () => {
+    it('splits the square diagonally for score_change_both', () => {
       render(
         <SquareCell
           {...defaultProps}
@@ -257,10 +258,10 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      expect(button.className).toContain('gradient')
+      expect(button).toHaveAttribute('data-mark', 'both')
     })
 
-    it('applies gradient for score_change_final_both', () => {
+    it('splits the square diagonally for score_change_final_both', () => {
       render(
         <SquareCell
           {...defaultProps}
@@ -270,10 +271,10 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      expect(button.className).toContain('gradient')
+      expect(button).toHaveAttribute('data-mark', 'both')
     })
 
-    it('applies gradient for hybrid_q1_both', () => {
+    it('splits the square diagonally for hybrid_q1_both', () => {
       render(
         <SquareCell
           {...defaultProps}
@@ -283,10 +284,10 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      expect(button.className).toContain('gradient')
+      expect(button).toHaveAttribute('data-mark', 'both')
     })
 
-    it('applies gradient for hybrid_halftime_both', () => {
+    it('splits the square diagonally for hybrid_halftime_both', () => {
       render(
         <SquareCell
           {...defaultProps}
@@ -296,10 +297,10 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      expect(button.className).toContain('gradient')
+      expect(button).toHaveAttribute('data-mark', 'both')
     })
 
-    it('applies gradient for hybrid_q3_both', () => {
+    it('splits the square diagonally for hybrid_q3_both', () => {
       render(
         <SquareCell
           {...defaultProps}
@@ -309,10 +310,10 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      expect(button.className).toContain('gradient')
+      expect(button).toHaveAttribute('data-mark', 'both')
     })
 
-    it('applies gradient for hybrid_final_both', () => {
+    it('splits the square diagonally for hybrid_final_both', () => {
       render(
         <SquareCell
           {...defaultProps}
@@ -322,7 +323,7 @@ describe('SquareCell', () => {
       )
 
       const button = screen.getByRole('button')
-      expect(button.className).toContain('gradient')
+      expect(button).toHaveAttribute('data-mark', 'both')
     })
 
     it('applies live winning animation when isLiveWinning', () => {

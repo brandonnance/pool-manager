@@ -40,13 +40,13 @@ function getRoundLabel(round: string | null): string {
 function getStatusBadge(entry: MmEntry) {
   if (entry.eliminated) {
     return (
-      <Badge variant="secondary" className="bg-red-100 text-red-700">
+      <Badge variant="secondary" className="bg-stamp/10 text-stamp">
         Eliminated
       </Badge>
     )
   }
   return (
-    <Badge variant="secondary" className="bg-emerald-100 text-emerald-700">
+    <Badge variant="secondary" className="bg-ledger-tint text-ledger">
       Alive
     </Badge>
   )
@@ -164,7 +164,7 @@ export function StandingsTable({
                 </TableCell>
                 <TableCell className="text-right">
                   {entry.total_payout > 0 ? (
-                    <span className="font-semibold text-emerald-600">
+                    <span className="font-semibold text-ledger">
                       ${entry.total_payout.toFixed(2)}
                     </span>
                   ) : (

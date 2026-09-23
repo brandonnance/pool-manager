@@ -1,4 +1,4 @@
-import { Card, CardContent } from '@/components/ui/card'
+import { Wordmark } from '@/components/brand/wordmark'
 
 export default function AuthLayout({
   children,
@@ -6,20 +6,21 @@ export default function AuthLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary/5 via-background to-accent/5">
-      <Card className="max-w-md w-full mx-4 shadow-xl border-t-4 border-t-primary">
-        <CardContent className="p-8">
-          <div className="text-center">
-            <h1 className="text-3xl font-bold text-foreground">
-              <span className="text-primary">BN</span> Pools
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground font-medium">
-              Bowl Buster
-            </p>
+    <div className="flex min-h-dvh flex-col bg-desk">
+      <div className="pad-binding" />
+      <div className="flex flex-1 items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md">
+          <div className="rounded-md border border-rule bg-paper px-6 py-8 shadow-sheet sm:px-8">
+            <div className="flex justify-center border-b-4 border-double border-ink pb-5">
+              <Wordmark size="lg" />
+            </div>
+            {children}
           </div>
-          {children}
-        </CardContent>
-      </Card>
+          <p className="mt-6 text-center text-sm text-ink-muted">
+            Squares, pick&apos;em, and bracket pools for your group.
+          </p>
+        </div>
+      </div>
     </div>
   )
 }

@@ -293,7 +293,7 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
                         </td>
                         <td className="px-3 py-1.5 text-right tabular-nums">{seasonTotals[e.id] ?? 0}</td>
                         <td className="px-3 py-1.5 text-xs">
-                          {status === 'opened' && <span className="text-emerald-700">Opened</span>}
+                          {status === 'opened' && <span className="text-ledger">Opened</span>}
                           {status === 'never_opened' && (
                             <span className="text-amber-700">
                               Never opened{e.invite_sent_at && <span className="text-muted-foreground"> · sent {fmtDay(e.invite_sent_at)}</span>}
@@ -306,7 +306,7 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
                           <div className="flex justify-end gap-1">
                             {url && e.active && (
                               <Button size="icon" variant="ghost" className="size-7" onClick={() => copy(e.id, url)} aria-label="Copy link">
-                                {copied === e.id ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                                {copied === e.id ? <Check className="size-3.5 text-ledger" /> : <Copy className="size-3.5" />}
                               </Button>
                             )}
                             {e.active && (

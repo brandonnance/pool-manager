@@ -240,6 +240,7 @@ The MCP server is configured in `.mcp.json`. Use these tools:
 - Pool archiving: `pools.archived_at` (NULL = active) is a shelving flag independent of `status`. Only completed pools can be archived from the UI; commissioners and org admins may archive/unarchive. Archived pools are hidden from the dashboard and default org listing; `/orgs/[id]?archived=1` shows an Archived section. Direct links and public pages are unaffected.
 - Game statuses: scheduled -> in_progress -> final
 - Dark mode disabled in `globals.css` (app uses light theme only)
+- Visual system: see `DESIGN.md` ("The Break-Room Sheet") and `PRODUCT.md`. Use the named tokens (`ink`, `paper`, `desk`, `rule`, `ledger`, `stamp`, `hl-*`) and `components/brand/*` (`PublicShell`, `Stamp`, `Wordmark`), never raw Tailwind palette classes; no nested cards or colored side borders
 - Join requests go to "pending" status, commissioners approve via `/pools/[id]/members`
 - Hybrid org membership: joining a pool auto-creates org membership (DB trigger)
 - Pool visibility: `invite_only` (default) or `open_to_org` (discoverable by org members)

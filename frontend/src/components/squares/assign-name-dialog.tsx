@@ -433,15 +433,15 @@ export function AssignNameDialog({
               {showSuggestions && filteredSuggestions.length > 0 && (
                 <div
                   ref={suggestionsRef}
-                  className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg max-h-48 overflow-y-auto"
+                  className="absolute z-50 w-full mt-1 bg-paper border border-rule rounded-md shadow-lg max-h-48 overflow-y-auto"
                 >
                   {filteredSuggestions.map((suggestion, index) => (
                     <button
                       key={suggestion}
                       type="button"
                       className={cn(
-                        "w-full px-3 py-2 text-left text-sm hover:bg-gray-100 focus:bg-gray-100 focus:outline-none",
-                        index === selectedIndex && "bg-gray-100"
+                        "w-full px-3 py-2 text-left text-sm hover:bg-paper-shade focus:bg-paper-shade focus:outline-none",
+                        index === selectedIndex && "bg-paper-shade"
                       )}
                       onMouseDown={(e) => {
                         e.preventDefault();
@@ -480,17 +480,17 @@ export function AssignNameDialog({
           {isAssigned &&
             participantStats &&
             participantStats.totalSquares > 1 && (
-              <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2">
+              <div className="rounded-lg border border-rule bg-paper-shade p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium">
                     {currentName} has {participantStats.totalSquares} squares
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    <span className="text-green-600">
+                    <span className="text-ledger">
                       {participantStats.verifiedCount}
                     </span>
                     {" / "}
-                    <span className="text-red-600">
+                    <span className="text-stamp">
                       {participantStats.unverifiedCount}
                     </span>{" "}
                     verified/unverified
@@ -502,7 +502,7 @@ export function AssignNameDialog({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="flex-1 text-green-600 border-green-300 hover:bg-green-50"
+                      className="flex-1 text-ledger border-ledger/30 hover:bg-ledger-tint"
                       onClick={() => handleBulkVerify(true)}
                       disabled={isSubmitting}
                     >
@@ -515,7 +515,7 @@ export function AssignNameDialog({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="flex-1 text-red-600 border-red-300 hover:bg-red-50"
+                      className="flex-1 text-stamp border-stamp/30 hover:bg-stamp/5"
                       onClick={() => handleBulkVerify(false)}
                       disabled={isSubmitting}
                     >

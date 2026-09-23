@@ -7,16 +7,24 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from "lucide-react"
-import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
-
+  // Light only (the app has no dark theme). Toasts are plain paper slips;
+  // the icon carries the tone (stamp red / ledger green), not a colored fill.
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme="light"
       className="toaster group"
+      toastOptions={{
+        classNames: {
+          toast: "!rounded-md !border-rule !shadow-lifted !font-sans",
+          title: "!font-semibold",
+          error: "[&_[data-icon]]:!text-stamp",
+          success: "[&_[data-icon]]:!text-ledger",
+          description: "!text-ink-muted",
+        },
+      }}
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,

@@ -38,16 +38,16 @@ function fmt(date: string | Date): string {
 
 function shell(inner: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f9fafb;">
-  <div style="background-color: white; border-radius: 8px; padding: 32px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #edf0ea; color: #1a1f1c;">
+  <div style="background-color: #ffffff; border: 1px solid #cdd6c8; border-top: 6px solid #1f5c3d; border-radius: 0 0 4px 4px; padding: 32px;">
     ${inner}
   </div>
-  <p style="color: #9ca3af; font-size: 12px; text-align: center; margin-top: 24px;">BN Pools - pools.brandon-nance.com</p>
+  <p style="color: #56605a; font-size: 12px; text-align: center; margin-top: 24px;">BN Pools - pools.brandon-nance.com</p>
 </body></html>`
 }
 
 function button(href: string, label: string): string {
-  return `<a href="${esc(href)}" style="display: inline-block; background-color: #2563eb; color: white; text-decoration: none; padding: 14px 28px; border-radius: 6px; font-weight: 600; font-size: 16px;">${label}</a>`
+  return `<a href="${esc(href)}" style="display: inline-block; background-color: #1f5c3d; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 4px; font-weight: 600; font-size: 16px;">${label}</a>`
 }
 
 export function inviteEmail(opts: {

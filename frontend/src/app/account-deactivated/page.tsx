@@ -33,9 +33,9 @@ export default function AccountDeactivatedPage() {
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="max-w-md w-full">
         <CardHeader className="text-center">
-          <div className="mx-auto w-16 h-16 rounded-full bg-red-100 flex items-center justify-center mb-4">
+          <div className="mx-auto w-16 h-16 rounded-full bg-stamp/10 flex items-center justify-center mb-4">
             <svg
-              className="w-8 h-8 text-red-600"
+              className="w-8 h-8 text-stamp"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -48,7 +48,7 @@ export default function AccountDeactivatedPage() {
               />
             </svg>
           </div>
-          <CardTitle className="text-2xl text-red-600">Account Deactivated</CardTitle>
+          <CardTitle className="text-2xl text-stamp">Account Deactivated</CardTitle>
           <CardDescription className="text-base mt-2">
             Your account has been deactivated by an administrator.
           </CardDescription>

@@ -263,7 +263,7 @@ export default async function MarchMadnessGamesPage({ params }: PageProps) {
                         <div className="space-y-2 mb-3">
                           {/* Higher seed (favorite) */}
                           <div className={`${
-                            higherWins && isFinal ? 'font-semibold text-emerald-700' : ''
+                            higherWins && isFinal ? 'font-semibold text-ledger' : ''
                           }`}>
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
@@ -286,7 +286,7 @@ export default async function MarchMadnessGamesPage({ params }: PageProps) {
                             {higherEntry && (
                               <div className={`text-xs ml-6 ${
                                 isFinal && game.advancing_entry_id === higherEntry.id
-                                  ? 'text-emerald-600 font-medium'
+                                  ? 'text-ledger font-medium'
                                   : isFinal ? 'text-muted-foreground line-through' : 'text-muted-foreground'
                               }`}>
                                 {higherEntry.display_name}
@@ -297,7 +297,7 @@ export default async function MarchMadnessGamesPage({ params }: PageProps) {
 
                           {/* Lower seed */}
                           <div className={`${
-                            lowerWins && isFinal ? 'font-semibold text-emerald-700' : ''
+                            lowerWins && isFinal ? 'font-semibold text-ledger' : ''
                           }`}>
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
@@ -315,7 +315,7 @@ export default async function MarchMadnessGamesPage({ params }: PageProps) {
                             {lowerEntry && (
                               <div className={`text-xs ml-6 ${
                                 isFinal && game.advancing_entry_id === lowerEntry.id
-                                  ? 'text-emerald-600 font-medium'
+                                  ? 'text-ledger font-medium'
                                   : isFinal ? 'text-muted-foreground line-through' : 'text-muted-foreground'
                               }`}>
                                 {lowerEntry.display_name}

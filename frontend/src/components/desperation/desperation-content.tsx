@@ -75,7 +75,7 @@ export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, e
                 <div className="flex items-center gap-1">
                   <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 text-xs">{publicUrl}</code>
                   <Button size="icon" variant="ghost" className="size-8" onClick={async () => { await navigator.clipboard.writeText(publicUrl); setCopied(true); setTimeout(() => setCopied(false), 1500) }} aria-label="Copy">
-                    {copied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
+                    {copied ? <Check className="size-4 text-ledger" /> : <Copy className="size-4" />}
                   </Button>
                   <Button size="icon" variant="ghost" className="size-8" asChild>
                     <a href={publicUrl} target="_blank" rel="noreferrer" aria-label="Open"><ExternalLink className="size-4" /></a>

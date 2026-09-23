@@ -40,7 +40,7 @@ export function VerifyEntryToggle({ entryId, verified }: VerifyEntryToggleProps)
         onCheckedChange={(val) => handleToggle(val === true)}
         disabled={isUpdating}
       />
-      <span className={`text-xs ${checked ? 'text-green-600' : 'text-muted-foreground'}`}>
+      <span className={`text-xs ${checked ? 'text-ledger' : 'text-muted-foreground'}`}>
         {checked ? 'Verified' : 'Unverified'}
       </span>
     </div>

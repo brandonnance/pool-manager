@@ -211,10 +211,10 @@ export default async function PoolMembersPage({ params }: PageProps) {
       {/* Header */}
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">
+          <h1 className="text-2xl font-bold text-ink">
             {isSquaresPool ? 'Manage Commissioners' : 'Manage Members'}
           </h1>
-          <p className="text-gray-600 mt-1">
+          <p className="text-ink-muted mt-1">
             {isSquaresPool ? (
               <>
                 {commissionerCount} commissioner{commissionerCount !== 1 ? 's' : ''}
@@ -242,7 +242,7 @@ export default async function PoolMembersPage({ params }: PageProps) {
       {/* Pending Requests Section - squares pools use public-facing model */}
       {!isSquaresPool && pendingCount > 0 && (
         <div className="mb-8">
-          <h2 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
+          <h2 className="text-lg font-semibold text-ink mb-3 flex items-center gap-2">
             Pending Requests
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
               {pendingCount}
@@ -254,9 +254,9 @@ export default async function PoolMembersPage({ params }: PageProps) {
             {memberships?.filter(m => m.status === 'pending').map((membership) => {
               const userProfile = profileMap.get(membership.user_id)
               return (
-                <div key={membership.id} className="bg-white rounded-lg shadow p-4">
+                <div key={membership.id} className="bg-paper rounded-lg shadow p-4">
                   <div className="flex justify-between items-start mb-3">
-                    <div className="font-medium text-gray-900">
+                    <div className="font-medium text-ink">
                       {userProfile?.display_name || 'Unknown User'}
                     </div>
                     <span className="text-xs text-muted-foreground">
@@ -285,32 +285,32 @@ export default async function PoolMembersPage({ params }: PageProps) {
           </div>
 
           {/* Desktop Table View */}
-          <div className="hidden md:block bg-white rounded-lg shadow overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
+          <div className="hidden md:block bg-paper rounded-lg shadow overflow-x-auto">
+            <table className="min-w-full divide-y divide-rule">
+              <thead className="bg-paper-shade">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                     User
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                     Requested
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
+              <tbody className="bg-paper divide-y divide-rule">
                 {memberships?.filter(m => m.status === 'pending').map((membership) => {
                   const userProfile = profileMap.get(membership.user_id)
                   return (
                     <tr key={membership.id}>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900">
+                        <div className="text-sm font-medium text-ink">
                           {userProfile?.display_name || 'Unknown User'}
                         </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                         {membership.created_at
                           ? new Date(membership.created_at).toLocaleDateString()
                           : '-'}
@@ -342,15 +342,15 @@ export default async function PoolMembersPage({ params }: PageProps) {
 
       {/* Approved Members Section (Commissioners for squares pools) */}
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-3">
+        <h2 className="text-lg font-semibold text-ink mb-3">
           {isSquaresPool ? 'Commissioners' : 'Approved Members'}
         </h2>
         {approvedCount === 0 ? (
-          <div className="text-center py-12 bg-white rounded-lg shadow">
-            <h3 className="text-lg font-medium text-gray-900 mb-2">
+          <div className="text-center py-12 bg-paper rounded-lg shadow">
+            <h3 className="text-lg font-medium text-ink mb-2">
               {isSquaresPool ? 'No commissioners yet' : 'No members yet'}
             </h3>
-            <p className="text-gray-600">
+            <p className="text-ink-muted">
               {isSquaresPool
                 ? 'Add org members as commissioners to help manage this pool.'
                 : 'Share a join link to invite people to this pool.'}
@@ -366,9 +366,9 @@ export default async function PoolMembersPage({ params }: PageProps) {
                   ? profileMap.get(membership.approved_by)
                   : null
                 return (
-                  <div key={membership.id} className="bg-white rounded-lg shadow p-4 space-y-3">
+                  <div key={membership.id} className="bg-paper rounded-lg shadow p-4 space-y-3">
                     <div className="flex justify-between items-start">
-                      <div className="font-medium text-gray-900">
+                      <div className="font-medium text-ink">
                         {userProfile?.display_name || 'Unknown User'}
                       </div>
                       {membership.role === 'commissioner' ? (
@@ -413,28 +413,28 @@ export default async function PoolMembersPage({ params }: PageProps) {
             </div>
 
             {/* Desktop Table View */}
-            <div className="hidden md:block bg-white rounded-lg shadow overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
+            <div className="hidden md:block bg-paper rounded-lg shadow overflow-x-auto">
+              <table className="min-w-full divide-y divide-rule">
+                <thead className="bg-paper-shade">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       User
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       Role
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       Joined
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       Approved By
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
+                <tbody className="bg-paper divide-y divide-rule">
                   {filteredMemberships?.filter(m => m.status === 'approved').map((membership) => {
                     const userProfile = profileMap.get(membership.user_id)
                     const approverProfile = membership.approved_by
@@ -443,7 +443,7 @@ export default async function PoolMembersPage({ params }: PageProps) {
                     return (
                       <tr key={membership.id}>
                         <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-gray-900">
+                          <div className="text-sm font-medium text-ink">
                             {userProfile?.display_name || 'Unknown User'}
                           </div>
                         </td>
@@ -453,17 +453,17 @@ export default async function PoolMembersPage({ params }: PageProps) {
                               Commissioner
                             </span>
                           ) : (
-                            <span className="text-sm text-gray-500">Member</span>
+                            <span className="text-sm text-ink-muted">Member</span>
                           )}
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                           {membership.approved_at
                             ? new Date(membership.approved_at).toLocaleDateString()
                             : membership.created_at
                             ? new Date(membership.created_at).toLocaleDateString()
                             : '-'}
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                           {approverProfile?.display_name || '-'}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
@@ -496,13 +496,13 @@ export default async function PoolMembersPage({ params }: PageProps) {
       {!isSquaresPool && (
         <div className="mt-8">
           <div className="flex justify-between items-center mb-3">
-            <h2 className="text-lg font-semibold text-gray-900">Invite Links</h2>
+            <h2 className="text-lg font-semibold text-ink">Invite Links</h2>
             <GenerateLinkButton poolId={id} />
           </div>
 
           {!joinLinks || joinLinks.length === 0 ? (
-            <div className="text-center py-8 bg-white rounded-lg shadow">
-              <p className="text-gray-600">No invite links yet. Generate one to share with others.</p>
+            <div className="text-center py-8 bg-paper rounded-lg shadow">
+              <p className="text-ink-muted">No invite links yet. Generate one to share with others.</p>
             </div>
           ) : (
             <>
@@ -514,9 +514,9 @@ export default async function PoolMembersPage({ params }: PageProps) {
                   const isActive = !isExpired && !isMaxedOut
 
                   return (
-                    <div key={link.id} className={`bg-white rounded-lg shadow p-4 space-y-3 ${!isActive ? 'opacity-60' : ''}`}>
+                    <div key={link.id} className={`bg-paper rounded-lg shadow p-4 space-y-3 ${!isActive ? 'opacity-60' : ''}`}>
                       <div>
-                        <code className="text-sm text-gray-600 bg-gray-100 px-2 py-1 rounded break-all">
+                        <code className="text-sm text-ink-muted bg-paper-shade px-2 py-1 rounded break-all">
                           {link.token}
                         </code>
                         {!isActive && (
@@ -541,46 +541,46 @@ export default async function PoolMembersPage({ params }: PageProps) {
               </div>
 
               {/* Desktop Table View */}
-              <div className="hidden md:block bg-white rounded-lg shadow overflow-x-auto">
-                <table className="min-w-full divide-y divide-gray-200">
-                  <thead className="bg-gray-50">
+              <div className="hidden md:block bg-paper rounded-lg shadow overflow-x-auto">
+                <table className="min-w-full divide-y divide-rule">
+                  <thead className="bg-paper-shade">
                     <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                         Link
                       </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                         Uses
                       </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                         Expires
                       </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
                         Actions
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
+                  <tbody className="bg-paper divide-y divide-rule">
                     {joinLinks.map((link) => {
                       const isExpired = link.expires_at && new Date(link.expires_at) < new Date()
                       const isMaxedOut = link.max_uses && (link.uses ?? 0) >= link.max_uses
                       const isActive = !isExpired && !isMaxedOut
 
                       return (
-                        <tr key={link.id} className={!isActive ? 'bg-gray-50' : ''}>
+                        <tr key={link.id} className={!isActive ? 'bg-paper-shade' : ''}>
                           <td className="px-6 py-4">
-                            <code className="text-sm text-gray-600 bg-gray-100 px-2 py-1 rounded break-all">
+                            <code className="text-sm text-ink-muted bg-paper-shade px-2 py-1 rounded break-all">
                               {link.token}
                             </code>
                             {!isActive && (
-                              <span className="ml-2 text-xs text-red-600">
+                              <span className="ml-2 text-xs text-stamp">
                                 {isExpired ? 'Expired' : 'Max uses reached'}
                               </span>
                             )}
                           </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                             {link.uses ?? 0}{link.max_uses ? ` / ${link.max_uses}` : ''}
                           </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                             {link.expires_at
                               ? new Date(link.expires_at).toLocaleDateString()
                               : 'Never'}
