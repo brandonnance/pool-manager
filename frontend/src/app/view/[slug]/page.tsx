@@ -41,6 +41,8 @@ import { Badge } from '@/components/ui/badge'
 import { PublicShell } from '@/components/brand/public-shell'
 import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
+import { shareMetadata } from '@/lib/share-metadata'
+import { squaresFormatLabel } from '@/lib/squares/labels'
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -65,11 +67,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!sqPool) return { title: BRAND_NAME }
   const { data: pool } = await supabase.from('pools').select('name').eq('id', sqPool.pool_id).maybeSingle()
   const name = pool?.name ?? 'Squares'
-  return {
-    title: `${name} · ${BRAND_NAME}`,
+  return shareMetadata({
+    title: name,
     description: `The ${name} squares sheet: find your squares and see every winner.`,
-    openGraph: { title: name, description: 'Find your squares and see every winner.' },
-  }
+    shareDescription: 'Find your squares and see every winner.',
+  })
 }
 
 export default async function PublicViewPage({ params }: PageProps) {
@@ -204,11 +206,7 @@ export default async function PublicViewPage({ params }: PageProps) {
       ? 'march_madness'
       : 'full_playoff'
 
-  const formatLabel = sqPool.mode === 'single_game'
-    ? 'Single-game squares'
-    : sqPool.event_type === 'march_madness'
-      ? 'March Madness squares'
-      : 'NFL playoff squares'
+  const formatLabel = squaresFormatLabel(sqPool)
 
   return (
     <PublicShell

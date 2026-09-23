@@ -24,11 +24,14 @@
  * - validate_join_link RPC: Checks token validity, expiration, max uses
  * - Returns pool_id, pool_name, org_name on success
  */
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
+import { createAnonClient } from '@/lib/supabase/anon'
+import { shareMetadata } from '@/lib/share-metadata'
 import { JoinPoolAction } from './join-action'
 import { Button } from '@/components/ui/button'
-import { Wordmark } from '@/components/brand/wordmark'
+import { BRAND_NAME, Wordmark } from '@/components/brand/wordmark'
 
 /** Result from validate_join_link RPC */
 interface PageProps {
@@ -42,6 +45,28 @@ interface ValidateResult {
   pool_id?: string
   pool_name?: string
   org_name?: string
+}
+
+/**
+ * Invite links get a preview that names the pool: the same thing this page
+ * shows a signed-out visitor. Kept out of search either way.
+ */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { token } = await params
+  const { data } = await createAnonClient().rpc('validate_join_link', { p_token: token })
+  const invite = data as ValidateResult | null
+  const robots = { index: false, follow: false }
+  if (!invite?.valid || !invite.pool_name) return { title: `Pool invite · ${BRAND_NAME}`, robots }
+  return {
+    ...shareMetadata({
+      title: `You're invited to ${invite.pool_name}`,
+      tabTitle: `Join ${invite.pool_name}`,
+      description: invite.org_name
+        ? `From ${invite.org_name}. Open the link to join.`
+        : 'Open the link to join.',
+    }),
+    robots,
+  }
 }
 
 /**

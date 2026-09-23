@@ -241,6 +241,7 @@ The MCP server is configured in `.mcp.json`. Use these tools:
 - Game statuses: scheduled -> in_progress -> final
 - Dark mode disabled in `globals.css` (app uses light theme only)
 - Visual system: see `DESIGN.md` ("The Break-Room Sheet") and `PRODUCT.md`. Use the named tokens (`ink`, `paper`, `desk`, `rule`, `ledger`, `stamp`, `hl-*`) and `components/brand/*` (`PublicShell`, `Stamp`, `Wordmark`), never raw Tailwind palette classes; no nested cards or colored side borders
+- Link previews (iMessage/texts): page titles and preview text go through `shareMetadata()` (`lib/share-metadata.ts`); preview images are `opengraph-image.tsx` files rendered with `lib/og/share-card.tsx` (fonts in `frontend/assets/og/`). A page that sets preview text but has no image file in its own folder must pass `image`, because Next.js drops the parent folder's image. Images show only what the page shows a signed-out visitor; never put a private token in an image URL
 - Join requests go to "pending" status, commissioners approve via `/pools/[id]/members`
 - Hybrid org membership: joining a pool auto-creates org membership (DB trigger)
 - Pool visibility: `invite_only` (default) or `open_to_org` (discoverable by org members)

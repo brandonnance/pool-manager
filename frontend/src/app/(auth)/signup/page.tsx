@@ -22,6 +22,14 @@
  */
 import { Suspense } from 'react'
 import { SignupForm } from '@/components/auth/signup-form'
+import { DEFAULT_SHARE_IMAGE, shareMetadata } from '@/lib/share-metadata'
+
+export const metadata = shareMetadata({
+  title: 'Create your BN Pools account',
+  tabTitle: 'Create an account',
+  description: "Make an account to join your group's pools.",
+  image: DEFAULT_SHARE_IMAGE,
+})
 
 /**
  * Signup page - wraps SignupForm in Suspense for searchParams access

@@ -36,6 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PublicShell } from '@/components/brand/public-shell'
 import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
+import { shareMetadata } from '@/lib/share-metadata'
 import type { MmGame, MmEntry, MmPoolTeam } from '@/components/march-madness/game-card'
 
 /** Page props with dynamic route parameters */
@@ -77,11 +78,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!mmPool) return { title: BRAND_NAME }
   const { data: pool } = await supabase.from('pools').select('name').eq('id', mmPool.pool_id).maybeSingle()
   const name = pool?.name ?? 'March Madness'
-  return {
-    title: `${name} · ${BRAND_NAME}`,
+  return shareMetadata({
+    title: name,
     description: `The ${name} bracket: who's alive, who's out, and who's holding what.`,
-    openGraph: { title: name, description: "Who's alive, who's out, and who's holding what." },
-  }
+    shareDescription: "Who's alive, who's out, and who's holding what.",
+  })
 }
 
 export default async function PublicMarchMadnessPage({ params }: PageProps) {

@@ -27,16 +27,35 @@ import {
   entryDisplayName,
 } from '@/lib/desperation/server'
 import { PlayerApp } from '@/components/desperation/player-app'
-import { BRAND_NAME } from '@/components/brand/wordmark'
+import { shareMetadata } from '@/lib/share-metadata'
 import type { BoardPayload } from '@/lib/desperation/types'
 
 export const dynamic = 'force-dynamic'
 
 // A private pick link is a credential: never index it or leak it via Referer.
-export const metadata: Metadata = {
-  title: `Your picks · ${BRAND_NAME}`,
-  robots: { index: false, follow: false },
-  referrer: 'no-referrer',
+/**
+ * Private link: kept out of search engines, and if it gets forwarded anyway,
+ * the preview says what it is. The preview image is the pool's public card.
+ */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params
+  const admin = createAdminClient()
+  const { data: ndPool } = await admin.from('nd_pools').select('pool_id').eq('public_slug', slug).maybeSingle()
+  const { data: pool } = ndPool
+    ? await admin.from('pools').select('name').eq('id', ndPool.pool_id).maybeSingle()
+    : { data: null }
+  return {
+    ...shareMetadata({
+      title: pool ? `Your picks: ${pool.name}` : 'Your picks',
+      tabTitle: 'Your picks',
+      description: 'Your private NFL Desperation picks link. Whoever has it can make your picks.',
+      shareDescription: 'Private link: whoever has it can make your picks.',
+      // The pool's public card; the token never goes in the image URL.
+      image: `/desperation/${encodeURIComponent(slug)}/opengraph-image`,
+    }),
+    robots: { index: false, follow: false },
+    referrer: 'no-referrer',
+  }
 }
 
 interface PageProps {

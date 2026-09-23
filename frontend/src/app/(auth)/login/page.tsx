@@ -21,6 +21,15 @@
  */
 import { Suspense } from 'react'
 import { LoginForm } from '@/components/auth/login-form'
+import { DEFAULT_SHARE_IMAGE, shareMetadata } from '@/lib/share-metadata'
+
+// Also the preview for any link behind sign-in: a preview crawler is signed out.
+export const metadata = shareMetadata({
+  title: 'Sign in to BN Pools',
+  tabTitle: 'Sign in',
+  description: 'Sign in to see your pools, picks and standings.',
+  image: DEFAULT_SHARE_IMAGE,
+})
 
 /**
  * Login page - wraps LoginForm in Suspense for searchParams access

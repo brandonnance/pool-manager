@@ -258,6 +258,9 @@ The squares a viewer looks up get Highlighter Yellow plus a 2px ink inset outlin
 ### Result hero (signature)
 Once a pool is final, the result leads the page on its own sheet. It shows a small "Final winner" label, the winner's name in Display at up to 5rem with `.hl-swipe`, a FINAL stamp, and the score line in numerals.
 
+### Share card (signature)
+The link-preview image (1200×630) that group texts show. It is a sheet on the desk under the pad binding: a ledger kicker (the pool type) and the wordmark over a double rule, the pool name in Display, one status (a FINAL / NUMBERS LOCKED stamp or an OPEN TO JOIN ledger tag) with a plain detail line, and a motif of the pool's own artifact (squares corner, Desperation scoring ladder, bracket, or the grid mark for invites). It carries only facts the linked page shows a signed-out visitor. Built in `lib/og/share-card.tsx`.
+
 ## Do's and Don'ts
 
 ### Do:

@@ -18,6 +18,7 @@ import { fmtLockCT } from '@/components/desperation/format'
 import { JoinForm } from '@/components/desperation/join-form'
 import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
 import { BRAND_NAME } from '@/components/brand/wordmark'
+import { shareMetadata } from '@/lib/share-metadata'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,11 +34,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!ndPool) return { title: BRAND_NAME }
   const { data: pool } = await admin.from('pools').select('name').eq('id', ndPool.pool_id).maybeSingle()
   const name = pool?.name ?? 'NFL Desperation'
-  return {
-    title: `${name} · ${BRAND_NAME}`,
+  return shareMetadata({
+    title: name,
     description: 'How desperate are you willing to get? Pick as many games as you dare — every pick has to win.',
-    openGraph: { title: name, description: 'How desperate are you willing to get?' },
-  }
+    shareDescription: 'How desperate are you willing to get?',
+  })
 }
 
 export default async function DesperationLandingPage({ params }: PageProps) {
