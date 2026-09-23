@@ -11,30 +11,55 @@ function createAdminClient() {
   )
 }
 
+/** Escape text for safe interpolation into email HTML (body text and attribute values). */
+function esc(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+// Confirmations only go out right after an entry is submitted; an older entry
+// can't be used to re-send mail to its address.
+const CONFIRM_WINDOW_MS = 10 * 60 * 1000
+
 export async function POST(request: NextRequest) {
   const resend = new Resend(process.env.RESEND_API_KEY)
 
   try {
-    const { entryId, poolId, email, participantName, editToken, editTokenExpiresAt } = await request.json()
+    // Recipient and names come from the saved entry, never the request body —
+    // otherwise anyone could send our email, with their own text, to any address.
+    const { entryId, poolId } = await request.json()
 
-    if (!entryId || !poolId || !email) {
+    if (!entryId || !poolId) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
     const supabase = createAdminClient()
+
+    const { data: entry } = await supabase
+      .from('gp_entries')
+      .select('entry_name, participant_email, participant_name, pool_id, created_at')
+      .eq('id', entryId)
+      .maybeSingle()
+
+    const createdAt = entry?.created_at ? new Date(entry.created_at).getTime() : 0
+    if (
+      !entry ||
+      entry.pool_id !== poolId ||
+      !entry.participant_email ||
+      Date.now() - createdAt > CONFIRM_WINDOW_MS
+    ) {
+      return NextResponse.json({ error: 'Entry not found' }, { status: 404 })
+    }
 
     // Get pool info
     const { data: pool } = await supabase
       .from('pools')
       .select('name')
       .eq('id', poolId)
-      .single()
-
-    // Get entry info
-    const { data: entry } = await supabase
-      .from('gp_entries')
-      .select('entry_name')
-      .eq('id', entryId)
       .single()
 
     // Get picks with golfer names
@@ -101,8 +126,8 @@ export async function POST(request: NextRequest) {
     // Send email
     const { error: emailError } = await resend.emails.send({
       from: 'BN Pools <noreply@pools.brandon-nance.com>',
-      to: email,
-      subject: `Entry Confirmed: ${pool?.name || 'Golf Pool'}`,
+      to: entry.participant_email,
+      subject: `Entry Confirmed: ${pool?.name || 'Golf Pool'}`, // plain-text header, not HTML
       html: `
         <!DOCTYPE html>
         <html>
@@ -113,20 +138,20 @@ export async function POST(request: NextRequest) {
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f9fafb;">
           <div style="background-color: white; border-radius: 8px; padding: 32px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
             <h1 style="color: #111827; margin: 0 0 8px 0; font-size: 24px;">Entry Confirmed!</h1>
-            <p style="color: #6b7280; margin: 0 0 24px 0; font-size: 14px;">${tournamentName}</p>
+            <p style="color: #6b7280; margin: 0 0 24px 0; font-size: 14px;">${esc(tournamentName)}</p>
 
             <div style="background-color: #f3f4f6; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-              <h2 style="color: #374151; margin: 0 0 4px 0; font-size: 18px;">${pool?.name || 'Golf Pool'}</h2>
-              <p style="color: #6b7280; margin: 0 0 8px 0; font-size: 14px;">${entry?.entry_name || 'Your Entry'}</p>
-              ${participantName ? `<p style="color: #9ca3af; margin: 0; font-size: 12px;">Submitted by: ${participantName}</p>` : ''}
+              <h2 style="color: #374151; margin: 0 0 4px 0; font-size: 18px;">${esc(pool?.name || 'Golf Pool')}</h2>
+              <p style="color: #6b7280; margin: 0 0 8px 0; font-size: 14px;">${esc(entry.entry_name || 'Your Entry')}</p>
+              ${entry.participant_name ? `<p style="color: #9ca3af; margin: 0; font-size: 12px;">Submitted by: ${esc(entry.participant_name)}</p>` : ''}
             </div>
 
             <h3 style="color: #374151; margin: 0 0 12px 0; font-size: 16px;">Your Picks:</h3>
             <ul style="margin: 0 0 24px 0; padding-left: 20px; list-style: none;">
-              ${golferList.map(g => `<li style="color: #4b5563; padding: 4px 0;"><span style="display: inline-block; background-color: #e5e7eb; color: #374151; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px; margin-right: 8px;">T${g.tier}</span>${g.name}</li>`).join('')}
+              ${golferList.map(g => `<li style="color: #4b5563; padding: 4px 0;"><span style="display: inline-block; background-color: #e5e7eb; color: #374151; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px; margin-right: 8px;">T${g.tier}</span>${esc(g.name)}</li>`).join('')}
             </ul>
 
-            <a href="${entryUrl}" style="display: inline-block; background-color: #2563eb; color: white; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: 500;">
+            <a href="${esc(entryUrl)}" style="display: inline-block; background-color: #2563eb; color: white; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: 500;">
               View Leaderboard
             </a>
 

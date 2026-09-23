@@ -312,14 +312,7 @@ export function GolfPublicEntryForm({
     fetch('/api/golf/confirm-public-entry', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        entryId: entry.id,
-        poolId,
-        email: participantEmail.trim(),
-        participantName: participantName.trim(),
-        editToken,
-        editTokenExpiresAt,
-      }),
+      body: JSON.stringify({ entryId: entry.id, poolId }),
     }).catch(err => console.error('Failed to send confirmation email:', err))
 
     // Success
