@@ -15,6 +15,19 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 
+/**
+ * fetch that is never deduplicated by Next.js.
+ *
+ * During a server component render, Next.js hands back the response of an
+ * identical earlier GET instead of calling the network (request memoization),
+ * even if this client wrote to the same table in between. A page that syncs
+ * scores and then re-reads the games would see the pre-sync rows. Passing a
+ * signal is Next's documented opt-out.
+ */
+export function liveFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return fetch(input, { ...init, signal: init?.signal ?? new AbortController().signal })
+}
+
 export function createAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -22,5 +35,8 @@ export function createAdminClient() {
   // ("supabaseKey is required") is easy to misread in production logs.
   if (!url) throw new Error('createAdminClient: NEXT_PUBLIC_SUPABASE_URL is not set')
   if (!key) throw new Error('createAdminClient: SUPABASE_SERVICE_ROLE_KEY is not set in this environment')
-  return createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  return createClient<Database>(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: liveFetch },
+  })
 }
