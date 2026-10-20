@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { BoardPayload, Selection } from '@/lib/desperation/types'
+import { fetchWithRetry, isNetworkError } from '@/lib/fetch-retry'
 import { LockCountdown } from './lock-countdown'
 import { PicksPanel } from './picks-panel'
 import { BoardPanel } from './board-panel'
@@ -26,9 +27,28 @@ interface Props {
 const POLL_LIVE_MS = 30_000
 const POLL_IDLE_MS = 120_000
 
+/**
+ * A request that got no response surfaces as the browser's own "Failed to fetch",
+ * which means nothing to a player. Say what happened and what to do instead.
+ */
+function errorToast(e: unknown, opts: { reload?: boolean } = {}) {
+  if (!isNetworkError(e)) {
+    toast.error((e as Error).message)
+    return
+  }
+  toast.error("Couldn't reach the server", {
+    description: opts.reload ? 'Check your connection, or reload the page.' : 'Check your connection and try again.',
+    action: opts.reload ? { label: 'Reload', onClick: () => window.location.reload() } : undefined,
+  })
+}
+
 export function PlayerApp({ token, poolName, entryName: initialName, initial, adminHref }: Props) {
   const [board, setBoard] = useState<BoardPayload>(initial)
-  const [viewWeek, setViewWeek] = useState<number>(initial.week.week_number)
+  // The week being loaded, if any. The arrows count from it so quick clicks keep
+  // going; it clears when the load ends either way, so a failed load leaves them
+  // counting from the week on screen.
+  const [pendingWeek, setPendingWeek] = useState<number | null>(null)
+  const viewWeek = pendingWeek ?? board.week.week_number
   const [picks, setPicks] = useState<Record<string, Selection>>(() => initial.entries.find((e) => e.isMe)?.picks ?? {})
   const [saving, setSaving] = useState<Set<string>>(new Set())
   const [refreshing, setRefreshing] = useState(false)
@@ -58,15 +78,19 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
     inflight.current = ac
     if (!opts.silent) setRefreshing(true)
     try {
-      const res = await fetch(`/api/desperation/board?token=${encodeURIComponent(token)}&week=${week}`, { signal: ac.signal, cache: 'no-store' })
+      const res = await fetchWithRetry(`/api/desperation/board?token=${encodeURIComponent(token)}&week=${week}`, { signal: ac.signal, cache: 'no-store' })
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error ?? 'Failed to load')
       const data: BoardPayload = await res.json()
       setBoard(data)
+      setPendingWeek(null)
       if (data.week.week_number === data.currentWeek || data.week.week_number === data.nextOpenWeek) {
         setPicks(data.entries.find((e) => e.isMe)?.picks ?? {})
       }
     } catch (e) {
-      if ((e as Error).name !== 'AbortError' && !opts.silent) toast.error((e as Error).message)
+      // Aborted: a newer load replaced this one and owns pendingWeek now
+      if ((e as Error).name === 'AbortError') return
+      setPendingWeek(null)
+      if (!opts.silent) errorToast(e, { reload: true })
     } finally {
       if (!opts.silent) setRefreshing(false)
     }
@@ -92,7 +116,7 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
   }, [board.games, board.week.status, viewWeek, fetchBoard])
 
   const changeWeek = (w: number) => {
-    setViewWeek(w)
+    setPendingWeek(w)
     fetchBoard(w)
   }
 
@@ -148,7 +172,7 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
       setEditingName(false)
       fetchBoard(viewWeek, { silent: true })
     } catch (e) {
-      toast.error((e as Error).message)
+      errorToast(e)
     } finally {
       setSavingName(false)
     }
