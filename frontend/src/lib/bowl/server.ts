@@ -11,7 +11,7 @@ import { createClient as createSessionClient } from '@/lib/supabase/server'
 import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/permissions'
 import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from './espn'
 import { asSeeds, planSync, type BowlPoolRow } from './sync'
-import { seedsComplete } from './bracket'
+import { SLOTS, seedsComplete } from './bracket'
 import {
   buildSheet, entryState, validateSubmission,
   type EntryState, type NormalizedEntry, type Sheet, type SubmissionError, type SubmissionInput,
@@ -199,7 +199,8 @@ export async function getSheet(
   const entryCount = count ?? 0
 
   const state = entryState(bowlPool, pool.status, now)
-  const ready = seedsComplete(asSeeds(bowlPool.playoff_seeds)) && !!bowlPool.lock_at
+  const slotsPresent = SLOTS.every(slot => (games ?? []).some(g => g.bracket_slot === slot))
+  const ready = seedsComplete(asSeeds(bowlPool.playoff_seeds)) && !!bowlPool.lock_at && slotsPresent
   const sheet = ready ? buildSheet(bowlPool, pool.name, games ?? [], entryCount) : null
   return { state, bowlPool, poolName: pool.name, entryCount, sheet }
 }

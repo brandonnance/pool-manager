@@ -81,6 +81,12 @@ describe('submitEntry', () => {
     expect(rpc).not.toHaveBeenCalled()
   })
 
+  it('refuses as not_open when a playoff slot row is missing, without calling the database function', async () => {
+    const { admin, rpc } = fake({ games: rows2025.filter(g => g.bracket_slot !== 'QFA') })
+    expect(await submitEntry(admin, 'slug', good(), NOW)).toMatchObject({ ok: false, status: 409, code: 'not_open' })
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   it('returns 400 for an invalid entry without calling the database function', async () => {
     const { admin, rpc } = fake()
     const r = await submitEntry(admin, 'slug', { ...good(), entryName: '' }, NOW)
