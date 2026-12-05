@@ -150,6 +150,44 @@ describe('EntrySheet: the saved draft', () => {
   })
 })
 
+describe('EntrySheet: opened from the private link (name and email given)', () => {
+  const fromLink = { name: 'Pat Link', email: 'link@example.com' }
+
+  it("the link's name and email win over the saved draft's; its picks, entry name and tiebreaker stay; no hydration mismatch", async () => {
+    save({ ...full, name: 'Typed Elsewhere', email: 'other@example.com' })
+    const html = renderToString(<EntrySheet sheet={sheet} lockLabel={LOCK} initial={fromLink} />)
+    const container = document.createElement('div')
+    container.innerHTML = html
+    document.body.appendChild(container)
+    const field = (f: string) => container.querySelector(`#field-${f}`) as HTMLInputElement
+    expect(field('name').value).toBe('Pat Link')
+    expect(field('email').value).toBe('link@example.com')
+
+    const onRecoverableError = vi.fn()
+    let root: ReturnType<typeof hydrateRoot> | undefined
+    await act(async () => {
+      root = hydrateRoot(container, <EntrySheet sheet={sheet} lockLabel={LOCK} initial={fromLink} />, { onRecoverableError })
+    })
+    expect(field('name').value).toBe('Pat Link')
+    expect(field('email').value).toBe('link@example.com')
+    expect(field('entryName').value).toBe('Pat Picks')
+    expect(field('tiebreaker').value).toBe('52')
+    expect(container.querySelectorAll('[aria-pressed="true"]')).toHaveLength(TOTAL)
+    expect(onRecoverableError).not.toHaveBeenCalled()
+    act(() => root!.unmount())
+    container.remove()
+  })
+
+  it('both fields stay editable, and the edit is what gets saved', () => {
+    renderSheet({ initial: fromLink })
+    fireEvent.change(input('name'), { target: { value: 'Pat L.' } })
+    fireEvent.change(input('email'), { target: { value: 'new@example.com' } })
+    expect(input('name').value).toBe('Pat L.')
+    expect(input('email').value).toBe('new@example.com')
+    expect(stored()).toMatchObject({ name: 'Pat L.', email: 'new@example.com' })
+  })
+})
+
 describe('EntrySheet: fields', () => {
   it('explains a too-short entry name once the person leaves the field, not while typing', () => {
     renderSheet()

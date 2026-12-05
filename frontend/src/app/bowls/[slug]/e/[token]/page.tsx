@@ -1,0 +1,93 @@
+/**
+ * @fileoverview Bowl Buster entrant page
+ * @route /bowls/[slug]/e/[token]
+ * @auth Entrant access token (the URL is the credential; it is only ever emailed)
+ *
+ * @description
+ * The private link from the confirmation email: every entry under that email, each with its
+ * champion, tiebreaker and picks. While entries are open it offers another entry. Nothing
+ * about anyone else's entries is read for this page.
+ */
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { getEntrantByToken, getPublicPool } from '@/lib/bowl/server'
+import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
+import { fmtLockLabel } from '@/lib/bowl/format'
+import { shareMetadata } from '@/lib/share-metadata'
+import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
+import { Stamp } from '@/components/brand/stamp'
+import { BRAND_NAME } from '@/components/brand/wordmark'
+import { Button } from '@/components/ui/button'
+import { MyEntries } from '@/components/bowl/my-entries'
+
+export const dynamic = 'force-dynamic'
+
+interface PageProps {
+  params: Promise<{ slug: string; token: string }>
+}
+
+/**
+ * A private link: kept out of search engines and out of Referer headers. If it is forwarded
+ * anyway, the preview says what it is and shows the pool's public card (no token in its URL).
+ */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const slug = normalizeSubmitSlug((await params).slug)
+  const found = slug ? await getPublicPool(createAdminClient(), slug) : null
+  const hidden = { robots: { index: false, follow: false }, referrer: 'no-referrer' } as const
+  if (!slug || !found) return { title: BRAND_NAME, ...hidden }
+  return {
+    ...shareMetadata({
+      title: `Your entries: ${found.pool.name}`,
+      tabTitle: 'Your entries',
+      description: 'Your private Bowl Buster link. It shows every entry under your email.',
+      shareDescription: 'Private link: whoever has it can see your entries and add more.',
+      image: `/bowls/${slug}/opengraph-image`,
+    }),
+    ...hidden,
+  }
+}
+
+const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p-6'
+
+export default async function BowlEntrantPage({ params }: PageProps) {
+  const { slug: rawSlug, token } = await params
+  const slug = normalizeSubmitSlug(rawSlug)
+  if (!slug) notFound()
+
+  const view = await getEntrantByToken(createAdminClient(), slug, token)
+  if (!view) notFound()
+  const { entrant, state, sheet, entries } = view
+
+  return (
+    <PublicShell
+      kicker={`Bowl Buster · ${view.seasonYear} season`}
+      title={view.poolName}
+      width="xl"
+      aside={state === 'locked' ? <Stamp>Locked</Stamp> : undefined}
+    >
+      <section aria-labelledby="entrant-heading" className={sheetClass}>
+        <h2 id="entrant-heading" className={`${sheetHeadingClass} max-w-full break-words`}>
+          Entries for {entrant.name}
+        </h2>
+        {state === 'open' && sheet ? (
+          <>
+            <p className="mt-2 text-ink-muted">
+              Entries close <b className="font-semibold text-ink">{fmtLockLabel(sheet.lockAt)}</b>.
+            </p>
+            <Button asChild className="mt-4">
+              <Link href={`/bowls/${slug}/e/${token}/new`}>Add another entry</Link>
+            </Button>
+          </>
+        ) : (
+          <p className="mt-2 text-ink-muted">
+            {state === 'locked' ? 'Entries are closed.' : "Entries aren't open right now."}
+          </p>
+        )}
+      </section>
+
+      <MyEntries entries={entries} />
+    </PublicShell>
+  )
+}

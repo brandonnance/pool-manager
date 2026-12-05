@@ -11,15 +11,17 @@ import { createClient as createSessionClient } from '@/lib/supabase/server'
 import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/permissions'
 import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from './espn'
 import { asSeeds, planSync, type BowlPoolRow } from './sync'
-import { SLOTS, seedsComplete } from './bracket'
+import { SLOTS, seedsComplete, type Slot, type SlotPicks } from './bracket'
 import { buildConfirmationInput } from './emails'
 import { sendConfirmation } from './send'
 import {
   buildSheet, entryState, validateSubmission,
   type EntryState, type NormalizedEntry, type Sheet, type SubmissionError, type SubmissionInput,
 } from './entry-rules'
+import { labelPicks, type LabelledPick } from './submit-view'
 
 export type Admin = SupabaseClient<Database>
+type Tables = Database['public']['Tables']
 
 /** A claim younger than this means another request is already syncing. */
 const CLAIM_TTL_MS = 60_000
@@ -289,5 +291,116 @@ export async function submitEntry(admin: Admin, slug: string, input: SubmissionI
     isNewEntrant: row.is_new_entrant === true,
     entryName: entry.entryName,
     emailed,
+  }
+}
+
+// ---- The private link: one entrant's own entries ----
+
+/** The database makes tokens as encode(gen_random_bytes(24), 'hex'). */
+const ENTRANT_TOKEN_RE = /^[a-f0-9]{48}$/
+
+/** Whether a private-link token is well formed. Checked before any query sees it. */
+export const isEntrantToken = (token: string): boolean => ENTRANT_TOKEN_RE.test(token)
+
+/** last_seen_at is stamped at most this often per entrant (as Desperation does). */
+const SEEN_STAMP_MS = 10 * 60_000
+
+export interface EntrantView {
+  entrant: { id: string; name: string; email: string }
+  poolName: string; seasonYear: number
+  /** `sheet` is null unless `state` is 'open'. The entries are listed in every state. */
+  state: EntryState; sheet: Sheet | null
+  entries: Array<{ id: string; entryName: string; tiebreaker: number; submittedAt: string
+                   picks: LabelledPick[]; champion: string }>
+}
+
+export type SavedEntryRow = Pick<Tables['bowl_entries']['Row'], 'id' | 'entry_name' | 'tiebreaker' | 'submitted_at'>
+export type SavedPickRow = Pick<Tables['bowl_picks']['Row'], 'entry_id' | 'game_id' | 'team_id'>
+
+/**
+ * Saved entries as the private link lists them, each with its pick list and champion from the
+ * done screen's labeller. A pick for a game no longer on the sheet is left out; with no sheet
+ * (the pool's games or seeds aren't set), entries are listed without picks. Pure.
+ */
+export function entrantEntries(entries: SavedEntryRow[], picks: SavedPickRow[], sheet: Sheet | null): EntrantView['entries'] {
+  const byEntry = new Map<string, SavedPickRow[]>()
+  for (const p of picks) {
+    const own = byEntry.get(p.entry_id)
+    if (own) own.push(p)
+    else byEntry.set(p.entry_id, [p])
+  }
+  const slotOf = new Map<string, Slot | null>(sheet?.playoff.map(g => [g.id, g.slot]) ?? [])
+
+  return entries.map(e => {
+    let listed: { picks: LabelledPick[]; champion: string } = { picks: [], champion: '' }
+    if (sheet) {
+      const bowlPicks: Record<string, string> = {}
+      const bracket: SlotPicks = {}
+      for (const p of byEntry.get(e.id) ?? []) {
+        const slot = slotOf.get(p.game_id)
+        if (slot) bracket[slot] = p.team_id
+        else bowlPicks[p.game_id] = p.team_id
+      }
+      listed = labelPicks(sheet, { bowlPicks, bracket })
+    }
+    return { id: e.id, entryName: e.entry_name, tiebreaker: e.tiebreaker, submittedAt: e.submitted_at, ...listed }
+  })
+}
+
+/**
+ * The person a private link belongs to, with that person's own entries and nothing about anyone
+ * else's. null for a malformed token, an unknown token, a disabled entrant, or a token from a
+ * different pool than `slug`. Never logs the token.
+ */
+export async function getEntrantByToken(admin: Admin, slug: string, token: string, now: Date = new Date()): Promise<EntrantView | null> {
+  if (!isEntrantToken(token)) return null
+
+  const { data: entrant, error: entrantErr } = await admin
+    .from('bowl_entrants')
+    .select('id, name, email, bowl_pool_id')
+    .eq('access_token', token)
+    .eq('active', true)
+    .maybeSingle()
+  if (entrantErr) throw new Error(errorMessage(entrantErr))
+  if (!entrant) return null
+
+  const found = await getSheet(admin, slug, now)
+  if (!found || found.bowlPool.id !== entrant.bowl_pool_id) return null
+
+  const { data: entries, error: entriesErr } = await admin
+    .from('bowl_entries')
+    .select('id, entry_name, tiebreaker, submitted_at')
+    .eq('entrant_id', entrant.id)
+    .eq('bowl_pool_id', entrant.bowl_pool_id)
+    .order('submitted_at', { ascending: true })
+  if (entriesErr) throw new Error(errorMessage(entriesErr))
+
+  let picks: SavedPickRow[] = []
+  if (entries && entries.length > 0) {
+    // At most max_entries_per_email (default 10) × ~46 rows: well under the API's 1,000-row page.
+    const { data, error: picksErr } = await admin
+      .from('bowl_picks')
+      .select('entry_id, game_id, team_id')
+      .in('entry_id', entries.map(e => e.id))
+    if (picksErr) throw new Error(errorMessage(picksErr))
+    picks = data ?? []
+  }
+
+  // Presence stamp for the commissioner, throttled. Awaited: the query builder only runs when awaited.
+  const staleBefore = new Date(now.getTime() - SEEN_STAMP_MS).toISOString()
+  const { error: seenErr } = await admin
+    .from('bowl_entrants')
+    .update({ last_seen_at: now.toISOString() })
+    .eq('id', entrant.id)
+    .or(`last_seen_at.is.null,last_seen_at.lt.${staleBefore}`)
+  if (seenErr) console.error('[bowl/entrant]', entrant.id, 'could not stamp last_seen_at:', errorMessage(seenErr))
+
+  return {
+    entrant: { id: entrant.id, name: entrant.name, email: entrant.email },
+    poolName: found.poolName,
+    seasonYear: found.bowlPool.season_year,
+    state: found.state,
+    sheet: found.state === 'open' ? found.sheet : null,
+    entries: entrantEntries(entries ?? [], picks, found.sheet),
   }
 }

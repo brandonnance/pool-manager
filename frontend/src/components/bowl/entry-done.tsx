@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Stamp } from '@/components/brand/stamp'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
@@ -62,16 +63,31 @@ export function EntryDone({
       </div>
 
       <h3 className="sr-only">Your picks</h3>
-      {/* Columns follow the list's own width: up to three, each at least 16rem (one on phones, two
-          from a ~536px list, three from ~816px), read down each column; a row never splits across two. */}
-      <ul className="mt-4 [columns:16rem_3] gap-x-6 text-sm">
-        {picks.map((p, i) => (
-          <li key={i} className="flex break-inside-avoid items-baseline justify-between gap-3 border-b border-rule py-1">
-            <span className="min-w-0 break-words text-ink-muted">{p.game}</span>
-            <b className="shrink-0 whitespace-nowrap text-right">{p.team}</b>
-          </li>
-        ))}
-      </ul>
+      <PickList picks={picks} />
     </section>
+  )
+}
+
+/** A pick list (game → team), as the done screen and the my-entries page both show it. */
+export function PickList({
+  picks,
+  id,
+  className,
+}: {
+  picks: Array<{ game: string; team: string }>
+  id?: string
+  className?: string
+}) {
+  return (
+    // Columns follow the list's own width: up to three, each at least 16rem (one on phones, two
+    // from a ~536px list, three from ~816px), read down each column; a row never splits across two.
+    <ul id={id} className={cn('mt-4 [columns:16rem_3] gap-x-6 text-sm', className)}>
+      {picks.map((p, i) => (
+        <li key={i} className="flex break-inside-avoid items-baseline justify-between gap-3 border-b border-rule py-1">
+          <span className="min-w-0 break-words text-ink-muted">{p.game}</span>
+          <b className="shrink-0 whitespace-nowrap text-right">{p.team}</b>
+        </li>
+      ))}
+    </ul>
   )
 }

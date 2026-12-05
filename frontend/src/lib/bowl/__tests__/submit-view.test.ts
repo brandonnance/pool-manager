@@ -3,7 +3,7 @@ import { buildSheet, reconcileDraft, type Draft } from '../entry-rules'
 import type { SlotPicks } from '../bracket'
 import { bowlDays } from '../sheet-view'
 import {
-  NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, nextEntryDraft, normalEntryName, placeErrors,
+  NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, labelPicks, nextEntryDraft, normalEntryName, placeErrors,
   readSubmitResponse, settlesPending, submissionBody, takenMessage, type SubmitOutcome,
 } from '../submit-view'
 import { pool25, rows2025 } from './helpers'
@@ -149,6 +149,15 @@ describe('the done screen', () => {
     ])
     expect(picks.at(-1)).toEqual({ game: 'National Championship · Mon, Jan 19', team: 'Indiana' })
     expect(champion).toBe('Indiana')
+  })
+
+  it('labelPicks is the same list with each row\'s round', () => {
+    const labelled = labelPicks(sheet, full)
+    expect(labelled.picks.map(({ game, team }) => ({ game, team }))).toEqual(donePicks(sheet, full).picks)
+    expect(labelled.champion).toBe('Indiana')
+    const rounds = labelled.picks.map(p => p.round)
+    expect(rounds.slice(0, sheet.bowls.length).every(r => r === 'bowl')).toBe(true)
+    expect(rounds.slice(sheet.bowls.length)).toEqual(['r1', 'r1', 'r1', 'r1', 'qf', 'qf', 'qf', 'qf', 'sf', 'sf', 'final'])
   })
 
   it('keeps only who the entry was for', () => {

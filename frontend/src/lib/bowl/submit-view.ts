@@ -1,7 +1,7 @@
 // Bowl Buster entry sheet: sending an entry, and what the page shows for each reply.
 // Pure, client-safe. The components only render what these return.
 
-import type { Slot } from './bracket'
+import { roundOf, type Round, type Slot } from './bracket'
 import type { Draft, Sheet, SubmissionInput } from './entry-rules'
 import {
   PLAYOFF_ORDER, bowlDays, championOf, fieldOfError, slotLabel,
@@ -146,30 +146,41 @@ export function takenMessage(serverMessage: string, pendingBefore: string | null
 // ---- After the entry is in ----
 
 export interface DonePick { game: string; team: string }
+export interface LabelledPick extends DonePick { round: Round }
 
 /**
- * The done screen's recap, from the sheet and the draft just sent: every bowl in display order
- * (bowl name → team), then the bracket in display order (game label → team), and the champion.
+ * Every pick as a pick list shows it: each bowl in display order (bowl name → team), then the
+ * bracket in display order (game label → team), and the champion. The one place a pick list
+ * (the done screen, the my-entries page) decides how a game is labelled.
  */
-export function donePicks(
+export function labelPicks(
   sheet: Pick<Sheet, 'bowls' | 'playoff' | 'seeds'>,
   draft: Pick<Draft, 'bowlPicks' | 'bracket'>,
-): { picks: DonePick[]; champion: string } {
-  const picks: DonePick[] = []
+): { picks: LabelledPick[]; champion: string } {
+  const picks: LabelledPick[] = []
   for (const day of bowlDays(sheet.bowls)) {
     for (const g of day.games) {
       const id = draft.bowlPicks[g.id]
       const team = [g.away, g.home].find(t => t && t.id === id)
-      if (team) picks.push({ game: g.name, team: team.name })
+      if (team) picks.push({ game: g.name, team: team.name, round: 'bowl' })
     }
   }
   const seedTeam = new Map(Object.values(sheet.seeds).map(t => [t.id, t.name]))
   for (const slot of PLAYOFF_ORDER) {
     const id = draft.bracket[slot]
     const team = id ? seedTeam.get(id) : undefined
-    if (team) picks.push({ game: slotLabel(slot, sheet.playoff.find(g => g.slot === slot)), team })
+    if (team) picks.push({ game: slotLabel(slot, sheet.playoff.find(g => g.slot === slot)), team, round: roundOf(slot) })
   }
   return { picks, champion: championOf(sheet.seeds, draft.bracket)?.name ?? '' }
+}
+
+/** The done screen's recap of the draft just sent: `labelPicks` without the rounds. */
+export function donePicks(
+  sheet: Pick<Sheet, 'bowls' | 'playoff' | 'seeds'>,
+  draft: Pick<Draft, 'bowlPicks' | 'bracket'>,
+): { picks: DonePick[]; champion: string } {
+  const { picks, champion } = labelPicks(sheet, draft)
+  return { picks: picks.map(({ game, team }) => ({ game, team })), champion }
 }
 
 /** What stays on this device once an entry is in: who it was for, and nothing else. */

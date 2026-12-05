@@ -8,21 +8,36 @@
  * sheet: anyone fills it in, no account. Before the lock nothing about any entry
  * reaches the browser except how many there are.
  */
+import type { Metadata } from 'next'
 import { after } from 'next/server'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getSheet, lazySyncBowlPool } from '@/lib/bowl/server'
+import { getPublicPool, getSheet, lazySyncBowlPool } from '@/lib/bowl/server'
 import { shouldLazySync } from '@/lib/bowl/sync'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
+import { shareMetadata } from '@/lib/share-metadata'
 import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
 import { Stamp } from '@/components/brand/stamp'
+import { BRAND_NAME } from '@/components/brand/wordmark'
 import { EntrySheet } from '@/components/bowl/entry-sheet'
 
 export const dynamic = 'force-dynamic'
 
 interface PageProps {
   params: Promise<{ slug: string }>
+}
+
+/** Link preview for group texts: the pool's own name. The image is opengraph-image.tsx beside this page. */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const slug = normalizeSubmitSlug((await params).slug)
+  const found = slug ? await getPublicPool(createAdminClient(), slug) : null
+  if (!found) return { title: BRAND_NAME }
+  return shareMetadata({
+    title: found.pool.name,
+    description: 'Pick every bowl and fill out the playoff bracket. Margin of victory scores.',
+    shareDescription: 'Pick every bowl. Fill out the bracket.',
+  })
 }
 
 // A short notice: one sheet, kept to a readable width under the wide masthead.
