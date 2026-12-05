@@ -34,8 +34,8 @@ export function shouldLazySync(pool: Pick<BowlPoolRow, 'last_synced_at'>, now: D
 
 // ---- JSON edges: the only places Json is cast to or from our shapes ----
 
-const asTeam = (j: Json | null | undefined): TeamSnap | null => (j ? (j as unknown as TeamSnap) : null)
-const asSeeds = (j: Json): Partial<Seeds> => (j && typeof j === 'object' && !Array.isArray(j) ? (j as unknown as Partial<Seeds>) : {})
+export const asTeam = (j: Json | null | undefined): TeamSnap | null => (j ? (j as unknown as TeamSnap) : null)
+export const asSeeds = (j: Json): Partial<Seeds> => (j && typeof j === 'object' && !Array.isArray(j) ? (j as unknown as Partial<Seeds>) : {})
 const asPending = (j: Json | null | undefined): PendingChange | null => (j ? (j as unknown as PendingChange) : null)
 const toJson = (v: TeamSnap | PendingChange): Json => v as unknown as Json
 

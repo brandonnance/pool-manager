@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { entryState, openEntriesBlockers } from '../entry-rules'
-import { pool, rows2025, seeds25 } from './helpers'
+import { buildSheet, entryState, openEntriesBlockers, reconcileDraft, validateSubmission, type SubmissionInput } from '../entry-rules'
+import { SLOTS, type SlotPicks, type TeamSnap } from '../bracket'
+import { pool, pool25, rows2025, seeds25 } from './helpers'
 
 const T = new Date('2026-12-08T12:00:00Z')
 const lock = '2026-12-12T17:00:00.000Z'
@@ -25,5 +26,74 @@ describe('entry rules', () => {
     expect(openEntriesBlockers({ ...ok, seeds_confirmed: false }, rows2025, T)).toEqual(['Confirm the 12 playoff seeds.'])
     expect(openEntriesBlockers({ ...ok, playoff_seeds: {} as never }, rows2025, T)).toEqual(["The playoff field isn't set yet (need all 12 seeds)."])
     expect(openEntriesBlockers(ok, rows2025, new Date(lock))).toEqual(['The first game has already kicked off.'])
+  })
+
+  describe('entry sheet', () => {
+    const sheet = buildSheet(pool25, 'P', rows2025, 0)
+    function good(): SubmissionInput {
+      const bowlPicks: Record<string, string> = {}
+      for (const g of sheet.bowls) bowlPicks[g.id] = g.away!.id
+      bowlPicks[sheet.bowls[0].id] = sheet.bowls[0].home!.id
+      const s = sheet.seeds
+      const bracket: SlotPicks = {
+        R1A: s[8].id, R1B: s[7].id, R1C: s[6].id, R1D: s[5].id,
+        QFA: s[1].id, QFB: s[2].id, QFC: s[3].id, QFD: s[4].id,
+        SFA: s[1].id, SFB: s[2].id, F: s[1].id,
+      }
+      return { name: 'Pat', email: 'pat@example.com', entryName: 'Pat Picks', tiebreaker: 50, bowlPicks, bracket, version: sheet.version }
+    }
+
+    it('buildSheet', () => {
+      expect(sheet.bowls).toHaveLength(35); expect(sheet.playoff.map(g => g.slot)).toEqual(SLOTS)
+      expect(buildSheet(pool25, 'P', rows2025.map(r => r.name === 'Pop-Tarts Bowl' ? { ...r, included: false } : r), 0).bowls).toHaveLength(34)
+    })
+    it('accepts and normalizes', () => {
+      const r = validateSubmission({ ...good(), name: '  Pat Smith ', email: ' Pat@Example.COM ', entryName: '  Hail   Mary  Hank ', tiebreaker: '52' }, sheet)
+      expect(r.ok).toBe(true)
+      if (r.ok) { expect(r.value).toMatchObject({ name: 'Pat Smith', email: 'pat@example.com', entryName: 'Hail Mary Hank', tiebreaker: 52 }); expect(r.value.picks).toHaveLength(46) }
+    })
+    it('field errors', () => {
+      const codes = (over: Partial<SubmissionInput>) => { const r = validateSubmission({ ...good(), ...over }, sheet); return r.ok ? [] : r.errors.map(e => e.code) }
+      expect(codes({ name: '  ' })).toEqual(['name'])
+      expect(codes({ email: 'pat@' })).toEqual(['email'])
+      expect(codes({ entryName: 'x' })).toEqual(['entry_name'])
+      expect(codes({ entryName: 'y'.repeat(41) })).toEqual(['entry_name'])
+      for (const t of ['', 'abc', -1, 201, 5.5]) expect(codes({ tiebreaker: t })).toEqual(['tiebreaker'])
+      expect(codes({ tiebreaker: 52 })).toEqual([])
+    })
+    it('pick errors', () => {
+      const g = sheet.bowls[3]
+      const missing = good(); delete missing.bowlPicks[g.id]
+      expect(validateSubmission(missing, sheet)).toMatchObject({ ok: false, errors: [{ code: 'missing_pick', gameId: g.id }] })
+      expect(validateSubmission({ ...good(), bowlPicks: { ...good().bowlPicks, [g.id]: 'nope' } }, sheet)).toMatchObject({ ok: false, errors: [{ code: 'invalid_pick', gameId: g.id }] })
+      expect(validateSubmission({ ...good(), bowlPicks: { ...good().bowlPicks, ghost: 'x' } }, sheet)).toMatchObject({ ok: false, errors: [{ code: 'invalid_pick', gameId: 'ghost' }] })
+      expect(validateSubmission({ ...good(), bracket: { ...good().bracket, F: undefined } }, sheet)).toMatchObject({ ok: false, errors: [{ code: 'bracket', slot: 'F' }] })
+    })
+    it('a changed sheet is the only error reported', () => {
+      const r = validateSubmission({ ...good(), version: 'old', name: '' }, sheet)
+      expect(r).toMatchObject({ ok: false, errors: [{ code: 'stale_sheet' }] }); if (!r.ok) expect(r.errors).toHaveLength(1)
+    })
+    it('sheetVersion tracks what a pick depends on', () => {
+      const swap = rows2025.map(r => r.name === 'Pop-Tarts Bowl' ? { ...r, away_team: { ...(r.away_team as unknown as TeamSnap), id: '999' } } : r)
+      expect(buildSheet(pool25, 'P', swap, 0).version).not.toBe(sheet.version)
+      expect(buildSheet(pool25, 'P', rows2025.map(r => ({ ...r, odds_details: 'X -1', home_score: 3 })), 9).version).toBe(sheet.version)
+    })
+    it('reconcileDraft keeps what still applies', () => {
+      const g = sheet.bowls[0], h = sheet.bowls[1]
+      const d = reconcileDraft({ name: 'Pat', bowlPicks: { [g.id]: g.home!.id, [h.id]: 'gone-team', ghost: 'x' }, bracket: { R1A: sheet.seeds[9].id, QFA: sheet.seeds[8].id } }, sheet)
+      expect(d.bowlPicks).toEqual({ [g.id]: g.home!.id })
+      expect(d.bracket).toEqual({ R1A: sheet.seeds[9].id })
+      expect(d).toMatchObject({ name: 'Pat', email: '', entryName: '', tiebreaker: '' })
+      expect(reconcileDraft(null, sheet)).toEqual({ name: '', email: '', entryName: '', tiebreaker: '', bowlPicks: {}, bracket: {} })
+    })
+    it('reconcileDraft survives malformed data', () => {
+      const bad = { name: 5, email: null, tiebreaker: {}, bowlPicks: [1], bracket: 'x' } as never
+      expect(reconcileDraft(bad, sheet)).toEqual({ name: '', email: '', entryName: '', tiebreaker: '', bowlPicks: {}, bracket: {} })
+    })
+    it('error order puts fields before picks before bracket', () => {
+      const r = validateSubmission({ ...good(), name: '', bowlPicks: {}, bracket: {} }, sheet)
+      expect(r.ok).toBe(false)
+      if (!r.ok) { expect(r.errors[0].code).toBe('name'); expect(r.errors.at(-1)?.code).toBe('bracket') }
+    })
   })
 })
