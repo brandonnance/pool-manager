@@ -49,14 +49,20 @@ interface SyncDeps {
   now?: Date
 }
 
-const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Unknown error')
+/** Message from an Error or from a Supabase `{ message }` error object (which is not an Error). */
+function errorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message
+  if (typeof e === 'object' && e !== null && 'message' in e && typeof e.message === 'string' && e.message) return e.message
+  return 'Unknown error'
+}
 
 /** Record a failure on the pool. This is the only write a failed sync makes; it must not throw. */
 async function recordError(admin: Admin, bowlPoolId: string, message: string): Promise<void> {
   try {
-    await admin.from('bowl_pools').update({ last_sync_error: message }).eq('id', bowlPoolId)
-  } catch {
-    // Nothing more we can do; the caller still returns the error.
+    const { error } = await admin.from('bowl_pools').update({ last_sync_error: message }).eq('id', bowlPoolId)
+    if (error) console.error('[bowl/sync] could not record error:', errorMessage(error))
+  } catch (e) {
+    console.error('[bowl/sync] could not record error:', errorMessage(e))
   }
 }
 
@@ -90,16 +96,16 @@ export async function syncBowlPool(
     }
 
     const { data: existing, error: loadErr } = await admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId)
-    if (loadErr) throw loadErr
+    if (loadErr) throw new Error(errorMessage(loadErr))
     const plan = planSync(pool, existing ?? [], mapped, now)
 
     if (plan.inserts.length > 0) {
-      const { error } = await admin.from('bowl_games').insert(plan.inserts)
-      if (error) throw error
+      const { error } = await admin.from('bowl_games').insert(plan.inserts, { defaultToNull: false })
+      if (error) throw new Error(errorMessage(error))
     }
     for (const u of plan.updates) {
       const { error } = await admin.from('bowl_games').update(u.patch).eq('id', u.id)
-      if (error) throw error
+      if (error) throw new Error(errorMessage(error))
     }
 
     const poolPatch: Database['public']['Tables']['bowl_pools']['Update'] = {
@@ -109,7 +115,7 @@ export async function syncBowlPool(
     if (plan.seeds) poolPatch.playoff_seeds = plan.seeds as unknown as Json
     if (plan.lockAt) poolPatch.lock_at = plan.lockAt
     const { error: poolErr } = await admin.from('bowl_pools').update(poolPatch).eq('id', bowlPoolId)
-    if (poolErr) throw poolErr
+    if (poolErr) throw new Error(errorMessage(poolErr))
 
     const patched = new Map(plan.updates.map(u => [u.id, u.patch]))
     const pending =
@@ -118,6 +124,7 @@ export async function syncBowlPool(
     return { ok: true, games: (existing?.length ?? 0) + plan.inserts.length, pending }
   } catch (e) {
     const error = errorMessage(e)
+    console.error('[bowl/sync]', error)
     await recordError(admin, bowlPoolId, error)
     return { ok: false, error }
   }
@@ -131,17 +138,22 @@ export async function lazySyncBowlPool(admin: Admin, bowlPoolId: string, deps: S
   try {
     const now = deps.now ?? new Date()
     const cutoff = new Date(now.getTime() - CLAIM_TTL_MS).toISOString()
-    const { data: claimed } = await admin
+    const { data: claimed, error: claimErr } = await admin
       .from('bowl_pools')
       .update({ sync_claimed_at: now.toISOString() })
       .eq('id', bowlPoolId)
       .or(`sync_claimed_at.is.null,sync_claimed_at.lt.${cutoff}`)
       .select('id')
       .maybeSingle()
+    if (claimErr) {
+      console.error('[bowl/sync]', errorMessage(claimErr))
+      return false
+    }
     if (!claimed) return false
     await syncBowlPool(admin, bowlPoolId, deps)
     return true
-  } catch {
+  } catch (e) {
+    console.error('[bowl/sync]', errorMessage(e))
     return false
   }
 }

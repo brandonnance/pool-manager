@@ -54,7 +54,7 @@ export const pool25 = pool({ playoff_seeds: seeds25 as never, seeds_confirmed: t
 type Write = { table: string; op: 'update' | 'insert'; values: unknown }
 
 /** Hand-rolled fake of just the Supabase calls server.ts makes. Records every write. */
-export function recordingAdmin(opts: { pool: BowlPoolRow; games: BowlGameRow[]; claimWins?: boolean }) {
+export function recordingAdmin(opts: { pool: BowlPoolRow; games: BowlGameRow[]; claimWins?: boolean; gamesError?: { message: string } }) {
   const writes: Write[] = []
   const rowsFor = (table: string) => (table === 'bowl_pools' ? opts.pool : table === 'bowl_games' ? opts.games : null)
   return {
@@ -78,6 +78,9 @@ export function recordingAdmin(opts: { pool: BowlPoolRow; games: BowlGameRow[]; 
         },
         then(resolve: (v: unknown) => unknown) {
           record()
+          if (op === 'select' && table === 'bowl_games' && opts.gamesError) {
+            return Promise.resolve({ data: null, error: opts.gamesError }).then(resolve)
+          }
           return Promise.resolve(op === 'select' ? { data: rowsFor(table), error: null } : { error: null }).then(resolve)
         },
       }

@@ -130,6 +130,29 @@ function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string): Synced
   return out
 }
 
+/** Every column an insert may set (all but `id`), at its column default. */
+const BLANK_INSERT = {
+  away_score: null,
+  away_team: null,
+  bracket_slot: null,
+  clock: null,
+  espn_event_id: null,
+  home_score: null,
+  home_team: null,
+  included: true,
+  kickoff_at: null,
+  kickoff_tbd: false,
+  last_synced_at: null,
+  odds_details: null,
+  odds_provider: null,
+  pending_change: null,
+  period: null,
+  reopened_at: null,
+  status: 'scheduled',
+  void_reason: null,
+  voided: false,
+} satisfies Omit<GameInsert, 'id' | 'bowl_pool_id' | 'name' | 'round'>
+
 // ---- the planner ----
 
 export function planSync(pool: BowlPoolRow, existing: BowlGameRow[], mapped: MappedBowlGame[], now: Date): SyncPlan {
@@ -198,6 +221,9 @@ export function planSync(pool: BowlPoolRow, existing: BowlGameRow[], mapped: Map
     }
   }
   inserts.push(...slotInserts.values())
+  // One insert call sends every row with the union of all columns, and a missing key becomes NULL
+  // (not the column default). Give every row the same full key set so NOT NULL columns are always set.
+  const fullInserts = inserts.map((i): GameInsert => ({ ...BLANK_INSERT, ...i }))
 
   // Seeds: follow ESPN until the commissioner confirms them.
   const extracted = extractSeeds(mapped)
@@ -207,12 +233,12 @@ export function planSync(pool: BowlPoolRow, existing: BowlGameRow[], mapped: Map
   const patchById = new Map(updates.map(u => [u.id, u.patch]))
   const after = [
     ...existing.map(r => ({ ...r, kickoff_at: patchById.get(r.id)?.kickoff_at ?? r.kickoff_at })),
-    ...inserts.map(i => ({ included: i.included ?? true, voided: i.voided ?? false, kickoff_at: i.kickoff_at ?? null })),
+    ...fullInserts.map(i => ({ included: i.included ?? true, voided: i.voided ?? false, kickoff_at: i.kickoff_at ?? null })),
   ]
   const earliest = earliestIncludedKickoff(after)
   const unchanged =
     earliest === null || (pool.lock_at !== null && Date.parse(pool.lock_at) === Date.parse(earliest))
   const lockAt = pool.lock_at_override || unchanged ? null : earliest
 
-  return { inserts, updates, seeds: seedsOut, lockAt }
+  return { inserts: fullInserts, updates, seeds: seedsOut, lockAt }
 }

@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { extractSeeds } from '../espn'
 import { planSync, shouldLazySync } from '../sync'
 import { syncBowlPool, lazySyncBowlPool } from '../server'
+import fx25 from './fixtures/espn-postseason-2025-final.json'
 import { y25, y26, NOW, pool, apply, rows2025, recordingAdmin } from './helpers'
 
 const someRow = rows2025[0]
@@ -57,7 +58,28 @@ describe('planSync', () => {
   })
 })
 
+describe('insert shape', () => {
+  it.each([['2026', pool({ season_year: 2026 }), y26], ['2025', pool(), y25]] as const)(
+    '%s first sync: every insert carries the same keys',
+    (_label, p, mapped) => {
+      const { inserts } = planSync(p, [], mapped, NOW)
+      const keySets = new Set(inserts.map(r => Object.keys(r).sort().join(',')))
+      expect(keySets.size).toBe(1)
+      expect(inserts.every(r => r.included != null && r.kickoff_tbd != null && r.status != null)).toBe(true)
+    },
+  )
+})
+
 describe('syncBowlPool', () => {
+  afterEach(() => vi.restoreAllMocks())
+  it('a database error is reported by its message', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const message = 'relation "bowl_games" does not exist'
+    const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: [], gamesError: { message } })
+    const r2 = await syncBowlPool(stub as never, 'p1', { fetch: async () => ({ events: fx25.events }) })
+    expect(r2).toEqual({ ok: false, error: message })
+    expect(stub.writes.at(-1)).toEqual({ table: 'bowl_pools', op: 'update', values: { last_sync_error: message } })
+  })
   it('ESPN failure touches nothing but the error field', async () => {
     const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: [someRow] })
     const r = await syncBowlPool(stub as never, 'p1', { fetch: async () => { throw new Error('ESPN 503 Service Unavailable') } })
