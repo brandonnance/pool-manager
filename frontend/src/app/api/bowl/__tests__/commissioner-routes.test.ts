@@ -135,3 +135,81 @@ describe('POST /api/bowl/entrants', () => {
     expect(send).toHaveBeenCalledWith(reader, 'en-1', expect.objectContaining({ entryName: 'Pat Picks' }), pool25.public_slug)
   })
 })
+
+/** A fake of the calls the settings route makes: reads return `tables`, writes are recorded. */
+function settingsAdmin(opts: { games?: unknown[]; entryCount: number | null; confirmMatches?: boolean }) {
+  const writes: Array<{ table: string; values: unknown; where: Record<string, unknown> }> = []
+  return {
+    writes,
+    from(table: string) {
+      let op: 'select' | 'update' = 'select'
+      let values: unknown
+      const where: Record<string, unknown> = {}
+      const b = {
+        select() { return b },
+        update(v: unknown) { op = 'update'; values = v; return b },
+        eq(col: string, val: unknown) { where[col] = val; return b },
+        maybeSingle: async () => {
+          writes.push({ table, values, where })
+          return { data: opts.confirmMatches === false ? null : { id: 'bp-1' }, error: null }
+        },
+        then(resolve: (v: unknown) => unknown) {
+          if (op === 'update') writes.push({ table, values, where })
+          const res = op === 'update'
+            ? { error: null }
+            : table === 'bowl_entries'
+              ? { count: opts.entryCount, error: null }
+              : { data: opts.games ?? [], error: null }
+          return Promise.resolve(res).then(resolve)
+        },
+      }
+      return b
+    },
+  }
+}
+
+describe('POST /api/bowl/settings: an unknown entry count is treated as having entries', () => {
+  it('set_seeds is refused as locked', async () => {
+    const fake = settingsAdmin({ games: rows2025, entryCount: null })
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: { ...pool25, entries_open: false } })
+    const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'set_seeds', seeds: {} }))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'Seeds are locked once entries are in.' })
+    expect(fake.writes).toEqual([])
+  })
+  it('set_included is refused as locked', async () => {
+    const bowl = rows2025.find(r => r.round === 'bowl')!
+    const fake = settingsAdmin({ games: [bowl], entryCount: null })
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: { ...pool25, entries_open: false } })
+    const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'set_included', gameId: bowl.id, included: false }))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: "Games can't be added or dropped once entries are in." })
+    expect(fake.writes).toEqual([])
+  })
+})
+
+describe('POST /api/bowl/settings confirm_seeds', () => {
+  const shown = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [String(i + 1), (pool25.playoff_seeds as Record<string, { id: string }>)[String(i + 1)].id]))
+  const unconfirmed = { ...pool25, seeds_confirmed: false }
+
+  it('writes the checked seeds together with the confirmation, only while still unconfirmed', async () => {
+    const fake = settingsAdmin({ entryCount: 0 })
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: unconfirmed })
+    const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'confirm_seeds', seeds: shown }))
+    expect(res.status).toBe(200)
+    expect(fake.writes).toEqual([
+      { table: 'bowl_pools', values: { playoff_seeds: pool25.playoff_seeds, seeds_confirmed: true }, where: { id: 'bp-1', seeds_confirmed: false } },
+    ])
+  })
+  it('answers 409 and confirms nothing when the write matches no row', async () => {
+    const fake = settingsAdmin({ entryCount: 0, confirmMatches: false })
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: unconfirmed })
+    const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'confirm_seeds', seeds: shown }))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'The seeds changed while you were confirming. Check them and confirm again.' })
+  })
+})

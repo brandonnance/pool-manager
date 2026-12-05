@@ -114,11 +114,11 @@ export function buildSheet(pool: BowlPoolRow, poolName: string, games: BowlGameR
   }
 }
 
-/** Stable stamp of what a pick depends on: each included bowl's id and teams, and the 12 seeds. */
+/** Stable stamp of what a pick depends on: each included bowl's id and its two teams (as a pair: a home/away flip changes no pick), and the 12 seeds. */
 export function sheetVersion(bowls: SheetGame[], seeds: Seeds): string {
   const games = [...bowls]
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map(g => `${g.id}:${g.away?.id ?? ''}:${g.home?.id ?? ''}`)
+    .map(g => `${g.id}:${[g.away?.id ?? '', g.home?.id ?? ''].sort().join(':')}`)
   const seedIds = Array.from({ length: 12 }, (_, i) => seeds[i + 1]?.id ?? '')
   const text = `${games.join('|')}#${seedIds.join(',')}`
   let h = 0x811c9dc5 // FNV-1a, 32 bit

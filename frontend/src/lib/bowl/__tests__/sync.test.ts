@@ -125,6 +125,35 @@ describe('planSync: team changes', () => {
     const oneSided = withPop({ home_team: popRow.away_team, away_team: null })
     expect(popUpdate(planSync(pool(), oneSided, y25, NOW, 1)).pending_change).toMatchObject({ kind: 'team_change' })
   })
+  it('with entries open and none yet, a changed team is held, not applied', () => {
+    const u = popUpdate(planSync(pool({ entries_open: true }), withPop({ away_team: OTHER as never }), y25, NOW, 0))
+    expect(u.away_team).toBeUndefined(); expect(u.home_team).toBeUndefined()
+    expect(u.pending_change).toMatchObject({ kind: 'team_change' })
+  })
+  it('with entries open and none yet, a team ESPN turns back to TBD is held too', () => {
+    const tbd = y25.map(g => (g.espn_event_id === POP_TARTS ? { ...g, away_team: null } : g))
+    const u = popUpdate(planSync(pool({ entries_open: true }), rows2025, tbd, NOW, 0))
+    expect(u.away_team).toBeUndefined()
+    expect(u.pending_change).toMatchObject({ kind: 'team_change', away_team: null })
+  })
+  it('the way out: held while open with no entries, then applied and the pending cleared once entries are closed', () => {
+    const changed = withPop({ away_team: OTHER as never })
+    const held = planSync(pool({ entries_open: true }), changed, y25, NOW, 0)
+    expect(popUpdate(held).pending_change).toMatchObject({ kind: 'team_change' })
+    const afterHold = apply(held, changed)
+    const applied = popUpdate(planSync(pool({ entries_open: false }), afterHold, y25, NOW, 0))
+    expect(applied.away_team).toEqual(popEspn.away_team)
+    expect(applied.home_team).toEqual(popEspn.home_team)
+    expect(applied.pending_change).toBeNull()
+  })
+  it('a flip is applied in every state, entries open or not', () => {
+    const flipped = withPop({ home_team: popRow.away_team, away_team: popRow.home_team })
+    for (const [entries_open, n] of [[true, 0], [true, 3], [false, 3]] as const) {
+      const u = popUpdate(planSync(pool({ entries_open }), flipped, y25, NOW, n))
+      expect(u.home_team).toEqual(popEspn.home_team)
+      expect(u.pending_change).toBeNull()
+    }
+  })
   it('a cancellation is not applied, even with no entries: teams stay and it is held', () => {
     const canceled = y25.map(g => (g.espn_event_id === POP_TARTS ? { ...g, canceled: true } : g))
     const u = popUpdate(planSync(pool(), withPop({ away_team: OTHER as never }), canceled, NOW, 0))
@@ -215,6 +244,13 @@ describe('syncBowlPool', () => {
     await syncBowlPool(some as never, pool25.id, espn)
     expect(gameWrite(some)).toMatchObject({ pending_change: { kind: 'team_change' } })
     expect(gameWrite(some)).not.toHaveProperty('away_team')
+  })
+  it('an unknown entry count (null, no error) is treated as having entries: the change is held', async () => {
+    const stub = recordingAdmin({ pool: pool25, games: withPop({ away_team: OTHER as never }), entryCountNull: true })
+    await syncBowlPool(stub as never, pool25.id, espn)
+    const w = stub.writes.find(x => x.table === 'bowl_games' && x.where.id === popRow.id)!.values as Record<string, unknown>
+    expect(w).toMatchObject({ pending_change: { kind: 'team_change' } })
+    expect(w).not.toHaveProperty('away_team')
   })
   it('writes followed seeds only while they are unconfirmed, in the same statement as that check', async () => {
     const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: rows2025 })

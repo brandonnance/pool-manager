@@ -164,13 +164,24 @@ describe('the bracket', () => {
   })
 
   it('labels a game with its bowl and Central day, or its place in the bracket when there is no date', () => {
-    expect(game({}, 'R1A').label).toBe('First Round · Fri, Dec 19') // 2025-12-20T01:00Z is 7 PM Friday in Central
+    expect(game({}, 'R1A').label).toBe('First Round · 8 vs 9 · Fri, Dec 19') // 2025-12-20T01:00Z is 7 PM Friday in Central
     expect(game({}, 'QFA').label).toBe('Rose Bowl · Thu, Jan 1')
     expect(slotLabel('QFB', undefined)).toBe("Quarterfinal · 2 seed's game")
     expect(slotLabel('SFA', { name: 'Semifinal', kickoff_at: null, kickoff_tbd: false })).toBe("Semifinal · 1 and 4 seeds' side")
     expect(slotLabel('F', { name: 'National Championship', kickoff_at: null, kickoff_tbd: false })).toBe('Championship')
     // A time-TBD game keeps ESPN's date (midnight Eastern), not the Central day before.
     expect(slotLabel('SFA', { name: 'Peach Bowl', kickoff_at: '2027-01-09T05:00:00Z', kickoff_tbd: true })).toBe('Peach Bowl · Sat, Jan 9')
+  })
+
+  it('a fully ESPN-attached bracket has eleven distinct headings even when First Round games share a day', () => {
+    // Put every First Round game on the same Central day.
+    const sameDay = sheet.playoff.map(g => (g.slot?.startsWith('R1') ? { ...g, kickoff_at: '2025-12-20T18:00:00Z', kickoff_tbd: false } : g))
+    const labels = bracketView(sheet.seeds, sameDay, {}).flatMap(r => r.games.map(g => g.label))
+    expect(new Set(labels).size).toBe(11)
+    expect(labels).toContain('First Round · 8 vs 9 · Sat, Dec 20')
+  })
+  it('a First Round slot without a kickoff keeps the placeholder text', () => {
+    expect(slotLabel('R1D', { name: 'First Round', kickoff_at: null, kickoff_tbd: false })).toBe('First Round · 5 vs 12')
   })
 
   it('a bracket of placeholder slots (no ESPN games yet) has eleven distinct headings', () => {

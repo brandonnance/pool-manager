@@ -138,7 +138,7 @@ describe('planConfirmSeeds', () => {
     expect(planConfirmSeeds({ ...unconfirmed, shown: 'x' })).toMatchObject({ ok: false, status: 409 })
   })
   it('confirms when the ids match', () => {
-    expect(planConfirmSeeds({ ...unconfirmed, shown })).toEqual({ ok: true, patch: { seeds_confirmed: true } })
+    expect(planConfirmSeeds({ ...unconfirmed, shown })).toEqual({ ok: true, patch: { playoff_seeds: unconfirmed.playoff_seeds, seeds_confirmed: true } })
   })
   it('is a no-op when already confirmed with matching ids', () => {
     expect(planConfirmSeeds({ ...pool25, shown })).toEqual({ ok: true, patch: null })

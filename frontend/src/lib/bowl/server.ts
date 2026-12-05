@@ -26,6 +26,7 @@ import {
   buildSheet, entryState, validateSubmission,
   type EntryState, type NormalizedEntry, type Sheet, type SubmissionError, type SubmissionInput,
 } from './entry-rules'
+import { entryCountOrSome } from './settings'
 import { labelPicks, type LabelledPick } from './submit-view'
 
 export type Admin = SupabaseClient<Database>
@@ -117,9 +118,10 @@ export async function syncBowlPool(
       admin.from('bowl_entries').select('id', { count: 'exact', head: true }).eq('bowl_pool_id', bowlPoolId),
     ])
     if (loadErr) throw new Error(errorMessage(loadErr))
-    // The entry count decides whether a team change is applied or held: no count, no sync.
+    // The entry count decides whether a team change is applied or held: no count, no sync;
+    // a count that comes back null is unknown and read as having entries.
     if (countErr) throw new Error(errorMessage(countErr))
-    const plan = planSync(pool, existing ?? [], mapped, now, count ?? 0)
+    const plan = planSync(pool, existing ?? [], mapped, now, entryCountOrSome(count))
 
     if (plan.inserts.length > 0) {
       const { error } = await admin.from('bowl_games').insert(plan.inserts, { defaultToNull: false })

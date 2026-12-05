@@ -2,7 +2,7 @@
 // Pure, client-safe. The components only render what these return.
 
 import {
-  SLOTS, placeholderSlotLabel, pruneBracket, roundOf, slotTeams, type Seeds, type Slot, type SlotPicks, type TeamSnap,
+  SLOTS, firstRoundLabel, placeholderSlotLabel, pruneBracket, roundOf, slotTeams, type Seeds, type Slot, type SlotPicks, type TeamSnap,
 } from './bracket'
 import { validateSubmission, type Draft, type Sheet, type SheetGame, type SubmissionError } from './entry-rules'
 import { TBD_DATE_TIMEZONE, dayKey, fmtDayHeading, fmtKickoffTime, fmtShortDay } from './format'
@@ -72,7 +72,11 @@ const WAITING_ON = { r1: 'TBD', qf: 'Your Round 1 pick', sf: 'Your quarterfinal 
  * game"), or "Championship" for the final.
  */
 export function slotLabel(slot: Slot, game: Pick<SheetGame, 'name' | 'kickoff_at' | 'kickoff_tbd'> | undefined): string {
-  if (game?.kickoff_at) return `${game.name} · ${fmtShortDay(game.kickoff_at, zoneOf(game))}`
+  const day = game?.kickoff_at ? fmtShortDay(game.kickoff_at, zoneOf(game)) : null
+  // First Round games are told apart by their pairing (ESPN names them all alike).
+  const pairing = firstRoundLabel(slot)
+  if (pairing) return day ? `${pairing} · ${day}` : pairing
+  if (game && day) return `${game.name} · ${day}`
   return placeholderSlotLabel(slot) ?? 'Championship'
 }
 

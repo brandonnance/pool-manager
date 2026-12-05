@@ -2,8 +2,9 @@
 //
 // Safety rule: once any entry exists, a sync never makes a destructive change on its own.
 // A changed team or a cancellation is recorded as `pending_change` for the commissioner;
-// teams and picks are left alone. While the pool has no entries, a changed team breaks no
-// pick, so it is applied. TBD -> known team is normal filling, and a home/away flip of the
+// teams and picks are left alone. While entries are closed and the pool has none, a changed team
+// breaks no pick, so it is applied (with entries open, a first entry can land at any moment and
+// the sheet is in use, so it is held). TBD -> known team is normal filling, and a home/away flip of the
 // same two teams is always applied (picks name teams, not sides). A cancellation is always held.
 // A bowl ESPN adds later joins the sheet only while entries are closed and there are none.
 
@@ -105,9 +106,10 @@ function isFlip(stored: Stored, g: MappedBowlGame): boolean {
 
 /**
  * Everything a sync writes for one game, with the team guard applied against what is stored.
- * `entryCount` is how many entries the pool has: with none, a changed team is applied, not held.
+ * `applyChanges` is true only while entries are closed and the pool has none: then a changed team is
+ * applied, not held.
  */
-function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, entryCount: number): SyncedFields {
+function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, applyChanges: boolean): SyncedFields {
   const out: SyncedFields = {
     name: g.name,
     kickoff_at: g.kickoff_at,
@@ -128,7 +130,7 @@ function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, entryCo
   const conflict = conflicts(stored.home, g.home_team) || conflicts(stored.away, g.away_team)
   // Applied as ESPN has it: a flip (no pick changes meaning), or any change while no entry exists.
   // A cancellation is never applied here, so a canceled game's teams follow the old rule.
-  const applyTeams = conflict && !g.canceled && (isFlip(stored, g) || entryCount === 0)
+  const applyTeams = conflict && !g.canceled && (isFlip(stored, g) || applyChanges)
   const teamsChanged = conflict && !applyTeams
 
   if (applyTeams) {
@@ -190,6 +192,8 @@ export function planSync(
   // A bowl added while people can enter, or after anyone has, would change a sheet already in use
   // (and with a TBD team nobody could finish it): it comes in dropped for the commissioner to add.
   const includeNewBowls = !pool.entries_open && entryCount === 0
+  // The same condition applies a changed team directly: nobody can hold a pick on it.
+  const applyChanges = includeNewBowls
   const inserts: GameInsert[] = []
   const updates: SyncPlan['updates'] = []
 
@@ -222,7 +226,7 @@ export function planSync(
   for (const g of mapped) {
     const row = byEvent.get(g.espn_event_id)
     if (row) {
-      updates.push({ id: row.id, patch: syncedFields(g, storedOf(row), nowIso, entryCount) })
+      updates.push({ id: row.id, patch: syncedFields(g, storedOf(row), nowIso, applyChanges) })
       continue
     }
     if (g.round === 'bowl') {
@@ -231,7 +235,7 @@ export function planSync(
         round: 'bowl',
         included: includeNewBowls,
         espn_event_id: g.espn_event_id,
-        ...syncedFields(g, NOTHING_STORED, nowIso, entryCount),
+        ...syncedFields(g, NOTHING_STORED, nowIso, applyChanges),
       })
       continue
     }
@@ -240,14 +244,14 @@ export function planSync(
     if (!slot || attached.has(slot)) continue
     const pending = slotInserts.get(slot)
     if (pending) {
-      Object.assign(pending, { espn_event_id: g.espn_event_id, ...syncedFields(g, NOTHING_STORED, nowIso, entryCount) })
+      Object.assign(pending, { espn_event_id: g.espn_event_id, ...syncedFields(g, NOTHING_STORED, nowIso, applyChanges) })
       attached.add(slot)
     } else {
       const slotRow = slotRows.get(slot)
       if (slotRow && slotRow.espn_event_id === null) {
         updates.push({
           id: slotRow.id,
-          patch: { espn_event_id: g.espn_event_id, ...syncedFields(g, storedOf(slotRow), nowIso, entryCount) },
+          patch: { espn_event_id: g.espn_event_id, ...syncedFields(g, storedOf(slotRow), nowIso, applyChanges) },
         })
         attached.add(slot)
       }

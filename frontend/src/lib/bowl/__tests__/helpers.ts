@@ -68,6 +68,8 @@ export function recordingAdmin(opts: {
   pool: BowlPoolRow; games: BowlGameRow[]; claimWins?: boolean; gamesError?: { message: string }
   /** What a count of bowl_entries returns (0 when not given). */
   entryCount?: number; entriesError?: { message: string }
+  /** The count comes back null with no error (an unknown count). */
+  entryCountNull?: boolean
 }) {
   const writes: Write[] = []
   const rowsFor = (table: string) => (table === 'bowl_pools' ? opts.pool : table === 'bowl_games' ? opts.games : null)
@@ -97,7 +99,7 @@ export function recordingAdmin(opts: {
             return Promise.resolve({ data: null, error: opts.gamesError }).then(resolve)
           }
           if (op === 'select' && table === 'bowl_entries') {
-            const res = opts.entriesError ? { count: null, error: opts.entriesError } : { count: opts.entryCount ?? 0, error: null }
+            const res = opts.entriesError ? { count: null, error: opts.entriesError } : { count: opts.entryCountNull ? null : (opts.entryCount ?? 0), error: null }
             return Promise.resolve(res).then(resolve)
           }
           return Promise.resolve(op === 'select' ? { data: rowsFor(table), error: null } : { error: null }).then(resolve)

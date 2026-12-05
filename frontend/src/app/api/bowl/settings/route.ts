@@ -16,7 +16,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { errorMessage, requireBowlCommissioner } from '@/lib/bowl/server'
-import { planConfirmSeeds, planOpenEntries, planSetIncluded, planSetSeeds } from '@/lib/bowl/settings'
+import { SEEDS_CHANGED_WHILE_CONFIRMING_ERROR, entryCountOrSome, planConfirmSeeds, planOpenEntries, planSetIncluded, planSetSeeds } from '@/lib/bowl/settings'
 import type { Database } from '@/types/database'
 
 type PoolPatch = Database['public']['Tables']['bowl_pools']['Update']
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
         if (gamesRes.error) return NextResponse.json({ error: errorMessage(gamesRes.error) }, { status: 500 })
         if (entriesRes.error) return NextResponse.json({ error: errorMessage(entriesRes.error) }, { status: 500 })
         const plan = planSetSeeds({
-          pool: auth.bowlPool, games: gamesRes.data ?? [], entryCount: entriesRes.count ?? 0, seeds: body.seeds,
+          pool: auth.bowlPool, games: gamesRes.data ?? [], entryCount: entryCountOrSome(entriesRes.count), seeds: body.seeds,
         })
         if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
         return writePool(plan.patch)
@@ -60,7 +60,18 @@ export async function POST(request: NextRequest) {
         const plan = planConfirmSeeds({ ...auth.bowlPool, shown: body.seeds })
         if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
         if (!plan.patch) return NextResponse.json({ success: true })
-        return writePool(plan.patch)
+        // The write rides on the pool still being unconfirmed and carries the checked seeds, so a
+        // sync landing since the read can't leave seeds the commissioner never saw marked confirmed.
+        const { data: confirmed, error: confirmErr } = await admin
+          .from('bowl_pools')
+          .update(plan.patch)
+          .eq('id', bowlPoolId)
+          .eq('seeds_confirmed', false)
+          .select('id')
+          .maybeSingle()
+        if (confirmErr) return NextResponse.json({ error: errorMessage(confirmErr) }, { status: 500 })
+        if (!confirmed) return NextResponse.json({ error: SEEDS_CHANGED_WHILE_CONFIRMING_ERROR }, { status: 409 })
+        return NextResponse.json({ success: true })
       }
       case 'open_entries': {
         const gamesRes = await loadGames()
@@ -95,7 +106,7 @@ export async function POST(request: NextRequest) {
       games: gamesRes.data ?? [],
       gameId,
       included: body.included,
-      entryCount: entriesRes.count ?? 0,
+      entryCount: entryCountOrSome(entriesRes.count),
     })
     if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
 

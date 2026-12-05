@@ -11,6 +11,14 @@ export function bowlSeasonYear(now: Date): number {
   return now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1
 }
 
+/**
+ * The entry count as the rules should read it: a null count (no error, but no number) is unknown,
+ * and unknown counts as having entries, the safe side (changes are held, games and seeds stay locked).
+ */
+export function entryCountOrSome(count: number | null): number {
+  return count ?? 1
+}
+
 export const ENTRIES_LOCKED_ERROR = "Games can't be added or dropped once entries are in."
 export const ENTRIES_OPEN_ERROR = 'Close entries first to change which games count.'
 
@@ -112,7 +120,10 @@ export function planSetSeeds(args: {
   return { ok: true, patch: { playoff_seeds: out as unknown as Json, seeds_confirmed: false } }
 }
 
-export type ConfirmSeedsPlan = Refusal | { ok: true; patch: { seeds_confirmed: true } | null }
+export const SEEDS_CHANGED_WHILE_CONFIRMING_ERROR = 'The seeds changed while you were confirming. Check them and confirm again.'
+
+/** The confirm patch carries the checked seeds, so what gets confirmed is by construction what was checked. */
+export type ConfirmSeedsPlan = Refusal | { ok: true; patch: { playoff_seeds: Json; seeds_confirmed: true } | null }
 
 /**
  * Confirm the seeds the commissioner was looking at (`shown`: seed number -> team id).
@@ -128,7 +139,7 @@ export function planConfirmSeeds(args: Pick<BowlPoolRow, 'playoff_seeds' | 'seed
   if (Object.keys(rec).length !== 12) return changed
   for (let n = 1; n <= 12; n++) if (rec[String(n)] !== stored[n].id) return changed
   if (args.seeds_confirmed) return { ok: true, patch: null }
-  return { ok: true, patch: { seeds_confirmed: true } }
+  return { ok: true, patch: { playoff_seeds: args.playoff_seeds, seeds_confirmed: true } }
 }
 
 export type OpenEntriesPlan =

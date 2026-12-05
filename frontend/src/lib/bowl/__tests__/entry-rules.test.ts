@@ -155,6 +155,12 @@ describe('entry rules', () => {
       expect(buildSheet(pool25, 'P', swap, 0).version).not.toBe(sheet.version)
       expect(buildSheet(pool25, 'P', rows2025.map(r => ({ ...r, odds_details: 'X -1', home_score: 3 })), 9).version).toBe(sheet.version)
     })
+    it('sheetVersion ignores which side a team is listed on, but not which teams', () => {
+      const flipped = rows2025.map(r => r.name === 'Pop-Tarts Bowl' ? { ...r, home_team: r.away_team, away_team: r.home_team } : r)
+      expect(buildSheet(pool25, 'P', flipped, 0).version).toBe(sheet.version)
+      const other = rows2025.map(r => r.name === 'Pop-Tarts Bowl' ? { ...r, home_team: { ...(r.home_team as unknown as TeamSnap), id: '998' } } : r)
+      expect(buildSheet(pool25, 'P', other, 0).version).not.toBe(sheet.version)
+    })
     it('reconcileDraft keeps what still applies', () => {
       const g = sheet.bowls[0], h = sheet.bowls[1]
       const d = reconcileDraft({ name: 'Pat', bowlPicks: { [g.id]: g.home!.id, [h.id]: 'gone-team', ghost: 'x' }, bracket: { R1A: sheet.seeds[9].id, QFA: sheet.seeds[8].id } }, sheet)
