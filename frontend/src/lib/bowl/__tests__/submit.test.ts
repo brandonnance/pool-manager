@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mapSubmitError, submitEntry, type Admin } from '../server'
 import { buildSheet, type SubmissionInput } from '../entry-rules'
 import type { SlotPicks } from '../bracket'
@@ -32,6 +32,11 @@ describe('mapSubmitError', () => {
 describe('submitEntry', () => {
   const NOW = new Date('2026-12-08T12:00:00Z')
   const sheet = buildSheet(pool25, 'P', rows2025, 0)
+
+  // The fake database has no entrant row to email, so the confirmation fails and logs; a failed
+  // email must not fail the submit.
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
 
   function good(): SubmissionInput {
     const bowlPicks: Record<string, string> = {}

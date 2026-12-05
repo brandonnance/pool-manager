@@ -12,6 +12,8 @@ import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/per
 import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from './espn'
 import { asSeeds, planSync, type BowlPoolRow } from './sync'
 import { SLOTS, seedsComplete } from './bracket'
+import { buildConfirmationInput } from './emails'
+import { sendConfirmation } from './send'
 import {
   buildSheet, entryState, validateSubmission,
   type EntryState, type NormalizedEntry, type Sheet, type SubmissionError, type SubmissionInput,
@@ -208,7 +210,7 @@ export async function getSheet(
 export type SubmitErrorCode = 'not_found' | 'not_open' | 'locked' | 'entry_name_taken' | 'entry_cap' | 'entrant_disabled'
 
 export type SubmitResult =
-  | { ok: true; entrantId: string; entryId: string; isNewEntrant: boolean; entryName: string; emailed: boolean }   // token deliberately absent; `emailed` is false until Task 9
+  | { ok: true; entrantId: string; entryId: string; isNewEntrant: boolean; entryName: string; emailed: boolean }   // token deliberately absent; `emailed` is whether the confirmation went out
   | { ok: false; status: 400; errors: SubmissionError[] }
   | { ok: false; status: 404 | 409; code: SubmitErrorCode; message: string }
 
@@ -268,12 +270,24 @@ export async function submitEntry(admin: Admin, slug: string, input: SubmissionI
   if (!row || typeof row.entrant_id !== 'string' || typeof row.entry_id !== 'string') {
     throw new Error('bowl_submit_entry returned an unexpected result')
   }
+  // The entry is saved. Nothing about the email may turn that into an error.
+  let emailed = false
+  try {
+    emailed = await sendConfirmation(
+      admin,
+      row.entrant_id,
+      buildConfirmationInput({ sheet: found.sheet, entryName: entry.entryName, tiebreaker: entry.tiebreaker, picks: entry.picks }),
+      found.bowlPool.public_slug,
+    )
+  } catch (e) {
+    console.error('[bowl/email]', row.entrant_id, errorMessage(e))
+  }
   return {
     ok: true,
     entrantId: row.entrant_id,
     entryId: row.entry_id,
     isNewEntrant: row.is_new_entrant === true,
     entryName: entry.entryName,
-    emailed: false,
+    emailed,
   }
 }

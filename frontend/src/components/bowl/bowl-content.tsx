@@ -1,6 +1,7 @@
 'use client'
 
 import type { BowlDashboardData } from '@/lib/data/bowl'
+import { BowlEntrantsCard } from './bowl-entrants-card'
 import { BowlGamesCard } from './bowl-games-card'
 import { BowlSeedsCard } from './bowl-seeds-card'
 import { BowlSettingsCard } from './bowl-settings-card'
@@ -27,6 +28,7 @@ export function BowlContent({ data, poolName }: Props) {
         poolStatus={data.poolStatus}
         entryCount={data.entryCount}
       />
+      <BowlEntrantsCard bowlPoolId={data.bowlPool.id} entryCount={data.entryCount} entrants={data.entrants} />
     </section>
   )
 }
