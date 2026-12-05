@@ -3,7 +3,7 @@ import { buildSheet, reconcileDraft, type Draft } from '../entry-rules'
 import type { SlotPicks } from '../bracket'
 import { bowlDays } from '../sheet-view'
 import {
-  NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, labelPicks, nextEntryDraft, normalEntryName, placeErrors,
+  BLOCKED_MESSAGE, NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, labelPicks, nextEntryDraft, normalEntryName, placeErrors,
   readSubmitResponse, settlesPending, submissionBody, takenMessage, type SubmitOutcome,
 } from '../submit-view'
 import { pool25, rows2025 } from './helpers'
@@ -28,8 +28,14 @@ describe('submissionBody', () => {
     expect(submissionBody(full, sheet, '')).toEqual({
       slug: sheet.slug, version: sheet.version,
       name: 'Pat', email: 'pat@example.com', entryName: 'Pat Picks', tiebreaker: '52',
-      bowlPicks: full.bowlPicks, bracket: fullBracket, website: '',
+      bowlPicks: full.bowlPicks, bracket: fullBracket, trap: '',
     })
+  })
+
+  it('sends the honeypot under a key no autofill matches', () => {
+    const keys = Object.keys(submissionBody(full, sheet, 'x'))
+    expect(keys).not.toContain('website')
+    expect(submissionBody(full, sheet, 'x')).toMatchObject({ trap: 'x' })
   })
 })
 
@@ -39,8 +45,12 @@ describe('readSubmitResponse', () => {
   it('reads a saved entry, with or without the email going out', () => {
     expect(read(200, { ok: true, entryName: 'Pat Picks', emailed: true })).toEqual({ kind: 'done', entryName: 'Pat Picks', emailed: true })
     expect(read(200, { ok: true, entryName: 'Pat Picks', emailed: false })).toEqual({ kind: 'done', entryName: 'Pat Picks', emailed: false })
-    // The honeypot's fake success carries no entry name.
-    expect(read(200, { ok: true, emailed: true })).toEqual({ kind: 'done', entryName: null, emailed: true })
+  })
+
+  it('reads a honeypot refusal as a refusal with its message, never as a saved entry', () => {
+    const blocked = read(400, { error: 'blocked', message: BLOCKED_MESSAGE })
+    expect(blocked).toEqual({ kind: 'refused', message: "That didn't go through. Reload the page and try again." })
+    expect(settlesPending(blocked)).toBe(true)
   })
 
   it('treats no reply, a server error, or a 200 that is not a success as a failure', () => {

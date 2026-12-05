@@ -54,7 +54,7 @@ function reveal(target: SheetTarget) {
 /** The public entry sheet: who it's for, every bowl, the playoff, the progress bar, Submit, and the done screen. */
 export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }: EntrySheetProps) {
   const { draft, saved, update } = useDraft(sheet, initial, draftKey ?? `bowl-draft:${sheet.slug}`)
-  const [website, setWebsite] = useState('') // honeypot: real people never see it, and it is never saved
+  const [trap, setTrap] = useState('') // honeypot: real people never see it, and it is never saved
 
   const [visited, setVisited] = useState<Partial<Record<SheetField, true>>>({}) // fields the person has left
   const [placed, setPlaced] = useState<PlacedErrors>(NO_ERRORS) // the server's errors from the last Submit
@@ -185,7 +185,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }:
       const res = await fetch(SUBMIT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(submissionBody(sent, sheet, website)),
+        body: JSON.stringify(submissionBody(sent, sheet, trap)),
         signal: timeout.signal,
       })
       outcome = readSubmitResponse(res.status, await res.json().catch(() => null), sheet)
@@ -227,8 +227,8 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }:
           errors={{ name: errorFor('name'), email: errorFor('email'), entryName: errorFor('entryName') }}
           onChange={setField}
           onBlur={leaveField}
-          website={website}
-          onWebsite={setWebsite}
+          trap={trap}
+          onTrap={setTrap}
         />
 
         <section aria-labelledby="bowls-heading" className={sheetClass}>

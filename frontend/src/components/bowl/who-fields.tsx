@@ -11,16 +11,17 @@ export function WhoFields({
   errors,
   onChange,
   onBlur,
-  website,
-  onWebsite,
+  trap,
+  onTrap,
   className,
 }: {
   values: Record<WhoField, string>
   errors: FieldErrors
   onChange: (field: WhoField, value: string) => void
   onBlur: (field: WhoField) => void
-  website: string
-  onWebsite: (value: string) => void
+  /** The honeypot's value (never saved; sent as `trap`). */
+  trap: string
+  onTrap: (value: string) => void
   className: string
 }) {
   const props = (field: WhoField) => ({
@@ -55,12 +56,14 @@ export function WhoFields({
         />
       </div>
 
-      {/* Honeypot for bots: hidden from sight, from the keyboard and from assistive tech. */}
+      {/* Honeypot for bots: hidden from sight, from the keyboard and from assistive tech. Its name and
+          label match nothing autofill or a password manager fills, and each manager is told to skip it. */}
       <div aria-hidden="true" className="sr-only">
-        <label htmlFor="bowl-website">Website</label>
+        <label htmlFor="bowl-trap">Leave this blank</label>
         <input
-          id="bowl-website" name="website" type="text" tabIndex={-1} autoComplete="off"
-          value={website} onChange={e => onWebsite(e.target.value)}
+          id="bowl-trap" name="trap" type="text" tabIndex={-1} autoComplete="off"
+          data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+          value={trap} onChange={e => onTrap(e.target.value)}
         />
       </div>
 

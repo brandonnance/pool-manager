@@ -13,11 +13,17 @@ export const SUBMIT_URL = '/api/bowl/submit'
 /** Shown for a network failure or a server error. The entry may or may not have been saved. */
 export const SUBMIT_FAILED_MESSAGE = "Couldn't submit. Check your connection and try again."
 
-/** The request body `POST /api/bowl/submit` expects: the draft as it stands, the sheet's version and slug, and the honeypot. */
+/** The submit route's reply (400, `error: 'blocked'`) when the honeypot is filled. Nothing was saved. */
+export const BLOCKED_MESSAGE = "That didn't go through. Reload the page and try again."
+
+/**
+ * The request body `POST /api/bowl/submit` expects: the draft as it stands, the sheet's version
+ * and slug, and the honeypot under `trap` (a key no autofill or password manager fills).
+ */
 export function submissionBody(
   draft: Draft,
   sheet: Pick<Sheet, 'slug' | 'version'>,
-  website: string,
+  trap: string,
 ): SubmissionInput & { slug: string } {
   return {
     slug: sheet.slug,
@@ -28,7 +34,7 @@ export function submissionBody(
     tiebreaker: draft.tiebreaker,
     bowlPicks: draft.bowlPicks,
     bracket: draft.bracket,
-    website,
+    trap,
   }
 }
 
@@ -49,7 +55,7 @@ export type SubmitOutcome =
   | { kind: 'invalid'; errors: PlacedErrors }   // 400 with field errors
   | { kind: 'stale'; message: string }          // the sheet changed since it loaded
   | { kind: 'taken'; message: string }          // 409 entry_name_taken
-  | { kind: 'refused'; message: string }        // any other refusal: 404, 409, 429, a bare 400
+  | { kind: 'refused'; message: string }        // any other refusal: 404, 409, 429, a bare 400 (the honeypot's included)
   | { kind: 'failed' }                          // no reply, or a 5xx: the entry may have been saved
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -64,7 +70,6 @@ export function readSubmitResponse(status: number | null, body: unknown, sheet: 
   const b = isRecord(body) ? body : {}
 
   if (status >= 200 && status < 300) {
-    // A honeypot hit also answers 200, without an entry name.
     return b.ok === true
       ? { kind: 'done', entryName: text(b.entryName), emailed: b.emailed === true }
       : { kind: 'failed' }

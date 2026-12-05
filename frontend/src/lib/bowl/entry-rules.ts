@@ -115,7 +115,7 @@ export interface SubmissionInput {
   bowlPicks: Record<string, string>   // game id -> team id
   bracket: SlotPicks
   version: string
-  website?: string                    // honeypot; checked by the API route, not here
+  trap?: string                       // honeypot; checked (and dropped) by the API route, not here
 }
 export interface NormalizedEntry {
   name: string; email: string; entryName: string; tiebreaker: number

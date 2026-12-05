@@ -121,11 +121,26 @@ describe('EntrySheet: the saved draft', () => {
 
   it('never saves the honeypot', () => {
     renderSheet()
-    fireEvent.change(document.getElementById('bowl-website')!, { target: { value: 'spam.example' } })
+    fireEvent.change(document.getElementById('bowl-trap')!, { target: { value: 'spam.example' } })
     fireEvent.change(input('name'), { target: { value: 'Pat' } })
     expect(stored()!.name).toBe('Pat')
     expect(localStorage.getItem(KEY)).not.toContain('spam.example')
-    expect(stored()).not.toHaveProperty('website')
+    expect(stored()).not.toHaveProperty('trap')
+  })
+
+  it('keeps the honeypot away from autofill, password managers, the keyboard and assistive tech', () => {
+    renderSheet()
+    const trap = document.getElementById('bowl-trap') as HTMLInputElement
+    expect(trap.name).toBe('trap')
+    expect(document.querySelector('label[for="bowl-trap"]')!.textContent).toBe('Leave this blank')
+    expect(trap).toHaveAttribute('tabindex', '-1')
+    expect(trap).toHaveAttribute('autocomplete', 'off')
+    expect(trap).toHaveAttribute('data-1p-ignore')
+    expect(trap).toHaveAttribute('data-lpignore', 'true')
+    expect(trap).toHaveAttribute('data-bwignore')
+    expect(trap).toHaveAttribute('data-form-type', 'other')
+    expect(trap.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(document.querySelector('[name="website"], #bowl-website')).toBeNull()
   })
 
   it('a refreshed sheet keeps the picks that still apply, even with storage blocked', () => {
@@ -280,7 +295,7 @@ describe('EntrySheet: Submit', () => {
     const [url, init] = fetchMock().mock.calls[0]
     expect(url).toBe('/api/bowl/submit')
     expect(JSON.parse(String(init!.body))).toEqual({
-      slug: sheet.slug, version: sheet.version, website: '',
+      slug: sheet.slug, version: sheet.version, trap: '',
       name: 'Pat', email: 'pat@example.com', entryName: 'Pat Picks', tiebreaker: '52',
       bowlPicks: full.bowlPicks, bracket: fullBracket,
     })
@@ -543,6 +558,24 @@ describe('EntrySheet: Submit', () => {
       expect(stored()).toEqual(full)
       expect(pressedCount()).toBe(TOTAL)
     }
+  })
+
+  it('a honeypot refusal shows its message in the banner, keeps the picks and clears the marker; no done screen', async () => {
+    save(full)
+    const message = "That didn't go through. Reload the page and try again."
+    fetchMock().mockResolvedValue(reply(400, { error: 'blocked', message }))
+    renderSheet()
+    fireEvent.change(document.getElementById('bowl-trap')!, { target: { value: 'filled by autofill' } })
+    await submit()
+
+    expect(JSON.parse(String(fetchMock().mock.calls[0][1]!.body))).toMatchObject({ trap: 'filled by autofill' })
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(message)
+    expect(screen.getByRole('region', { name: 'Entry progress' })).toContainElement(alert)
+    expect(screen.queryByRole('heading', { name: /Entry in/ })).not.toBeInTheDocument()
+    expect(stored()).toEqual(full)
+    expect(pressedCount()).toBe(TOTAL)
+    expect(localStorage.getItem(PENDING)).toBeNull()
   })
 
   it('a 429 shows the server\'s message above the bar', async () => {
