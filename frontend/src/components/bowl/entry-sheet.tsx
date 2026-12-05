@@ -196,7 +196,12 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }:
     }
     if (settlesPending(outcome)) clearPending(sheet.slug)
     inFlight.current = false
-    if (!mounted.current) return
+    if (!mounted.current) {
+      // Gone from the page: what the reply means for this device's storage still holds (an entry
+      // that was saved must not come back looking unsent). State, focus and scrolling are skipped.
+      if (outcome.kind === 'done') update(() => nextEntryDraft(sent))
+      return
+    }
     setSubmitting(false)
     settle(outcome, sent, pendingBefore)
   }

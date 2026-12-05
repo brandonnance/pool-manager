@@ -463,25 +463,52 @@ describe('EntrySheet: Submit', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Entry in/ }))
   })
 
-  it('clears the 30-second limit when it unmounts with a request out, and sets no state afterwards', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
+  describe('a reply that lands after the page was left', () => {
+    /** Unmount with the request out; the request is not aborted. Returns the way to answer it. */
+    async function leaveMidRequest() {
       save(full)
       let answer: (r: Response) => void = () => {}
-      fetchMock().mockImplementation(() => new Promise<Response>(r => { answer = r }))
+      let fail: (e: Error) => void = () => {}
+      fetchMock().mockImplementation(() => new Promise<Response>((res, rej) => { answer = res; fail = rej }))
       const { unmount } = renderSheet()
       await submit()
       const signal = fetchMock().mock.calls[0][1]!.signal!
       unmount()
-      // The 30-second limit was cleared with the page: it never fires.
-      await act(async () => { vi.advanceTimersByTime(SUBMIT_TIMEOUT_MS + 1) })
-      expect(signal.aborted).toBe(false)
-      await act(async () => answer(reply(200, { ok: true, entryName: 'Pat Picks', emailed: true })))
-      expect(errors).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
+      return { signal, answer: (r: Response) => act(async () => answer(r)), fail: (e: Error) => act(async () => fail(e)) }
     }
+
+    it('clears the 30-second limit with the page, and does not abort the request', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const { signal } = await leaveMidRequest()
+        await act(async () => { vi.advanceTimersByTime(SUBMIT_TIMEOUT_MS + 1) })
+        expect(signal.aborted).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a 200 still leaves the device as a finished entry: only name and email kept, marker cleared', async () => {
+      const { answer } = await leaveMidRequest()
+      expect(localStorage.getItem(PENDING)).toBe('pat picks')
+      await answer(reply(200, { ok: true, entryName: 'Pat Picks', emailed: true }))
+      expect(stored()).toEqual({ name: 'Pat', email: 'pat@example.com', entryName: '', tiebreaker: '', bowlPicks: {}, bracket: {} })
+      expect(localStorage.getItem(PENDING)).toBeNull()
+    })
+
+    it('a taken name clears the marker and keeps the picks', async () => {
+      const { answer } = await leaveMidRequest()
+      await answer(reply(409, { code: 'entry_name_taken', message: TAKEN }))
+      expect(localStorage.getItem(PENDING)).toBeNull()
+      expect(stored()).toEqual(full)
+    })
+
+    it('a network failure keeps the marker, so a later taken name can say the first try may have gone through', async () => {
+      const { fail } = await leaveMidRequest()
+      await fail(new TypeError('Failed to fetch'))
+      expect(localStorage.getItem(PENDING)).toBe('pat picks')
+      expect(stored()).toEqual(full)
+    })
   })
 
   it('a stale sheet shows a banner with Reload and leaves the draft alone', async () => {
