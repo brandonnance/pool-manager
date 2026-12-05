@@ -26,6 +26,7 @@ dist/
 
 # Supabase local
 /supabase/
+frontend/supabase/
 
 # SQL dumps and backups
 *.sql
