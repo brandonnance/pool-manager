@@ -26,6 +26,14 @@ for (const q of Object.keys(QUARTERS) as Quarter[]) {
   for (const s of [bye, ...r1]) QUARTER_OF_SEED[s] = q
 }
 
+type Semi = 'SFA' | 'SFB'
+
+// Each semifinal and the two quarters whose winners meet in it.
+const SEMIS: Record<Semi, [Quarter, Quarter]> = { SFA: ['A', 'D'], SFB: ['B', 'C'] }
+
+const SEMI_OF_QUARTER = {} as Record<Quarter, Semi>
+for (const s of Object.keys(SEMIS) as Semi[]) for (const q of SEMIS[s]) SEMI_OF_QUARTER[q] = s
+
 /**
  * How a pick list names a first-round game: `First Round · 5 vs 12`. The pairings are fixed by
  * the bracket, so this is right before any team is known. The one place that text is made
@@ -36,6 +44,29 @@ export function firstRoundLabel(slot: Slot): string | null {
   if (!slot.startsWith('R1')) return null
   const [high, low] = QUARTERS[slot.slice(-1) as Quarter].r1
   return `First Round · ${high} vs ${low}`
+}
+
+/**
+ * How a playoff slot is named before ESPN has put a game in it (the row still has its placeholder
+ * name and no kickoff): a first-round game by `firstRoundLabel`, a quarterfinal by its bye seed
+ * (`Quarterfinal · 1 seed's game`), a semifinal by the bye seeds of the two quarters that feed it
+ * (`Semifinal · 1 and 4 seeds' side`). Read from the bracket layout, so it is right before any
+ * team is known. The one place that text is made: the bracket picker's headings, the pick lists
+ * and the confirmation email all use it. null for the final, which needs no telling apart.
+ */
+export function placeholderSlotLabel(slot: Slot): string | null {
+  switch (roundOf(slot)) {
+    case 'r1':
+      return firstRoundLabel(slot)
+    case 'qf':
+      return `Quarterfinal · ${QUARTERS[slot.slice(-1) as Quarter].bye} seed's game`
+    case 'sf': {
+      const [a, b] = SEMIS[slot as Semi].map(q => QUARTERS[q].bye).sort((x, y) => x - y)
+      return `Semifinal · ${a} and ${b} seeds' side`
+    }
+    case 'final':
+      return null
+  }
 }
 
 export function roundOf(slot: Slot): 'r1' | 'qf' | 'sf' | 'final' {
@@ -60,9 +91,8 @@ export function slotTeams(slot: Slot, seeds: Seeds, picks: SlotPicks): [string |
   const round = roundOf(slot)
   if (round === 'final') return [picks.SFA ?? null, picks.SFB ?? null]
   if (round === 'sf') {
-    return slot === 'SFA'
-      ? [picks.QFA ?? null, picks.QFD ?? null]
-      : [picks.QFB ?? null, picks.QFC ?? null]
+    const [a, b] = SEMIS[slot as Semi]
+    return [picks[`QF${a}` as Slot] ?? null, picks[`QF${b}` as Slot] ?? null]
   }
   const q = slot.slice(-1) as Quarter
   const { bye, r1 } = QUARTERS[q]
@@ -107,7 +137,7 @@ export function slotForEvent(
       .find((n) => seeds[n]?.id === id)
     const q = seed === undefined ? undefined : QUARTER_OF_SEED[seed]
     if (!q) return null
-    if (round === 'sf') slots.add(q === 'A' || q === 'D' ? 'SFA' : 'SFB')
+    if (round === 'sf') slots.add(SEMI_OF_QUARTER[q])
     else slots.add(`${round === 'r1' ? 'R1' : 'QF'}${q}` as Slot)
   }
   return slots.size === 1 ? [...slots][0] : null

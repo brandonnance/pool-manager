@@ -5,7 +5,7 @@
  */
 import { appUrl } from '@/lib/desperation/emails'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
-import { SLOTS, firstRoundLabel, type Seeds } from './bracket'
+import { SLOTS, firstRoundLabel, placeholderSlotLabel, type Seeds } from './bracket'
 import type { Sheet, SheetGame } from './entry-rules'
 
 export function bowlEntryUrl(slug: string, token: string): string {
@@ -124,7 +124,11 @@ export function buildConfirmationInput(args: {
     const id = teamByGame.get(g.id)
     return (id && names.get(id)) || UNKNOWN_TEAM
   }
-  const picks = games.map(g => ({ game: (g.slot && firstRoundLabel(g.slot)) || g.name, team: nameFor(g) }))
+  // First Round games by their seeds; a slot ESPN hasn't filled yet (no kickoff) by its place in
+  // the bracket, as the pick lists name it; anything else by its own name.
+  const label = (g: SheetGame) =>
+    (g.slot && (firstRoundLabel(g.slot) ?? (g.kickoff_at ? null : placeholderSlotLabel(g.slot)))) || g.name
+  const picks = games.map(g => ({ game: label(g), team: nameFor(g) }))
   const final = sheet.playoff.find(g => g.slot === 'F')
   return {
     poolName: sheet.poolName,

@@ -6,7 +6,7 @@ import {
   BLOCKED_MESSAGE, NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, labelPicks, nextEntryDraft, normalEntryName, placeErrors,
   readSubmitResponse, settlesPending, submissionBody, takenMessage, type SubmitOutcome,
 } from '../submit-view'
-import { pool25, rows2025 } from './helpers'
+import { pool25, rows2025, rowsPlaceholders } from './helpers'
 
 const sheet = buildSheet(pool25, 'P', rows2025, 0)
 const s = sheet.seeds
@@ -174,6 +174,20 @@ describe('the done screen', () => {
     expect(labels.filter(l => l.startsWith('First Round'))).toEqual([
       'First Round · 8 vs 9', 'First Round · 5 vs 12', 'First Round · 7 vs 10', 'First Round · 6 vs 11',
     ])
+  })
+
+  it('before ESPN fills a playoff slot, each row is named by its place in the bracket: eleven distinct labels', () => {
+    const placeholders = buildSheet(pool25, 'P', rowsPlaceholders, 0)
+    const labels = labelPicks(placeholders, full).picks.slice(placeholders.bowls.length).map(p => p.game)
+    expect(labels).toEqual([
+      'First Round · 8 vs 9', 'First Round · 5 vs 12', 'First Round · 7 vs 10', 'First Round · 6 vs 11',
+      "Quarterfinal · 1 seed's game", "Quarterfinal · 4 seed's game", "Quarterfinal · 2 seed's game", "Quarterfinal · 3 seed's game",
+      "Semifinal · 1 and 4 seeds' side", "Semifinal · 2 and 3 seeds' side",
+      'Championship',
+    ])
+    expect(new Set(labels).size).toBe(11)
+    // The done screen's recap (and the my-entries page) read the same labels.
+    expect(donePicks(placeholders, full).picks.slice(placeholders.bowls.length).map(p => p.game)).toEqual(labels)
   })
 
   it('labelPicks is the same list with each row\'s round', () => {

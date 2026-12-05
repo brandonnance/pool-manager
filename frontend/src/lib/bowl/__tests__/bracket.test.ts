@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
+  SLOTS,
+  firstRoundLabel,
+  placeholderSlotLabel,
   pruneBracket,
   seedsComplete,
   slotForEvent,
@@ -47,6 +50,29 @@ describe('bracket', () => {
     expect(slotForEvent('qf', [], seeds)).toBeNull()
     expect(slotForEvent('qf', ['t1', 't2'], seeds)).toBeNull()
     expect(slotForEvent('r1', ['t8', 't9'], {})).toBeNull()
+  })
+
+  it('placeholderSlotLabel names each slot by its place in the bracket, from the layout', () => {
+    expect(SLOTS.map(slot => [slot, placeholderSlotLabel(slot)])).toEqual([
+      ['R1A', 'First Round · 8 vs 9'],
+      ['R1B', 'First Round · 7 vs 10'],
+      ['R1C', 'First Round · 6 vs 11'],
+      ['R1D', 'First Round · 5 vs 12'],
+      ['QFA', "Quarterfinal · 1 seed's game"],
+      ['QFB', "Quarterfinal · 2 seed's game"],
+      ['QFC', "Quarterfinal · 3 seed's game"],
+      ['QFD', "Quarterfinal · 4 seed's game"],
+      ['SFA', "Semifinal · 1 and 4 seeds' side"],
+      ['SFB', "Semifinal · 2 and 3 seeds' side"],
+      ['F', null],
+    ])
+    for (const slot of SLOTS.filter(s => s.startsWith('R1'))) expect(placeholderSlotLabel(slot)).toBe(firstRoundLabel(slot))
+  })
+
+  it('a semifinal\'s seeds are the bye seeds of the quarterfinals that feed it', () => {
+    // SFA is fed by QFA and QFD: its two sides are the 1 and 4 seeds' quarters.
+    expect(slotTeams('SFA', seeds, { QFA: 't1', QFD: 't4' })).toEqual(['t1', 't4'])
+    expect(slotTeams('SFB', seeds, { QFB: 't2', QFC: 't3' })).toEqual(['t2', 't3'])
   })
 
   it('seedsComplete', () => {

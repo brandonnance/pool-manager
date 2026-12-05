@@ -1,7 +1,9 @@
 // Bowl Buster entry sheet: what the page shows, decided from the Sheet and the Draft.
 // Pure, client-safe. The components only render what these return.
 
-import { SLOTS, pruneBracket, roundOf, slotTeams, type Seeds, type Slot, type SlotPicks, type TeamSnap } from './bracket'
+import {
+  SLOTS, placeholderSlotLabel, pruneBracket, roundOf, slotTeams, type Seeds, type Slot, type SlotPicks, type TeamSnap,
+} from './bracket'
 import { validateSubmission, type Draft, type Sheet, type SheetGame, type SubmissionError } from './entry-rules'
 import { TBD_DATE_TIMEZONE, dayKey, fmtDayHeading, fmtKickoffTime, fmtShortDay } from './format'
 
@@ -61,14 +63,17 @@ export const BRACKET_ROUNDS: ReadonlyArray<{ title: string; slots: Slot[] }> = [
 /** The bracket in the order it is laid out: R1A, R1D, R1B, R1C, QFA, QFD, QFB, QFC, SFA, SFB, F. */
 export const PLAYOFF_ORDER: Slot[] = BRACKET_ROUNDS.flatMap(r => r.slots)
 
-const GAME_ROUND_NAME = { r1: 'Round 1', qf: 'Quarterfinal', sf: 'Semifinal', final: 'Championship' } as const
 /** What an undetermined side waits on: the pick from the round before. */
 const WAITING_ON = { r1: 'TBD', qf: 'Your Round 1 pick', sf: 'Your quarterfinal pick', final: 'Your semifinal pick' } as const
 
-/** "Rose Bowl · Thu, Jan 1" (Central) when the game has a date, else its round ("Quarterfinal"). */
+/**
+ * "Rose Bowl · Thu, Jan 1" (Central) once ESPN has put a game in the slot (it then has a date).
+ * Before that, the slot's place in the bracket (`placeholderSlotLabel`: "Quarterfinal · 1 seed's
+ * game"), or "Championship" for the final.
+ */
 export function slotLabel(slot: Slot, game: Pick<SheetGame, 'name' | 'kickoff_at' | 'kickoff_tbd'> | undefined): string {
   if (game?.kickoff_at) return `${game.name} · ${fmtShortDay(game.kickoff_at, zoneOf(game))}`
-  return GAME_ROUND_NAME[roundOf(slot)]
+  return placeholderSlotLabel(slot) ?? 'Championship'
 }
 
 export interface BracketSide {

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { bowlEntryUrl, buildConfirmationInput, canResendNow, confirmationEmail, confirmationStatus } from '../emails'
-import { SLOTS, type Seeds, type Slot, type TeamSnap } from '../bracket'
-import type { SheetGame } from '../entry-rules'
+import { SLOTS, placeholderSlotLabel, type Seeds, type Slot, type TeamSnap } from '../bracket'
+import { buildSheet, type SheetGame } from '../entry-rules'
+import { pool25, rowsPlaceholders } from './helpers'
 
 const base = { poolName: 'Bowl Buster 2026', entryName: 'Hail Mary Hank', url: 'https://x.test/bowls/b/e/abc', lockAt: '2026-12-12T17:00:00.000Z',
   tiebreaker: 52, champion: 'Indiana', picks: [{ game: 'Pop-Tarts Bowl', team: 'BYU' }, { game: 'National Championship', team: 'Indiana' }] }
@@ -51,10 +52,12 @@ const seeds = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, te
 const game = (id: string, name: string, slot: Slot | null, home: TeamSnap | null = null, away: TeamSnap | null = null): SheetGame => ({
   id, round: slot ? 'r1' : 'bowl', slot, name, kickoff_at: null, kickoff_tbd: false, home, away, odds_details: null,
 })
+// Every playoff slot here has its ESPN game (so a kickoff): the label is the game's own name.
+const espnGame = (slot: Slot): SheetGame => ({ ...game(`g-${slot}`, `Game ${slot}`, slot), kickoff_at: '2026-12-20T01:00:00.000Z' })
 const sheet = {
   poolName: 'P', lockAt: '2026-12-12T17:00:00.000Z', seeds,
   bowls: [game('b1', 'Alpha Bowl', null, team('x1', 'Ohio'), team('x2', 'Iowa')), game('b2', 'Beta Bowl', null, team('x3', 'Utah'), team('x4', 'Duke'))],
-  playoff: SLOTS.map(s => game(`g-${s}`, `Game ${s}`, s)),
+  playoff: SLOTS.map(espnGame),
 }
 const fullPicks = [
   { gameId: 'b1', teamId: 'x2' }, { gameId: 'b2', teamId: 'x3' },
@@ -82,6 +85,22 @@ describe('buildConfirmationInput', () => {
     expect(out.champion).toBe('Seed 11')
     expect(out.entryName).toBe('E'); expect(out.tiebreaker).toBe(40); expect(out.lockAt).toBe(sheet.lockAt)
   })
+  it('before ESPN fills a playoff slot, names it by its place in the bracket: eleven distinct labels', () => {
+    const placeholders = buildSheet(pool25, 'P', rowsPlaceholders, 0)
+    const picks = placeholders.playoff.map((g, i) => ({ gameId: g.id, teamId: placeholders.seeds[i + 1].id }))
+    const out = buildConfirmationInput({ sheet: { ...placeholders, bowls: [] }, entryName: 'E', tiebreaker: 40, picks })
+    const labels = out.picks.map(p => p.game)
+    expect(labels).toEqual([
+      'First Round · 8 vs 9', 'First Round · 7 vs 10', 'First Round · 6 vs 11', 'First Round · 5 vs 12',
+      "Quarterfinal · 1 seed's game", "Quarterfinal · 2 seed's game", "Quarterfinal · 3 seed's game", "Quarterfinal · 4 seed's game",
+      "Semifinal · 1 and 4 seeds' side", "Semifinal · 2 and 3 seeds' side",
+      'National Championship',
+    ])
+    expect(new Set(labels).size).toBe(11)
+    // The emailed labels for these slots are the very ones the pick lists show.
+    for (const slot of ['QFA', 'QFB', 'QFC', 'QFD', 'SFA', 'SFB'] as const) expect(labels).toContain(placeholderSlotLabel(slot))
+  })
+
   it('never prints an id: an unresolvable pick is "Unknown team"', () => {
     const picks = fullPicks.map(p => (p.gameId === 'b1' || p.gameId === 'g-F' ? { ...p, teamId: 'zzz-raw-id' } : p))
     const out = buildConfirmationInput({ sheet, entryName: 'E', tiebreaker: 1, picks })

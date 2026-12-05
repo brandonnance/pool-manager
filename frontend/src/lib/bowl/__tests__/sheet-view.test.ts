@@ -5,7 +5,7 @@ import {
   BRACKET_ROUNDS, PLAYOFF_ORDER, bowlDays, bowlPicked, bracketView, championOf, fieldErrors, firstUnpicked,
   kickoffLabel, pickSlot, sheetProgress, slotLabel, targetId,
 } from '../sheet-view'
-import { pool25, rows2025 } from './helpers'
+import { pool25, rows2025, rowsPlaceholders } from './helpers'
 
 const sheet = buildSheet(pool25, 'P', rows2025, 0)
 const s = sheet.seeds
@@ -163,13 +163,27 @@ describe('the bracket', () => {
     expect(PLAYOFF_ORDER).toEqual(BRACKET_ROUNDS.flatMap(r => r.slots))
   })
 
-  it('labels a game with its bowl and Central day, or its round when there is no date', () => {
+  it('labels a game with its bowl and Central day, or its place in the bracket when there is no date', () => {
     expect(game({}, 'R1A').label).toBe('First Round · Fri, Dec 19') // 2025-12-20T01:00Z is 7 PM Friday in Central
     expect(game({}, 'QFA').label).toBe('Rose Bowl · Thu, Jan 1')
-    expect(slotLabel('QFB', undefined)).toBe('Quarterfinal')
+    expect(slotLabel('QFB', undefined)).toBe("Quarterfinal · 2 seed's game")
+    expect(slotLabel('SFA', { name: 'Semifinal', kickoff_at: null, kickoff_tbd: false })).toBe("Semifinal · 1 and 4 seeds' side")
     expect(slotLabel('F', { name: 'National Championship', kickoff_at: null, kickoff_tbd: false })).toBe('Championship')
     // A time-TBD game keeps ESPN's date (midnight Eastern), not the Central day before.
     expect(slotLabel('SFA', { name: 'Peach Bowl', kickoff_at: '2027-01-09T05:00:00Z', kickoff_tbd: true })).toBe('Peach Bowl · Sat, Jan 9')
+  })
+
+  it('a bracket of placeholder slots (no ESPN games yet) has eleven distinct headings', () => {
+    const placeholders = buildSheet(pool25, 'P', rowsPlaceholders, 0)
+    const labels = bracketView(s, placeholders.playoff, {}).flatMap(r => r.games.map(g => [g.slot, g.label]))
+    expect(Object.fromEntries(labels)).toEqual({
+      R1A: 'First Round · 8 vs 9', R1D: 'First Round · 5 vs 12', R1B: 'First Round · 7 vs 10', R1C: 'First Round · 6 vs 11',
+      QFA: "Quarterfinal · 1 seed's game", QFD: "Quarterfinal · 4 seed's game",
+      QFB: "Quarterfinal · 2 seed's game", QFC: "Quarterfinal · 3 seed's game",
+      SFA: "Semifinal · 1 and 4 seeds' side", SFB: "Semifinal · 2 and 3 seeds' side",
+      F: 'Championship',
+    })
+    expect(new Set(labels.map(([, l]) => l)).size).toBe(11)
   })
 
   it('shows seeded teams, and what an undetermined side waits on', () => {
