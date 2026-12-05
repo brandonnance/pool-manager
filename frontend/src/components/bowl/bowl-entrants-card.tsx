@@ -29,7 +29,11 @@ function fmtCT(iso: string): string {
   return `${day}, ${time} CT`
 }
 
-/** The stored error opens on hover, tap and keyboard (a title attribute alone doesn't reach phones). */
+/**
+ * The stored error opens on tap, click and keyboard (a title attribute alone doesn't reach phones).
+ * No hover handlers: a phone sends a mouse-enter just before the tap's click, so the tap would
+ * open it and then toggle it straight shut.
+ */
 function NotSent({ error }: { error: string | null }) {
   const [open, setOpen] = useState(false)
   const label = <span className="font-semibold text-stamp">Email not sent</span>
@@ -41,8 +45,6 @@ function NotSent({ error }: { error: string | null }) {
           type="button"
           className="-mx-2 inline-flex min-h-11 items-center rounded-sm px-2 underline decoration-dotted underline-offset-4 md:min-h-9"
           aria-label="Email not sent. Show why"
-          onMouseEnter={() => setOpen(true)}
-          onMouseLeave={() => setOpen(false)}
         >
           {label}
         </button>

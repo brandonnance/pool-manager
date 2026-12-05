@@ -14,8 +14,10 @@ export const maxDuration = 30
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json().catch(() => ({}))
-    const bowlPoolId = typeof body.bowlPoolId === 'string' ? body.bowlPoolId : ''
+    const body: unknown = await request.json().catch(() => null)
+    // A JSON null, an array or a number is a bad request, not a crash.
+    const raw = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>).bowlPoolId : undefined
+    const bowlPoolId = typeof raw === 'string' ? raw : ''
     if (!bowlPoolId) return NextResponse.json({ error: 'bowlPoolId required' }, { status: 400 })
 
     const admin = createAdminClient()

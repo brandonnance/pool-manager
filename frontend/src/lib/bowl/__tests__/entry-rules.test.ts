@@ -103,6 +103,19 @@ describe('entry rules', () => {
       expect(entryName('a\u200b')).toBeNull()
       expect(normalizeEntryName(' Hail\u00a0 \tMary ')).toBe('Hail Mary')
     })
+    it('a person\'s name goes through the entry name\'s normalizer, and keeps its own length rule and message', () => {
+      const run = (name: string) => validateSubmission({ ...good(), name }, sheet)
+      const name = (raw: string) => { const r = run(raw); return r.ok ? r.value.name : null }
+      expect(name('Pat​ Smith')).toBe('Pat Smith')
+      expect(name('‮Pat⁦ Smith﻿')).toBe('Pat Smith')
+      expect(name('Pat​ Smith')).toBe(normalizeEntryName('Pat​ Smith'))
+      expect(name('Pat\tSmith')).toBe('Pat Smith')
+      expect(name('P')).toBe('P') // one character is a name; an entry name needs two
+      expect(name('x'.repeat(60))).toBe('x'.repeat(60))
+      // Only invisible characters: nothing is left, so it is not a name.
+      expect(run('​‍‮')).toMatchObject({ ok: false, errors: [{ code: 'name', message: 'Enter your name.' }] })
+      expect(run('x'.repeat(61))).toMatchObject({ ok: false, errors: [{ code: 'name', message: 'Enter your name.' }] })
+    })
     it('field errors', () => {
       const codes = (over: Partial<SubmissionInput>) => { const r = validateSubmission({ ...good(), ...over }, sheet); return r.ok ? [] : r.errors.map(e => e.code) }
       expect(codes({ name: '  ' })).toEqual(['name'])

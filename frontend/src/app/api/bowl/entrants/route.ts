@@ -17,6 +17,9 @@ import { buildConfirmationInput, canResendNow } from '@/lib/bowl/emails'
 import { sendConfirmation } from '@/lib/bowl/send'
 import { buildSheet } from '@/lib/bowl/entry-rules'
 
+/** The email alone may wait 8 seconds; a sent email must not turn into a timeout. */
+export const maxDuration = 30
+
 export async function POST(request: NextRequest) {
   try {
     const body: unknown = await request.json().catch(() => null)

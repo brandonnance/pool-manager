@@ -1,9 +1,17 @@
 /**
  * Bowl Buster server helpers. Server-only (route handlers, server components).
  *
- * bowl_games / bowl_entrants / bowl_entries / bowl_picks have no RLS policies by
- * design: only the service-role client reads or writes them, and every caller
- * authorizes first (requireBowlCommissioner in the route).
+ * - The commissioner check (`requireBowlCommissioner`) the commissioner routes run first.
+ * - The ESPN sync: `syncBowlPool` for the commissioner's sync route, `lazySyncBowlPool` for the
+ *   background refresh the public sheet page starts with `after()`.
+ * - The public side: the sheet by slug (`getPublicPool`, `getSheet`), saving an entry
+ *   (`submitEntry`, then its confirmation email), and the private link (`getEntrantByToken`).
+ *
+ * bowl_games / bowl_entrants / bowl_entries / bowl_picks have no RLS policies by design: only the
+ * service-role client reads or writes them. Each caller authorizes first in its own way: the
+ * commissioner routes with `requireBowlCommissioner`; the public sheet and submit by the pool's
+ * public slug, returning nothing about anyone's entries but the count; the private link by the
+ * entrant's token, returning only that entrant's own entries.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database, Json } from '@/types/database'

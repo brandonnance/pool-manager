@@ -136,10 +136,10 @@ const LINE_BREAK_RE = /[\t\n\r]/g
 const FORMAT_RE = /\p{Cf}/gu // zero-width and bidirectional marks, joiners, the byte order mark
 
 /**
- * An entry name as it is stored and compared: tabs and line breaks become spaces, other control
- * characters and invisible format characters (Unicode Cf, including the zero-width joiner, so
- * compound emoji lose their joins) are removed, then whitespace is collapsed and trimmed.
- * The one normalizer: the server stores this, and the page compares names with it.
+ * An entry name (and a person's name) as it is stored and compared: tabs and line breaks become
+ * spaces, other control characters and invisible format characters (Unicode Cf, including the
+ * zero-width joiner, so compound emoji lose their joins) are removed, then whitespace is collapsed
+ * and trimmed. The one normalizer: the server stores this, and the page compares names with it.
  */
 export const normalizeEntryName = (raw: string): string =>
   raw.replace(LINE_BREAK_RE, ' ').replace(CONTROL_RE, '').replace(FORMAT_RE, '').replace(/\s+/g, ' ').trim()
@@ -170,7 +170,7 @@ export function validateSubmission(
 
   const errors: SubmissionError[] = []
   const rawName = str(o.name)
-  const name = rawName.length > 200 ? '' : rawName.replace(CONTROL_RE, '').trim()
+  const name = rawName.length > 200 ? '' : normalizeEntryName(rawName)
   if (name.length < 1 || name.length > 60) errors.push({ code: 'name', message: 'Enter your name.' })
 
   const rawEmail = str(o.email)
