@@ -95,5 +95,42 @@ describe('entry rules', () => {
       expect(r.ok).toBe(false)
       if (!r.ok) { expect(r.errors[0].code).toBe('name'); expect(r.errors.at(-1)?.code).toBe('bracket') }
     })
+
+    describe('hostile input', () => {
+      const run = (x: unknown) => validateSubmission(x as SubmissionInput, sheet)
+      const codes = (over: Record<string, unknown>) => {
+        const r = run({ ...good(), ...over })
+        return r.ok ? [] : r.errors.map(e => e.code)
+      }
+      it('rejects non-object input without throwing', () => {
+        for (const x of [null, 5, 'x', []]) {
+          const r = run(x)
+          expect(r.ok).toBe(false)
+        }
+      })
+      it('caps email before the regex runs', () => {
+        const t = performance.now()
+        expect(codes({ email: 'a@' + '.'.repeat(50_000) + '@' })).toEqual(['email'])
+        expect(performance.now() - t).toBeLessThan(250)
+        expect(codes({ email: 'a'.repeat(300) + '@example.com' })).toEqual(['email'])
+      })
+      it('rejects control characters in email, strips them from name', () => {
+        expect(codes({ email: 'a\u0000b@x.co' })).toEqual(['email'])
+        const r = run({ ...good(), name: 'Pat\u0000 Smith' })
+        expect(r.ok && r.value.name).toBe('Pat Smith')
+      })
+      it('treats non-record picks as empty', () => {
+        const a = run({ ...good(), bowlPicks: [] })
+        expect(a.ok).toBe(false)
+        const b = run({ ...good(), bracket: null })
+        expect(b).toMatchObject({ ok: false, errors: [{ code: 'bracket', slot: 'R1A' }] })
+      })
+      it('non-string pick values are invalid_pick', () => {
+        const g = sheet.bowls[2]
+        for (const v of [7, 0, { a: 1 }]) {
+          expect(run({ ...good(), bowlPicks: { ...good().bowlPicks, [g.id]: v } })).toMatchObject({ ok: false, errors: [{ code: 'invalid_pick', gameId: g.id }] })
+        }
+      })
+    })
   })
 })

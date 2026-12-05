@@ -128,11 +128,13 @@ const ROUND_LABEL: Record<Round, string> = {
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/g
+const HAS_CONTROL_RE = new RegExp(CONTROL_RE.source)
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 function parseTiebreaker(v: unknown): number | null {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : NaN
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.length <= 10 && /^\s*\d+\s*$/.test(v) ? Number(v) : NaN
   return Number.isInteger(n) && n >= 0 && n <= 200 ? n : null
 }
 
@@ -140,7 +142,9 @@ export function validateSubmission(
   input: SubmissionInput,
   sheet: Sheet,
 ): { ok: true; value: NormalizedEntry } | { ok: false; errors: SubmissionError[] } {
-  if (input.version !== sheet.version) {
+  // Untrusted JSON: anything that is not a plain object has no matching version.
+  const o: Partial<SubmissionInput> = isRecord(input) ? (input as Partial<SubmissionInput>) : {}
+  if (o.version !== sheet.version) {
     return {
       ok: false,
       errors: [{
@@ -151,29 +155,33 @@ export function validateSubmission(
   }
 
   const errors: SubmissionError[] = []
-  const name = str(input.name).trim()
+  const rawName = str(o.name)
+  const name = rawName.length > 200 ? '' : rawName.replace(CONTROL_RE, '').trim()
   if (name.length < 1 || name.length > 60) errors.push({ code: 'name', message: 'Enter your name.' })
 
-  const email = str(input.email).trim().toLowerCase()
-  if (!EMAIL_RE.test(email)) errors.push({ code: 'email', message: "That doesn't look like an email address." })
+  const rawEmail = str(o.email)
+  const email = rawEmail.trim().toLowerCase()
+  // Length and control characters are checked before the regex so it never sees a huge string.
+  if (rawEmail.length > 254 || HAS_CONTROL_RE.test(rawEmail) || !EMAIL_RE.test(email)) errors.push({ code: 'email', message: "That doesn't look like an email address." })
 
-  const entryName = str(input.entryName).replace(CONTROL_RE, '').replace(/\s+/g, ' ').trim()
+  const rawEntryName = str(o.entryName)
+  const entryName = rawEntryName.length > 200 ? '' : rawEntryName.replace(CONTROL_RE, '').replace(/\s+/g, ' ').trim()
   if (entryName.length < 2 || entryName.length > 40) {
     errors.push({ code: 'entry_name', message: 'Entry name needs 2 to 40 characters.' })
   }
 
-  const tiebreaker = parseTiebreaker(input.tiebreaker)
+  const tiebreaker = parseTiebreaker(o.tiebreaker)
   if (tiebreaker === null) errors.push({ code: 'tiebreaker', message: 'Tiebreaker must be a whole number from 0 to 200.' })
 
   const picks: NormalizedEntry['picks'] = []
-  const bowlPicks = input.bowlPicks && typeof input.bowlPicks === 'object' ? input.bowlPicks : {}
+  const bowlPicks: Record<string, unknown> = isRecord(o.bowlPicks) ? o.bowlPicks : {}
   const onSheet = new Set<string>()
   for (const g of sheet.bowls) {
     onSheet.add(g.id)
     const pick = bowlPicks[g.id]
-    if (!pick) {
+    if (pick === undefined || pick === '') {
       errors.push({ code: 'missing_pick', gameId: g.id, message: `Pick a winner for ${g.name}.` })
-    } else if (pick !== g.home?.id && pick !== g.away?.id) {
+    } else if (typeof pick !== 'string' || (pick !== g.home?.id && pick !== g.away?.id)) {
       errors.push({ code: 'invalid_pick', gameId: g.id, message: `That pick isn't one of the two teams in ${g.name}.` })
     } else {
       picks.push({ gameId: g.id, teamId: pick })
@@ -185,7 +193,7 @@ export function validateSubmission(
     }
   }
 
-  const bracket = input.bracket && typeof input.bracket === 'object' ? input.bracket : {}
+  const bracket: SlotPicks = isRecord(o.bracket) ? (o.bracket as SlotPicks) : {}
   const check = validateBracket(sheet.seeds, bracket)
   if (!check.ok) {
     errors.push({
@@ -209,7 +217,6 @@ export interface Draft {
   bowlPicks: Record<string, string>; bracket: SlotPicks
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** Keep what still applies to this sheet; drop picks for games or teams that are gone, then prune the bracket. */
 export function reconcileDraft(draft: Partial<Draft> | null, sheet: Sheet): Draft {
