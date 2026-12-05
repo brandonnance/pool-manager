@@ -7,6 +7,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { createClient } from '@/lib/supabase/client'
 import { getEnabledPoolTypes, getGamesTemplateForEventType, type PoolTypes } from '@/lib/site-settings'
 import { formatSlugInput, generateSlugFromName, checkSlugAvailability as checkSlugAvail } from '@/lib/slug'
+import { bowlSeasonYear } from '@/lib/bowl/settings'
 import { createPoolSchema, type CreatePoolValues } from '@/lib/form-schemas'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -71,7 +72,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
   const publicSlug = form.watch('publicSlug') ?? ''
   const reverseScoring = form.watch('reverseScoring')
   const slugError = form.formState.errors.publicSlug?.message
-  const usesSlug = poolType === 'squares' || poolType === 'march_madness' || poolType === 'nfl_desperation'
+  const usesSlug = poolType === 'squares' || poolType === 'march_madness' || poolType === 'nfl_desperation' || poolType === 'bowl_buster'
 
   // Fetch enabled pool types when dialog opens
   useEffect(() => {
@@ -91,6 +92,8 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
         form.setValue('poolType', 'golf')
       } else if (enabledPoolTypes.nfl_desperation) {
         form.setValue('poolType', 'nfl_desperation')
+      } else if (enabledPoolTypes.bowl_buster) {
+        form.setValue('poolType', 'bowl_buster')
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,7 +115,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
       return
     }
     setCheckingSlug(true)
-    const table = type === 'march_madness' ? 'mm_pools' as const : type === 'nfl_desperation' ? 'nd_pools' as const : 'sq_pools' as const
+    const table = type === 'march_madness' ? 'mm_pools' as const : type === 'nfl_desperation' ? 'nd_pools' as const : type === 'bowl_buster' ? 'bowl_pools' as const : 'sq_pools' as const
     const available = await checkSlugAvail(slug, table)
     setSlugAvailable(available)
     setCheckingSlug(false)
@@ -145,6 +148,11 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
       return
     }
 
+    if (values.poolType === 'bowl_buster' && !values.publicSlug) {
+      setError('Enter a URL slug for the pool')
+      return
+    }
+
     const { data: pool, error: poolError } = await supabase
       .from('pools')
       .insert({
@@ -153,7 +161,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
         type: values.poolType,
         // NFL Desperation has no setup phase (schedule comes from ESPN), so it opens on creation;
         // a draft Desperation pool would silently reject every player at the public join link.
-        status: values.poolType === 'nfl_desperation' ? 'open' : 'draft',
+        status: values.poolType === 'nfl_desperation' || values.poolType === 'bowl_buster' ? 'open' : 'draft',
         season_label: values.seasonLabel || null,
         created_by: user.id,
       })
@@ -266,6 +274,20 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
       }
     }
 
+    if (values.poolType === 'bowl_buster') {
+      const { error: bowlPoolError } = await supabase
+        .from('bowl_pools')
+        .insert({
+          pool_id: pool.id,
+          public_slug: values.publicSlug ?? '',
+          season_year: bowlSeasonYear(new Date()),
+        })
+      if (bowlPoolError) {
+        setError(bowlPoolError.message)
+        return
+      }
+    }
+
     setIsOpen(false)
     form.reset(DEFAULTS)
     router.refresh()
@@ -286,7 +308,8 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
     ? (enabledPoolTypes.squares ? 1 : 0) +
       (enabledPoolTypes.golf ? 1 : 0) +
       (enabledPoolTypes.march_madness ? 1 : 0) +
-      (enabledPoolTypes.nfl_desperation ? 1 : 0)
+      (enabledPoolTypes.nfl_desperation ? 1 : 0) +
+      (enabledPoolTypes.bowl_buster ? 1 : 0)
     : 4
 
   const setPoolType = (type: PoolType) => form.setValue('poolType', type)
@@ -369,13 +392,27 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                         <div className="text-xs text-muted-foreground">Weekly all-or-nothing picks</div>
                       </button>
                     )}
+                    {enabledPoolTypes?.bowl_buster && (
+                      <button
+                        type="button"
+                        onClick={() => setPoolType('bowl_buster')}
+                        className={`p-3 rounded-lg border text-left transition-all ${
+                          poolType === 'bowl_buster'
+                            ? 'border-primary bg-primary/10'
+                            : 'border-border hover:border-muted-foreground'
+                        }`}
+                      >
+                        <div className="font-medium">Bowl Buster</div>
+                        <div className="text-xs text-muted-foreground">Pick every bowl and the playoff</div>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
 
               {enabledCount === 1 && enabledPoolTypes && (
                 <div className="text-sm text-muted-foreground">
-                  Creating a {enabledPoolTypes.squares ? 'Squares' : enabledPoolTypes.golf ? 'Golf Pool' : enabledPoolTypes.march_madness ? 'March Madness' : 'NFL Desperation'} pool
+                  Creating a {enabledPoolTypes.squares ? 'Squares' : enabledPoolTypes.golf ? 'Golf Pool' : enabledPoolTypes.march_madness ? 'March Madness' : enabledPoolTypes.nfl_desperation ? 'NFL Desperation' : 'Bowl Buster'} pool
                 </div>
               )}
 
@@ -391,6 +428,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                           poolType === 'squares' ? 'Super Bowl Squares 2025' :
                           poolType === 'golf' ? 'Masters 2025 Pool' :
                           poolType === 'nfl_desperation' ? 'NFL Desperation 2026' :
+                          poolType === 'bowl_buster' ? 'Bowl Buster 2026' :
                           'March Madness 2025'
                         }
                         {...field}
@@ -688,6 +726,50 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                   </div>
                   <div className="text-xs text-muted-foreground">
                     NFL regular season only. The schedule loads from ESPN after the pool is created.
+                  </div>
+                </div>
+              )}
+
+              {/* Bowl Buster specific options */}
+              {poolType === 'bowl_buster' && (
+                <div className="space-y-4 border-t pt-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="bowlPublicSlug">Pool URL Slug</Label>
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">/bowls/</span>
+                      <Input
+                        id="bowlPublicSlug"
+                        value={publicSlug}
+                        onChange={(e) => handleSlugChange(e.target.value)}
+                        placeholder="bowl-buster-2026"
+                        className={`font-mono text-sm ${
+                          slugError ? 'border-destructive' :
+                          slugAvailable === false ? 'border-destructive' :
+                          slugAvailable === true ? 'border-ledger' : ''
+                        }`}
+                      />
+                      {checkingSlug && (
+                        <div className="text-xs text-muted-foreground animate-pulse">...</div>
+                      )}
+                    </div>
+                    {slugError ? (
+                      <div className="text-xs text-destructive">{slugError}</div>
+                    ) : slugAvailable === false ? (
+                      <div className="text-xs text-destructive">
+                        This slug is already taken. Try a different one.
+                      </div>
+                    ) : slugAvailable === true ? (
+                      <div className="text-xs text-ledger">
+                        This slug is available!
+                      </div>
+                    ) : (
+                      <div className="text-xs text-muted-foreground">
+                        Entrants fill out their sheet at this address.
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    The bowl schedule loads from ESPN after the pool is created.
                   </div>
                 </div>
               )}

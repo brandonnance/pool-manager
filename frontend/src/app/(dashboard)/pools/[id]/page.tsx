@@ -50,6 +50,8 @@ import { getMarchMadnessData } from '@/lib/data/march-madness'
 import { getGolfData } from '@/lib/data/golf'
 import { getDesperationData } from '@/lib/data/desperation'
 import { DesperationContent } from '@/components/desperation/desperation-content'
+import { getBowlData } from '@/lib/data/bowl'
+import { BowlContent } from '@/components/bowl/bowl-content'
 import { appUrl } from '@/lib/desperation/emails'
 import { GpPublicUrlDisplay } from '@/components/golf/gp-public-url-display'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -115,6 +117,12 @@ export default async function PoolDetailPage({ params }: PageProps) {
     ? await getGolfData(supabase, id, pool.status) : null
   const ndResult = pool.type === 'nfl_desperation'
     ? await getDesperationData(supabase, id) : null
+  // Bowl Buster tables are admin-client only: load them for commissioners and nobody else.
+  const bowlData = pool.type === 'bowl_buster' && isCommissioner
+    ? await getBowlData(id) : null
+  const bowlSlug = pool.type === 'bowl_buster' && !isCommissioner
+    ? (await supabase.from('bowl_pools').select('public_slug').eq('pool_id', id).maybeSingle()).data?.public_slug ?? null
+    : null
   // Destructure type-specific results
   const sqPoolData = squaresResult?.sqPoolData ?? null
   const sqGamesData = squaresResult?.sqGamesData ?? []
@@ -164,7 +172,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                  {pool.type === 'squares' ? 'Squares' : pool.type === 'march_madness' ? 'March Madness blind draw' : pool.type === 'golf' ? 'Golf pool' : pool.type === 'nfl_desperation' ? 'NFL Desperation' : pool.type}
+                  {pool.type === 'squares' ? 'Squares' : pool.type === 'march_madness' ? 'March Madness blind draw' : pool.type === 'golf' ? 'Golf pool' : pool.type === 'nfl_desperation' ? 'NFL Desperation' : pool.type === 'bowl_buster' ? 'Bowl Buster' : pool.type}
                   {pool.season_label && ` · ${pool.season_label}`}
                 </p>
                 <h1 className="mt-1 font-display text-4xl leading-[0.95] break-words sm:text-5xl">{pool.name}</h1>
@@ -498,6 +506,31 @@ export default async function PoolDetailPage({ params }: PageProps) {
             <h2 className="text-lg font-semibold text-foreground mb-2">Pool Not Configured</h2>
             <p className="text-muted-foreground">
               This NFL Desperation pool hasn&apos;t been set up yet.
+            </p>
+          </CardContent>
+        </Card>
+      ) : pool.type === 'bowl_buster' && isCommissioner ? (
+        bowlData ? (
+          <BowlContent data={bowlData} poolName={pool.name} />
+        ) : (
+          <Card>
+            <CardContent className="py-8 text-center">
+              <h2 className="text-lg font-semibold text-foreground mb-2">Pool Not Configured</h2>
+              <p className="text-muted-foreground">
+                This Bowl Buster pool hasn&apos;t been set up yet.
+              </p>
+            </CardContent>
+          </Card>
+        )
+      ) : pool.type === 'bowl_buster' ? (
+        <Card>
+          <CardContent className="py-8 text-center">
+            <h2 className="text-lg font-semibold text-foreground mb-2">Managed by the commissioner</h2>
+            <p className="text-muted-foreground">
+              This pool is run by its commissioner.
+              {bowlSlug && (
+                <> Fill out your sheet at <Link href={`/bowls/${bowlSlug}`} className="font-semibold text-ledger underline underline-offset-4">/bowls/{bowlSlug}</Link>.</>
+              )}
             </p>
           </CardContent>
         </Card>

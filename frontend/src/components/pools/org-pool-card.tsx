@@ -35,6 +35,7 @@ const POOL_TYPE_LABELS: Record<string, string> = {
   golf: 'Golf',
   march_madness: 'March Madness',
   nfl_desperation: 'NFL Desperation',
+  bowl_buster: 'Bowl Buster',
 }
 
 export function OrgPoolCard({ pool, orgId, userId, isOrgAdmin }: OrgPoolCardProps) {

@@ -23,7 +23,7 @@ export function generateSlugFromName(name: string): string {
     .slice(0, 50)
 }
 
-export type SlugTable = 'sq_pools' | 'mm_pools' | 'gp_pools' | 'nd_pools'
+export type SlugTable = 'sq_pools' | 'mm_pools' | 'gp_pools' | 'nd_pools' | 'bowl_pools'
 
 /** Check if a slug is available in the given table */
 export async function checkSlugAvailability(
@@ -51,6 +51,7 @@ const PUBLIC_URL_PREFIXES: Record<string, string> = {
   mm_pools: '/view/mm/',
   gp_pools: '/pools/golf/',
   nd_pools: '/desperation/',
+  bowl_pools: '/bowls/',
 }
 
 /** Build the full public URL for a slug */
