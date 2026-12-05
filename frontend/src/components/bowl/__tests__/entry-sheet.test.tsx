@@ -262,8 +262,8 @@ describe('EntrySheet: Submit', () => {
     expect(screen.getByText(/Champion pick:/)).toHaveTextContent('Champion pick: Indiana. Tiebreaker: 52 total points.')
     const items = screen.getAllByRole('listitem')
     expect(items).toHaveLength(TOTAL)
-    // Columns follow the list's width (18rem each), rows never split, game names wrap instead of truncating.
-    expect(items[0].parentElement).toHaveClass('columns-2xs')
+    // Columns follow the list's width (at most three, each at least 16rem), rows never split, names wrap.
+    expect(items[0].parentElement).toHaveClass('[columns:16rem_3]', 'gap-x-6')
     expect(items[0].parentElement!.className).not.toMatch(/min-\[700px\]:columns/)
     for (const li of items) expect(li).toHaveClass('break-inside-avoid')
     expect(items[0].parentElement!.querySelector('.truncate')).toBeNull()
