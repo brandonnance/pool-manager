@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bowlEntryUrl, buildConfirmationInput, canResendNow, confirmationEmail } from '../emails'
+import { bowlEntryUrl, buildConfirmationInput, canResendNow, confirmationEmail, confirmationStatus } from '../emails'
 import { SLOTS, type Seeds, type Slot, type TeamSnap } from '../bracket'
 import type { SheetGame } from '../entry-rules'
 
@@ -19,6 +19,22 @@ describe('confirmationEmail', () => {
     expect(subject).toBe('Your Bowl Buster entry: <script>alert(1)</script>')
   })
   it('url', () => expect(bowlEntryUrl('my-pool', 'a'.repeat(48))).toMatch(/\/bowls\/my-pool\/e\/a{48}$/))
+})
+
+describe('confirmationStatus', () => {
+  const t = '2026-12-08T12:00:00Z'
+  it('is failed when there is an error, even with an older sent time', () => {
+    expect(confirmationStatus({ confirmation_sent_at: t, confirmation_error: 'boom' })).toBe('failed')
+  })
+  it('is failed when there is an error and no sent time', () => {
+    expect(confirmationStatus({ confirmation_sent_at: null, confirmation_error: 'boom' })).toBe('failed')
+  })
+  it('is sent with a sent time and no error', () => {
+    expect(confirmationStatus({ confirmation_sent_at: t, confirmation_error: null })).toBe('sent')
+  })
+  it('is never with neither', () => {
+    expect(confirmationStatus({ confirmation_sent_at: null, confirmation_error: null })).toBe('never')
+  })
 })
 
 describe('canResendNow', () => {

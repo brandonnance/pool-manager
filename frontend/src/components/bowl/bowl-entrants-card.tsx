@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { confirmationStatus } from '@/lib/bowl/emails'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
 import type { BowlDashboardData } from '@/lib/data/bowl'
 
@@ -59,7 +60,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [unsentOnly, setUnsentOnly] = useState(false)
 
-  const shown = unsentOnly ? entrants.filter(e => !e.confirmation_sent_at) : entrants
+  const shown = unsentOnly ? entrants.filter(e => confirmationStatus(e) !== 'sent') : entrants
 
   const resend = async (entrantId: string) => {
     setBusyId(entrantId)
@@ -120,9 +121,16 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
                       <TableCell>{e.email}</TableCell>
                       <TableCell className="text-right">{e.entryCount}</TableCell>
                       <TableCell>
-                        {e.confirmation_sent_at
-                          ? <span className="whitespace-nowrap">Email sent {fmtCT(e.confirmation_sent_at)}</span>
-                          : <NotSent error={e.confirmation_error} />}
+                        {confirmationStatus(e) === 'sent' && e.confirmation_sent_at ? (
+                          <span className="whitespace-nowrap">Email sent {fmtCT(e.confirmation_sent_at)}</span>
+                        ) : (
+                          <>
+                            <NotSent error={e.confirmation_error} />
+                            {e.confirmation_sent_at && (
+                              <p className="text-xs text-ink-muted">Last sent {fmtCT(e.confirmation_sent_at)}</p>
+                            )}
+                          </>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button variant="outline" disabled={busyId !== null} onClick={() => resend(e.id)}>

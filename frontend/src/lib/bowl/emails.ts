@@ -83,6 +83,12 @@ export function confirmationEmail(input: ConfirmationEmailInput): { subject: str
   }
 }
 
+/** Did the most recent attempt work? A stored error means it failed, even if an older send succeeded. */
+export function confirmationStatus(e: { confirmation_sent_at: string | null; confirmation_error: string | null }): 'sent' | 'failed' | 'never' {
+  if (e.confirmation_error !== null) return 'failed'
+  return e.confirmation_sent_at ? 'sent' : 'never'
+}
+
 /** Resend is refused while the last confirmation is under this old. */
 export const RESEND_COOLDOWN_MS = 60_000
 
