@@ -8,7 +8,7 @@
  * - action: 'set_included'
  *     gameId: string, included: boolean  (bowl rows only; refused once any entry exists)
  * - action: 'set_seeds'       seeds: { '1'..'12': team id }  (refused once any entry exists)
- * - action: 'confirm_seeds'
+ * - action: 'confirm_seeds'   seeds: { '1'..'12': team id } as the commissioner saw them (409 if they differ)
  * - action: 'open_entries'    (409 with blockers when it can't open yet)
  * - action: 'close_entries'
  * - action: 'set_allow_edits' value: boolean
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
         return writePool(plan.patch)
       }
       case 'confirm_seeds': {
-        const plan = planConfirmSeeds(auth.bowlPool)
+        const plan = planConfirmSeeds({ ...auth.bowlPool, shown: body.seeds })
         if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
         if (!plan.patch) return NextResponse.json({ success: true })
         return writePool(plan.patch)

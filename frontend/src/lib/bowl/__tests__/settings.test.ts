@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   bowlSeasonYear, planSetIncluded, ENTRIES_LOCKED_ERROR, planSetSeeds, planConfirmSeeds, planOpenEntries,
-  SEEDS_LOCKED_ERROR, SEEDS_INCOMPLETE_ERROR,
+  SEEDS_LOCKED_ERROR, SEEDS_INCOMPLETE_ERROR, SEEDS_OPEN_ERROR, SEEDS_CHANGED_ERROR,
 } from '../settings'
 import { pool, rows2025, seeds25, pool25 } from './helpers'
 
@@ -72,6 +72,12 @@ describe('planSetSeeds', () => {
   it('is refused once any entry exists', () => {
     expect(planSetSeeds({ ...args, entryCount: 1, seeds: input })).toEqual({ ok: false, status: 409, error: SEEDS_LOCKED_ERROR })
   })
+  it('is refused with its own 409 while entries are open', () => {
+    expect(planSetSeeds({ ...args, pool: { ...pool25, entries_open: true }, seeds: input })).toEqual({ ok: false, status: 409, error: SEEDS_OPEN_ERROR })
+  })
+  it('the entries-exist 409 wins when entries are also open', () => {
+    expect(planSetSeeds({ ...args, pool: { ...pool25, entries_open: true }, entryCount: 2, seeds: input })).toEqual({ ok: false, status: 409, error: SEEDS_LOCKED_ERROR })
+  })
   it('rejects a missing seed', () => {
     const { '12': _drop, ...missing } = input
     void _drop
@@ -92,14 +98,28 @@ describe('planSetSeeds', () => {
 })
 
 describe('planConfirmSeeds', () => {
-  it('is 400 when the seeds are incomplete', () => {
-    expect(planConfirmSeeds(pool())).toEqual({ ok: false, status: 400, error: SEEDS_INCOMPLETE_ERROR })
+  const shown = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [String(i + 1), seeds25[i + 1].id]))
+  const unconfirmed = { ...pool25, seeds_confirmed: false }
+  it('is 400 when the stored seeds are incomplete', () => {
+    expect(planConfirmSeeds({ ...pool(), shown })).toEqual({ ok: false, status: 400, error: SEEDS_INCOMPLETE_ERROR })
   })
-  it('writes nothing when already confirmed', () => {
-    expect(planConfirmSeeds(pool25)).toEqual({ ok: true, patch: null })
+  it('is 409 when one pair is swapped', () => {
+    expect(planConfirmSeeds({ ...unconfirmed, shown: { ...shown, '1': shown['2'], '2': shown['1'] } })).toEqual({ ok: false, status: 409, error: SEEDS_CHANGED_ERROR })
   })
-  it('confirms complete, unconfirmed seeds', () => {
-    expect(planConfirmSeeds({ ...pool25, seeds_confirmed: false })).toEqual({ ok: true, patch: { seeds_confirmed: true } })
+  it('is 409 when a key is missing', () => {
+    const { '12': _drop, ...missing } = shown
+    void _drop
+    expect(planConfirmSeeds({ ...unconfirmed, shown: missing })).toMatchObject({ ok: false, status: 409 })
+  })
+  it('is 409 when seeds is not an object', () => {
+    expect(planConfirmSeeds({ ...unconfirmed, shown: null })).toMatchObject({ ok: false, status: 409 })
+    expect(planConfirmSeeds({ ...unconfirmed, shown: 'x' })).toMatchObject({ ok: false, status: 409 })
+  })
+  it('confirms when the ids match', () => {
+    expect(planConfirmSeeds({ ...unconfirmed, shown })).toEqual({ ok: true, patch: { seeds_confirmed: true } })
+  })
+  it('is a no-op when already confirmed with matching ids', () => {
+    expect(planConfirmSeeds({ ...pool25, shown })).toEqual({ ok: true, patch: null })
   })
 })
 

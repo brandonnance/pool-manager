@@ -40,6 +40,8 @@ export function planSetIncluded(args: {
 }
 
 export const SEEDS_LOCKED_ERROR = 'Seeds are locked once entries are in.'
+export const SEEDS_OPEN_ERROR = 'Close entries before changing the seeds.'
+export const SEEDS_CHANGED_ERROR = 'The seeds changed. Check them and confirm again.'
 export const SEEDS_INCOMPLETE_ERROR = "The playoff field isn't set yet (need all 12 seeds)."
 
 type Refusal = { ok: false; status: number; error: string }
@@ -66,12 +68,13 @@ export type SetSeedsPlan =
 
 /** Decide a commissioner's seed edit: all 12 seeds, distinct known teams, refused once entries exist. */
 export function planSetSeeds(args: {
-  pool: Pick<BowlPoolRow, 'playoff_seeds'>
+  pool: Pick<BowlPoolRow, 'playoff_seeds' | 'entries_open'>
   games: Array<Pick<BowlGameRow, 'round' | 'home_team' | 'away_team'>>
   entryCount: number
   seeds: unknown
 }): SetSeedsPlan {
   if (args.entryCount > 0) return { ok: false, status: 409, error: SEEDS_LOCKED_ERROR }
+  if (args.pool.entries_open) return { ok: false, status: 409, error: SEEDS_OPEN_ERROR }
   const input = args.seeds
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return { ok: false, status: 400, error: 'Pick a team for each of the 12 seeds.' }
@@ -98,9 +101,19 @@ export function planSetSeeds(args: {
 
 export type ConfirmSeedsPlan = Refusal | { ok: true; patch: { seeds_confirmed: true } | null }
 
-/** Confirm the seeds. Nothing to write when they're already confirmed. */
-export function planConfirmSeeds(args: Pick<BowlPoolRow, 'playoff_seeds' | 'seeds_confirmed'>): ConfirmSeedsPlan {
-  if (!seedsComplete(asSeeds(args.playoff_seeds))) return { ok: false, status: 400, error: SEEDS_INCOMPLETE_ERROR }
+/**
+ * Confirm the seeds the commissioner was looking at (`shown`: seed number -> team id).
+ * Refused if they differ from what is stored. Nothing to write when already confirmed.
+ */
+export function planConfirmSeeds(args: Pick<BowlPoolRow, 'playoff_seeds' | 'seeds_confirmed'> & { shown: unknown }): ConfirmSeedsPlan {
+  const stored = asSeeds(args.playoff_seeds)
+  if (!seedsComplete(stored)) return { ok: false, status: 400, error: SEEDS_INCOMPLETE_ERROR }
+  const shown = args.shown
+  const changed = { ok: false, status: 409, error: SEEDS_CHANGED_ERROR } as const
+  if (!shown || typeof shown !== 'object' || Array.isArray(shown)) return changed
+  const rec = shown as Record<string, unknown>
+  if (Object.keys(rec).length !== 12) return changed
+  for (let n = 1; n <= 12; n++) if (rec[String(n)] !== stored[n].id) return changed
   if (args.seeds_confirmed) return { ok: true, patch: null }
   return { ok: true, patch: { seeds_confirmed: true } }
 }

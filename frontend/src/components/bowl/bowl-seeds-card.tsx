@@ -39,7 +39,7 @@ export function BowlSeedsCard({ bowlPool, games, entryCount }: Props) {
   )
   const [busy, setBusy] = useState<'save' | 'confirm' | null>(null)
 
-  const readOnly = entryCount > 0
+  const readOnly = entryCount > 0 || bowlPool.entries_open
   const savedComplete = seedsComplete(saved)
   const chosen = NUMBERS.map(n => picks[n]).filter(Boolean)
   const complete = chosen.length === 12
@@ -78,7 +78,12 @@ export function BowlSeedsCard({ bowlPool, games, entryCount }: Props) {
                   : <span className="text-ink-muted">Check the field, then confirm the seeds.</span>}
             </p>
             {readOnly && (
-              <p className="text-sm text-ink-muted">Seeds are locked once entries are in.</p>
+              <p className="text-sm text-ink-muted">
+                {entryCount > 0 ? 'Seeds are locked once entries are in.' : 'Close entries to change the seeds.'}
+              </p>
+            )}
+            {savedComplete && !bowlPool.seeds_confirmed && (
+              <p className="text-sm text-ink-muted">Until you confirm, the next sync replaces these with ESPN&apos;s seeds.</p>
             )}
             <ul className="border-t border-rule">
               {NUMBERS.map(n => (
@@ -117,7 +122,10 @@ export function BowlSeedsCard({ bowlPool, games, entryCount }: Props) {
                 </Button>
                 <Button
                   disabled={busy !== null || dirty || !savedComplete || bowlPool.seeds_confirmed}
-                  onClick={() => run('confirm', { action: 'confirm_seeds' }, 'Seeds confirmed')}
+                  onClick={() => run('confirm', {
+                    action: 'confirm_seeds',
+                    seeds: Object.fromEntries(NUMBERS.map(n => [String(n), saved[n]?.id])),
+                  }, 'Seeds confirmed')}
                 >
                   {busy === 'confirm' && <Loader2 className="size-4 animate-spin" />}
                   Confirm seeds
