@@ -555,6 +555,280 @@ export type Database = {
         }
         Relationships: []
       }
+      // PROVISIONAL: bowl_* types hand-written from the migration SQL until the generator can run; regenerate after the migration is applied.
+      bowl_entrants: {
+        Row: {
+          access_token: string
+          active: boolean
+          bowl_pool_id: string
+          confirmation_error: string | null
+          confirmation_sent_at: string | null
+          created_at: string
+          email: string
+          id: string
+          last_seen_at: string | null
+          name: string
+        }
+        Insert: {
+          access_token?: string
+          active?: boolean
+          bowl_pool_id: string
+          confirmation_error?: string | null
+          confirmation_sent_at?: string | null
+          created_at?: string
+          email: string
+          id?: string
+          last_seen_at?: string | null
+          name: string
+        }
+        Update: {
+          access_token?: string
+          active?: boolean
+          bowl_pool_id?: string
+          confirmation_error?: string | null
+          confirmation_sent_at?: string | null
+          created_at?: string
+          email?: string
+          id?: string
+          last_seen_at?: string | null
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bowl_entrants_bowl_pool_id_fkey"
+            columns: ["bowl_pool_id"]
+            isOneToOne: false
+            referencedRelation: "bowl_pools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bowl_entries: {
+        Row: {
+          bowl_pool_id: string
+          entrant_id: string
+          entry_name: string
+          id: string
+          submitted_at: string
+          tiebreaker: number
+          updated_at: string
+        }
+        Insert: {
+          bowl_pool_id: string
+          entrant_id: string
+          entry_name: string
+          id?: string
+          submitted_at?: string
+          tiebreaker: number
+          updated_at?: string
+        }
+        Update: {
+          bowl_pool_id?: string
+          entrant_id?: string
+          entry_name?: string
+          id?: string
+          submitted_at?: string
+          tiebreaker?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bowl_entries_bowl_pool_id_fkey"
+            columns: ["bowl_pool_id"]
+            isOneToOne: false
+            referencedRelation: "bowl_pools"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bowl_entries_entrant_id_fkey"
+            columns: ["entrant_id"]
+            isOneToOne: false
+            referencedRelation: "bowl_entrants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bowl_games: {
+        Row: {
+          away_score: number | null
+          away_team: Json | null
+          bowl_pool_id: string
+          bracket_slot: string | null
+          clock: string | null
+          espn_event_id: string | null
+          home_score: number | null
+          home_team: Json | null
+          id: string
+          included: boolean
+          kickoff_at: string | null
+          kickoff_tbd: boolean
+          last_synced_at: string | null
+          name: string
+          odds_details: string | null
+          odds_provider: string | null
+          pending_change: Json | null
+          period: number | null
+          reopened_at: string | null
+          round: string
+          status: string
+          void_reason: string | null
+          voided: boolean
+        }
+        Insert: {
+          away_score?: number | null
+          away_team?: Json | null
+          bowl_pool_id: string
+          bracket_slot?: string | null
+          clock?: string | null
+          espn_event_id?: string | null
+          home_score?: number | null
+          home_team?: Json | null
+          id?: string
+          included?: boolean
+          kickoff_at?: string | null
+          kickoff_tbd?: boolean
+          last_synced_at?: string | null
+          name: string
+          odds_details?: string | null
+          odds_provider?: string | null
+          pending_change?: Json | null
+          period?: number | null
+          reopened_at?: string | null
+          round: string
+          status?: string
+          void_reason?: string | null
+          voided?: boolean
+        }
+        Update: {
+          away_score?: number | null
+          away_team?: Json | null
+          bowl_pool_id?: string
+          bracket_slot?: string | null
+          clock?: string | null
+          espn_event_id?: string | null
+          home_score?: number | null
+          home_team?: Json | null
+          id?: string
+          included?: boolean
+          kickoff_at?: string | null
+          kickoff_tbd?: boolean
+          last_synced_at?: string | null
+          name?: string
+          odds_details?: string | null
+          odds_provider?: string | null
+          pending_change?: Json | null
+          period?: number | null
+          reopened_at?: string | null
+          round?: string
+          status?: string
+          void_reason?: string | null
+          voided?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bowl_games_bowl_pool_id_fkey"
+            columns: ["bowl_pool_id"]
+            isOneToOne: false
+            referencedRelation: "bowl_pools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bowl_picks: {
+        Row: {
+          entry_id: string
+          game_id: string
+          team_id: string
+        }
+        Insert: {
+          entry_id: string
+          game_id: string
+          team_id: string
+        }
+        Update: {
+          entry_id?: string
+          game_id?: string
+          team_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bowl_picks_entry_id_fkey"
+            columns: ["entry_id"]
+            isOneToOne: false
+            referencedRelation: "bowl_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bowl_picks_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "bowl_games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bowl_pools: {
+        Row: {
+          allow_edits: boolean
+          created_at: string
+          entries_open: boolean
+          id: string
+          last_sync_error: string | null
+          last_synced_at: string | null
+          lock_at: string | null
+          lock_at_override: boolean
+          max_entries_per_email: number
+          playoff_seeds: Json
+          pool_id: string
+          public_slug: string
+          season_year: number
+          seeds_confirmed: boolean
+          sync_claimed_at: string | null
+        }
+        Insert: {
+          allow_edits?: boolean
+          created_at?: string
+          entries_open?: boolean
+          id?: string
+          last_sync_error?: string | null
+          last_synced_at?: string | null
+          lock_at?: string | null
+          lock_at_override?: boolean
+          max_entries_per_email?: number
+          playoff_seeds?: Json
+          pool_id: string
+          public_slug: string
+          season_year: number
+          seeds_confirmed?: boolean
+          sync_claimed_at?: string | null
+        }
+        Update: {
+          allow_edits?: boolean
+          created_at?: string
+          entries_open?: boolean
+          id?: string
+          last_sync_error?: string | null
+          last_synced_at?: string | null
+          lock_at?: string | null
+          lock_at_override?: boolean
+          max_entries_per_email?: number
+          playoff_seeds?: Json
+          pool_id?: string
+          public_slug?: string
+          season_year?: number
+          seeds_confirmed?: boolean
+          sync_claimed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bowl_pools_pool_id_fkey"
+            columns: ["pool_id"]
+            isOneToOne: true
+            referencedRelation: "pools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gp_entries: {
         Row: {
           created_at: string | null
