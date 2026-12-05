@@ -7,7 +7,7 @@ import { Copy, Loader2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { entryState, openEntriesBlockers, type EntryState } from '@/lib/bowl/entry-rules'
+import { ENTRY_STATE_LABEL, entryState, openEntriesBlockers } from '@/lib/bowl/entry-rules'
 import type { BowlGameRow, BowlPoolRow } from '@/lib/bowl/sync'
 
 interface Props {
@@ -15,12 +15,6 @@ interface Props {
   games: BowlGameRow[]
   poolStatus: string
   entryCount: number
-}
-
-const STATUS_LABEL: Record<EntryState, string> = {
-  open: 'Accepting entries',
-  not_open: 'Not open yet',
-  locked: 'Locked',
 }
 
 async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: string; blockers?: string[] } }> {
@@ -86,7 +80,7 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
         <div className="space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Entries</p>
           <p>
-            <span className="font-semibold">{STATUS_LABEL[state]}</span>
+            <span className="font-semibold">{ENTRY_STATE_LABEL[state]}</span>
             <span className="text-ink-muted"> · {entryCount} {entryCount === 1 ? 'entry' : 'entries'} so far</span>
           </p>
           {state !== 'locked' && (

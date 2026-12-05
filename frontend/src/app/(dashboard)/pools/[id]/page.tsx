@@ -52,6 +52,7 @@ import { getDesperationData } from '@/lib/data/desperation'
 import { DesperationContent } from '@/components/desperation/desperation-content'
 import { getBowlData } from '@/lib/data/bowl'
 import { BowlContent } from '@/components/bowl/bowl-content'
+import { bowlStatusTag } from '@/lib/bowl/entry-rules'
 import { appUrl } from '@/lib/desperation/emails'
 import { GpPublicUrlDisplay } from '@/components/golf/gp-public-url-display'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -120,9 +121,13 @@ export default async function PoolDetailPage({ params }: PageProps) {
   // Bowl Buster tables are admin-client only: load them for commissioners and nobody else.
   const bowlData = pool.type === 'bowl_buster' && isCommissioner
     ? await getBowlData(id) : null
-  const bowlSlug = pool.type === 'bowl_buster' && !isCommissioner
-    ? (await supabase.from('bowl_pools').select('public_slug').eq('pool_id', id).maybeSingle()).data?.public_slug ?? null
+  const bowlPublic = pool.type === 'bowl_buster' && !isCommissioner
+    ? (await supabase.from('bowl_pools').select('public_slug, entries_open, lock_at').eq('pool_id', id).maybeSingle()).data
     : null
+  const bowlSlug = bowlPublic?.public_slug ?? null
+  // A Bowl Buster pool's status is 'open' from creation: its header tag says what its entries are doing instead.
+  const bowlEntries = bowlData?.bowlPool ?? bowlPublic
+  const bowlTag = pool.type === 'bowl_buster' && bowlEntries ? bowlStatusTag(bowlEntries, pool.status, new Date()) : null
   // Destructure type-specific results
   const sqPoolData = squaresResult?.sqPoolData ?? null
   const sqGamesData = squaresResult?.sqGamesData ?? []
@@ -177,7 +182,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
                 </p>
                 <h1 className="mt-1 font-display text-4xl leading-[0.95] break-words sm:text-5xl">{pool.name}</h1>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <PoolStatusTag status={pool.status} />
+                  <PoolStatusTag status={bowlTag?.status ?? pool.status} label={bowlTag?.label} />
                   {pool.archived_at && (
                     <Badge variant="outline" className="shrink-0 border-field text-ink-muted">
                       Archived

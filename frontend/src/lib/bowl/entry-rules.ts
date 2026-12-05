@@ -20,6 +20,27 @@ export function entryState(
   return 'not_open'
 }
 
+/** How each entry state reads: the one map behind the settings card and the pool page's header tag. */
+export const ENTRY_STATE_LABEL: Record<EntryState, string> = {
+  open: 'Accepting entries',
+  not_open: 'Not open yet',
+  locked: 'Locked',
+}
+
+/**
+ * The pool page's header tag for a Bowl Buster pool. Its generic status is 'open' from creation,
+ * so the tag shows the entry state instead, in the settings card's words, with the look of the
+ * generic status that means the same thing (not open yet looks like a draft).
+ */
+export function bowlStatusTag(
+  pool: Pick<BowlPoolRow, 'entries_open' | 'lock_at'>,
+  poolStatus: string,
+  now: Date,
+): { status: 'draft' | 'open' | 'locked'; label: string } {
+  const state = entryState(pool, poolStatus, now)
+  return { status: state === 'not_open' ? 'draft' : state, label: ENTRY_STATE_LABEL[state] }
+}
+
 /** Plain-language reasons entries can't be opened yet. Empty = OK to open. */
 export function openEntriesBlockers(pool: BowlPoolRow, games: BowlGameRow[], now: Date): string[] {
   const blockers: string[] = []

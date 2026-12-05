@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { buildSheet, entryState, normalizeEntryName, openEntriesBlockers, reconcileDraft, validateSubmission, type SubmissionInput } from '../entry-rules'
+import {
+  ENTRY_STATE_LABEL, bowlStatusTag, buildSheet, entryState, normalizeEntryName, openEntriesBlockers, reconcileDraft, validateSubmission,
+  type SubmissionInput,
+} from '../entry-rules'
 import { SLOTS, type SlotPicks, type TeamSnap } from '../bracket'
 import { pool, pool25, rows2025, seeds25 } from './helpers'
 
@@ -14,6 +17,16 @@ describe('entry rules', () => {
     expect(entryState({ entries_open: true, lock_at: null }, 'open', T)).toBe('not_open')
     expect(entryState({ entries_open: true, lock_at: lock }, 'open', new Date(lock))).toBe('locked') // the instant of kickoff
     expect(entryState({ entries_open: false, lock_at: lock }, 'open', new Date('2026-12-13T00:00:00Z'))).toBe('locked')
+  })
+
+  it('bowlStatusTag: the pool page header says what the settings card says, not the generic "open"', () => {
+    // A new pool: created with status 'open', entries never opened, no lock yet.
+    expect(bowlStatusTag({ entries_open: false, lock_at: null }, 'open', T)).toEqual({ status: 'draft', label: 'Not open yet' })
+    expect(bowlStatusTag({ entries_open: false, lock_at: lock }, 'open', T)).toEqual({ status: 'draft', label: 'Not open yet' })
+    expect(bowlStatusTag({ entries_open: true, lock_at: lock }, 'open', T)).toEqual({ status: 'open', label: 'Accepting entries' })
+    expect(bowlStatusTag({ entries_open: true, lock_at: lock }, 'open', new Date(lock))).toEqual({ status: 'locked', label: 'Locked' })
+    // The words are the settings card's, from the one map.
+    expect(ENTRY_STATE_LABEL).toEqual({ open: 'Accepting entries', not_open: 'Not open yet', locked: 'Locked' })
   })
 
   it('openEntriesBlockers', () => {
