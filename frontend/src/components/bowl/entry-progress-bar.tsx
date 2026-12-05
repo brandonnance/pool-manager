@@ -1,0 +1,78 @@
+import { useEffect, useRef } from 'react'
+import { Button } from '@/components/ui/button'
+import type { SheetProgress } from '@/lib/bowl/sheet-view'
+
+/**
+ * Pinned to the bottom of the screen: how far along the sheet is, and the one next step.
+ * While mounted it pads the page by its own height (safe-area inset included), so the
+ * last game and the footer can always scroll clear of it, and focus never hides under it.
+ */
+export function EntryProgressBar({
+  progress,
+  saved,
+  onNext,
+  onSubmit,
+}: {
+  progress: SheetProgress
+  /** False when this browser refused to store the draft. */
+  saved: boolean
+  onNext: () => void
+  onSubmit: () => void
+}) {
+  const barRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const bar = barRef.current
+    if (!bar) return
+    const { body, documentElement: root } = document
+    const before = { pad: body.style.paddingBottom, scroll: root.style.scrollPaddingBottom }
+    const fit = () => {
+      const h = `${bar.offsetHeight}px`
+      body.style.paddingBottom = h
+      root.style.scrollPaddingBottom = h
+    }
+    fit()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
+    observer?.observe(bar)
+    return () => {
+      observer?.disconnect()
+      body.style.paddingBottom = before.pad
+      root.style.scrollPaddingBottom = before.scroll
+    }
+  }, [])
+
+  const { picked, total, detail, complete } = progress
+  const pct = total > 0 ? Math.round((100 * picked) / total) : 0
+
+  return (
+    <div
+      ref={barRef}
+      role="region"
+      aria-label="Entry progress"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-rule-strong bg-paper pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_-8px_rgb(26_31_28/0.25)]"
+    >
+      <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold leading-snug">
+            <span className="tabular-nums">{picked} of {total} picked</span>{' '}
+            <span className="text-xs font-normal text-ink-muted">
+              <span className="tabular-nums">· {detail}</span>{' '}
+              <span className="whitespace-nowrap">· {saved ? 'saved on this device' : "couldn't save on this device"}</span>
+            </span>
+          </p>
+          <div aria-hidden="true" className="mt-1 h-1.5 border border-rule bg-paper-shade">
+            <div
+              className="h-full bg-ledger transition-[width] duration-300 motion-reduce:transition-none"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+        {complete ? (
+          <Button type="button" onClick={onSubmit}>Submit entry</Button>
+        ) : (
+          <Button type="button" variant="outline" onClick={onNext}>Next unpicked</Button>
+        )}
+      </div>
+    </div>
+  )
+}
