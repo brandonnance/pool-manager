@@ -54,6 +54,28 @@ function NotSent({ error }: { error: string | null }) {
   )
 }
 
+/** The confirmation status wording, shared by the table and the phone list. */
+function Confirmation({ entrant: e }: { entrant: Entrant }) {
+  if (confirmationStatus(e) === 'sent' && e.confirmation_sent_at) {
+    return <span className="whitespace-nowrap">Email sent {fmtCT(e.confirmation_sent_at)}</span>
+  }
+  return (
+    <>
+      <NotSent error={e.confirmation_error} />
+      {e.confirmation_sent_at && <p className="text-xs text-ink-muted">Last sent {fmtCT(e.confirmation_sent_at)}</p>}
+    </>
+  )
+}
+
+function ResendButton({ busyId, id, onResend }: { busyId: string | null; id: string; onResend: (id: string) => void }) {
+  return (
+    <Button variant="outline" disabled={busyId !== null} onClick={() => onResend(id)}>
+      {busyId === id ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+      Resend
+    </Button>
+  )
+}
+
 /** Who has entered, whether their confirmation email went out, and a Resend button. */
 export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
   const router = useRouter()
@@ -104,44 +126,47 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
             {shown.length === 0 ? (
               <p className="text-ink-muted">Every confirmation email has gone out.</p>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead className="text-right">Entries</TableHead>
-                    <TableHead>Confirmation</TableHead>
-                    <TableHead><span className="sr-only">Actions</span></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+              <>
+                <div className="hidden md:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Name</TableHead>
+                        <TableHead>Email</TableHead>
+                        <TableHead className="text-right">Entries</TableHead>
+                        <TableHead>Confirmation</TableHead>
+                        <TableHead><span className="sr-only">Actions</span></TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {shown.map(e => (
+                        <TableRow key={e.id}>
+                          <TableCell className="font-semibold">{e.name}</TableCell>
+                          <TableCell>{e.email}</TableCell>
+                          <TableCell className="text-right">{e.entryCount}</TableCell>
+                          <TableCell><Confirmation entrant={e} /></TableCell>
+                          <TableCell className="text-right">
+                            <ResendButton busyId={busyId} id={e.id} onResend={resend} />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <ul className="divide-y divide-rule border-y border-rule md:hidden">
                   {shown.map(e => (
-                    <TableRow key={e.id}>
-                      <TableCell className="font-semibold">{e.name}</TableCell>
-                      <TableCell>{e.email}</TableCell>
-                      <TableCell className="text-right">{e.entryCount}</TableCell>
-                      <TableCell>
-                        {confirmationStatus(e) === 'sent' && e.confirmation_sent_at ? (
-                          <span className="whitespace-nowrap">Email sent {fmtCT(e.confirmation_sent_at)}</span>
-                        ) : (
-                          <>
-                            <NotSent error={e.confirmation_error} />
-                            {e.confirmation_sent_at && (
-                              <p className="text-xs text-ink-muted">Last sent {fmtCT(e.confirmation_sent_at)}</p>
-                            )}
-                          </>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button variant="outline" disabled={busyId !== null} onClick={() => resend(e.id)}>
-                          {busyId === e.id ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                          Resend
-                        </Button>
-                      </TableCell>
-                    </TableRow>
+                    <li key={e.id} className="space-y-1 py-3">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="min-w-0 font-semibold">{e.name}</p>
+                        <p className="shrink-0 text-ink-muted">{e.entryCount} {e.entryCount === 1 ? 'entry' : 'entries'}</p>
+                      </div>
+                      <p className="break-all">{e.email}</p>
+                      <div><Confirmation entrant={e} /></div>
+                      <div className="pt-1"><ResendButton busyId={busyId} id={e.id} onResend={resend} /></div>
+                    </li>
                   ))}
-                </TableBody>
-              </Table>
+                </ul>
+              </>
             )}
           </>
         )}

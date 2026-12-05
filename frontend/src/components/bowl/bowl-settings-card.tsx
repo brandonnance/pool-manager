@@ -75,7 +75,7 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Public link</p>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="break-all font-semibold">{path}</span>
+            <span className="min-w-0 break-all font-semibold">{path}</span>
             <Button variant="outline" onClick={copy}>
               <Copy className="size-4" />
               Copy link

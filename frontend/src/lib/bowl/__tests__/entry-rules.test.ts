@@ -28,6 +28,41 @@ describe('entry rules', () => {
     expect(openEntriesBlockers(ok, rows2025, new Date(lock))).toEqual(['The first game has already kicked off.'])
   })
 
+  describe('openEntriesBlockers on a phone-sized list', () => {
+    const ok = pool({ playoff_seeds: seeds25 as never, seeds_confirmed: true, lock_at: lock })
+    const noTeams = (n: number) => {
+      let left = n
+      return rows2025.map(r => (r.round === 'bowl' && r.included && !r.voided && left-- > 0 ? { ...r, away_team: null, home_team: null } : r))
+    }
+
+    it('collapses many games without teams into one line, keeping the order of the other lines', () => {
+      const bowlCount = rows2025.filter(r => r.round === 'bowl' && r.included && !r.voided).length
+      const all = noTeams(bowlCount)
+      expect(openEntriesBlockers({ ...ok, seeds_confirmed: false }, all, new Date(lock))).toEqual([
+        `${bowlCount} games don't have both teams yet. Wait for them or drop them.`,
+        'Confirm the 12 playoff seeds.',
+        'The first game has already kicked off.',
+      ])
+    })
+    it('counts exactly the games missing a team', () => {
+      expect(openEntriesBlockers(ok, noTeams(4), T)).toEqual(["4 games don't have both teams yet. Wait for them or drop them."])
+    })
+    it('keeps one line per game for three or fewer', () => {
+      const lines = openEntriesBlockers(ok, noTeams(3), T)
+      expect(lines).toHaveLength(3)
+      for (const l of lines) expect(l).toMatch(/ doesn't have both teams yet\. Wait for it or drop it\.$/)
+    })
+    it('lock_at null with no bowls: only the sync line', () => {
+      expect(openEntriesBlockers({ ...ok, lock_at: null }, [], T)).toEqual(['Sync the schedule from ESPN first.'])
+    })
+    it('lock_at null with included bowls: says no kickoff time, not kicked off', () => {
+      expect(openEntriesBlockers({ ...ok, lock_at: null }, rows2025, T)).toEqual(['No included game has a kickoff time yet.'])
+    })
+    it('lock_at in the past: kicked off', () => {
+      expect(openEntriesBlockers(ok, rows2025, new Date('2026-12-13T00:00:00Z'))).toEqual(['The first game has already kicked off.'])
+    })
+  })
+
   describe('entry sheet', () => {
     const sheet = buildSheet(pool25, 'P', rows2025, 0)
     function good(): SubmissionInput {

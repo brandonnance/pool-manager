@@ -87,14 +87,14 @@ export function BowlSeedsCard({ bowlPool, games, entryCount }: Props) {
             )}
             <ul className="border-t border-rule">
               {NUMBERS.map(n => (
-                <li key={n} className="flex items-center gap-3 border-b border-rule py-1.5">
-                  <span className="w-12 shrink-0 text-sm font-semibold tabular-nums">Seed {n}</span>
+                <li key={n} className="flex items-center gap-3 border-b border-rule py-1">
+                  <span className="w-16 shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">Seed {n}</span>
                   <Select
                     value={picks[n] ?? ''}
                     onValueChange={v => setPicks(p => ({ ...p, [n]: v }))}
                     disabled={readOnly || busy !== null}
                   >
-                    <SelectTrigger className="w-full max-w-sm" aria-label={`Team for seed ${n}`}>
+                    <SelectTrigger className="min-w-0 w-full max-w-sm" aria-label={`Team for seed ${n}`}>
                       <SelectValue placeholder="Choose a team" />
                     </SelectTrigger>
                     <SelectContent>

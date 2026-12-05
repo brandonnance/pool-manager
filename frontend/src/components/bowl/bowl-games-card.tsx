@@ -31,6 +31,48 @@ function fmtCT(iso: string): string {
 
 const teamLabel = (j: BowlGameRow['home_team']) => asTeam(j)?.name ?? 'TBD'
 
+/** Kickoff in Central time, or what we know of it. Shared by the table and the phone list. */
+function Kickoff({ game }: { game: BowlGameRow }) {
+  if (!game.kickoff_at) return <span className="text-ink-muted">Time TBD</span>
+  if (game.kickoff_tbd) return <>{fmtDayCT(game.kickoff_at)} <span className="text-ink-muted">time TBD</span></>
+  return <>{fmtCT(game.kickoff_at)}</>
+}
+
+function PendingChange() {
+  return (
+    <span className="ml-2 inline-block rounded-sm border border-field bg-paper-shade px-1.5 py-0.5 text-xs font-semibold">
+      Change pending
+    </span>
+  )
+}
+
+interface IncludeProps {
+  game: BowlGameRow
+  canToggle: boolean
+  locked: boolean
+  lockReason: string
+  pending: boolean
+  onToggle: (game: BowlGameRow, included: boolean) => void
+}
+
+/** The Include checkbox (44x44 tap area) for a bowl, or the "In" badge for a playoff row. */
+function IncludeControl({ game, canToggle, locked, lockReason, pending, onToggle }: IncludeProps) {
+  if (!canToggle) return <span className="block px-2 text-center text-ink-muted">In</span>
+  return (
+    <label
+      className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center"
+      title={locked ? lockReason : undefined}
+    >
+      <Checkbox
+        checked={game.included}
+        disabled={locked || pending}
+        onCheckedChange={v => onToggle(game, v === true)}
+        aria-label={`Include ${game.name}`}
+      />
+    </label>
+  )
+}
+
 async function postJson(url: string, body: unknown): Promise<{ ok: boolean; data: { error?: string } }> {
   const res = await fetch(url, {
     method: 'POST',
@@ -87,46 +129,49 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     }
   }
 
-  const row = (g: BowlGameRow, canToggle: boolean) => (
+  const include = (g: BowlGameRow, canToggle: boolean) => (
+    <IncludeControl
+      game={g}
+      canToggle={canToggle}
+      locked={locked}
+      lockReason={lockReason}
+      pending={togglingId === g.id}
+      onToggle={toggle}
+    />
+  )
+
+  // One list of rows feeds both layouts: a table from md up, stacked rows below.
+  const rows = [...bowls.map(g => ({ g, canToggle: true })), ...playoff.map(g => ({ g, canToggle: false }))]
+
+  const tableRow = ({ g, canToggle }: (typeof rows)[number]) => (
     <tr key={g.id} className="border-t border-rule align-top">
-      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-        {!g.kickoff_at ? (
-          <span className="text-ink-muted">Time TBD</span>
-        ) : g.kickoff_tbd ? (
-          <>{fmtDayCT(g.kickoff_at)} <span className="text-ink-muted">time TBD</span></>
-        ) : (
-          fmtCT(g.kickoff_at)
-        )}
-      </td>
+      <td className="whitespace-nowrap px-3 py-2 tabular-nums"><Kickoff game={g} /></td>
       <td className="px-3 py-2 font-semibold">
         {g.name}
-        {g.pending_change && (
-          <span className="ml-2 inline-block rounded-sm border border-field bg-paper-shade px-1.5 py-0.5 text-xs font-semibold">
-            Change pending
-          </span>
-        )}
+        {g.pending_change && <PendingChange />}
       </td>
       <td className="px-3 py-2">{teamLabel(g.away_team)}</td>
       <td className="px-3 py-2">{teamLabel(g.home_team)}</td>
       <td className="whitespace-nowrap px-3 py-2 text-ink-muted">{g.odds_details ?? '—'}</td>
-      <td className="px-1 py-0">
-        {canToggle ? (
-          <label
-            className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center"
-            title={locked ? lockReason : undefined}
-          >
-            <Checkbox
-              checked={g.included}
-              disabled={locked || togglingId === g.id}
-              onCheckedChange={v => toggle(g, v === true)}
-              aria-label={`Include ${g.name}`}
-            />
-          </label>
-        ) : (
-          <span className="block px-2 text-center text-ink-muted">In</span>
-        )}
-      </td>
+      <td className="px-1 py-0">{include(g, canToggle)}</td>
     </tr>
+  )
+
+  const listRow = ({ g, canToggle }: (typeof rows)[number]) => (
+    <li key={g.id} className="py-1">
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 font-semibold">
+          {g.name}
+          {g.pending_change && <PendingChange />}
+        </p>
+        <div className="shrink-0">{include(g, canToggle)}</div>
+      </div>
+      <p className="tabular-nums"><Kickoff game={g} /></p>
+      <p className="text-ink-muted">
+        {teamLabel(g.away_team)} at {teamLabel(g.home_team)}
+        {g.odds_details && <> · {g.odds_details}</>}
+      </p>
+    </li>
   )
 
   return (
@@ -157,24 +202,24 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         {games.length === 0 ? (
           <p className="text-sm text-ink-muted">No games yet. Press Sync from ESPN to load the postseason.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[40rem] text-left text-sm">
-              <thead className="bg-paper-shade text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                <tr>
-                  <th className="px-3 py-2">Kickoff</th>
-                  <th className="px-3 py-2">Game</th>
-                  <th className="px-3 py-2">Away</th>
-                  <th className="px-3 py-2">Home</th>
-                  <th className="px-3 py-2">Line</th>
-                  <th className="px-3 py-2 text-center">Include</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bowls.map(g => row(g, true))}
-                {playoff.map(g => row(g, false))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[40rem] text-left text-sm">
+                <thead className="bg-paper-shade text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  <tr>
+                    <th className="px-3 py-2">Kickoff</th>
+                    <th className="px-3 py-2">Game</th>
+                    <th className="px-3 py-2">Away</th>
+                    <th className="px-3 py-2">Home</th>
+                    <th className="px-3 py-2">Line</th>
+                    <th className="px-3 py-2 text-center">Include</th>
+                  </tr>
+                </thead>
+                <tbody>{rows.map(tableRow)}</tbody>
+              </table>
+            </div>
+            <ul className="divide-y divide-rule border-y border-rule text-sm md:hidden">{rows.map(listRow)}</ul>
+          </>
         )}
       </CardContent>
     </Card>

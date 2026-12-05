@@ -26,10 +26,11 @@ export function openEntriesBlockers(pool: BowlPoolRow, games: BowlGameRow[], now
   const bowls = games.filter(g => g.round === 'bowl' && g.included && !g.voided)
 
   if (bowls.length === 0) blockers.push('Sync the schedule from ESPN first.')
-  for (const g of bowls) {
-    if (!g.home_team || !g.away_team) {
-      blockers.push(`${g.name} doesn't have both teams yet. Wait for it or drop it.`)
-    }
+  const noTeams = bowls.filter(g => !g.home_team || !g.away_team)
+  if (noTeams.length > 3) {
+    blockers.push(`${noTeams.length} games don't have both teams yet. Wait for them or drop them.`)
+  } else {
+    for (const g of noTeams) blockers.push(`${g.name} doesn't have both teams yet. Wait for it or drop it.`)
   }
 
   if (!seedsComplete(asSeeds(pool.playoff_seeds))) {
@@ -38,7 +39,9 @@ export function openEntriesBlockers(pool: BowlPoolRow, games: BowlGameRow[], now
     blockers.push('Confirm the 12 playoff seeds.')
   }
 
-  if (!pool.lock_at || now.getTime() >= Date.parse(pool.lock_at)) {
+  if (!pool.lock_at) {
+    if (bowls.length > 0) blockers.push('No included game has a kickoff time yet.')
+  } else if (now.getTime() >= Date.parse(pool.lock_at)) {
     blockers.push('The first game has already kicked off.')
   }
   return blockers
