@@ -1,15 +1,24 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { extractSeeds } from '../espn'
-import { planSync, shouldLazySync } from '../sync'
+import { planSync, shouldLazySync, type BowlGameRow } from '../sync'
 import { syncBowlPool, lazySyncBowlPool } from '../server'
+import type { TeamSnap } from '../bracket'
 import fx25 from './fixtures/espn-postseason-2025-final.json'
-import { y25, y26, NOW, pool, apply, rows2025, recordingAdmin } from './helpers'
+import { y25, y26, NOW, pool, pool25, apply, rows2025, recordingAdmin } from './helpers'
 
 const someRow = rows2025[0]
 
+const POP_TARTS = '401778319' // Pop-Tarts Bowl: GT (away) at BYU (home), final
+const popRow = rows2025.find(r => r.espn_event_id === POP_TARTS)!
+const popEspn = y25.find(g => g.espn_event_id === POP_TARTS)!
+const OTHER: TeamSnap = { id: '999', abbr: 'XXX', name: 'Other', rank: null, logo: null }
+const OLD_PENDING = { kind: 'team_change', home_team: null, away_team: OTHER, detected_at: '2026-12-01T00:00:00.000Z' }
+const withPop = (over: Partial<BowlGameRow>) => rows2025.map(r => (r.id === popRow.id ? { ...r, ...over } : r))
+const popUpdate = (plan: ReturnType<typeof planSync>) => plan.updates.find(u => u.id === popRow.id)!.patch
+
 describe('planSync', () => {
   it('first sync before selection (2026)', () => {
-    const plan = planSync(pool({ season_year: 2026 }), [], y26, NOW)
+    const plan = planSync(pool({ season_year: 2026 }), [], y26, NOW, 0)
     expect(plan.inserts).toHaveLength(48) // 37 bowls + 11 slot rows
     expect(plan.inserts.filter(r => r.bracket_slot)).toHaveLength(11)
     expect(plan.inserts.find(r => r.bracket_slot === 'F')).toMatchObject({ espn_event_id: '401874322' })
@@ -18,43 +27,138 @@ describe('planSync', () => {
     expect(plan.lockAt).toBe('2026-12-12T17:00:00.000Z')
   })
   it('first sync with a full bracket (2025) attaches every slot', () => {
-    const bySlot = Object.fromEntries(planSync(pool(), [], y25, NOW).inserts.filter(r => r.bracket_slot).map(r => [r.bracket_slot, r.espn_event_id]))
+    const bySlot = Object.fromEntries(planSync(pool(), [], y25, NOW, 0).inserts.filter(r => r.bracket_slot).map(r => [r.bracket_slot, r.espn_event_id]))
     expect(bySlot).toEqual({ R1A:'401779840', R1B:'401779841', R1C:'401779842', R1D:'401779843',
       QFA:'401769072', QFB:'401769070', QFC:'401769073', QFD:'401769071', SFA:'401769074', SFB:'401769075', F:'401769076' })
   })
   it('second identical sync changes no teams and inserts nothing', () => {
-    const first = planSync(pool(), [], y25, NOW)
+    const first = planSync(pool(), [], y25, NOW, 0)
     expect(first.seeds).toEqual(extractSeeds(y25)); expect(first.lockAt).not.toBeNull()
     const rows = apply(first, [])
-    const again = planSync(pool({ playoff_seeds: first.seeds as never, lock_at: first.lockAt }), rows, y25, NOW)
+    const again = planSync(pool({ playoff_seeds: first.seeds as never, lock_at: first.lockAt }), rows, y25, NOW, 0)
     expect(again.inserts).toHaveLength(0)
     expect(again.updates.every(u => u.patch.pending_change == null)).toBe(true)
     expect(again.seeds).toBeNull(); expect(again.lockAt).toBeNull() // the pool already holds both
   })
-  it('TBD → known fills in; known → different is held as pending', () => {
-    const rows = apply(planSync(pool(), [], y25, NOW), [])
-    const g = rows.find(r => r.espn_event_id === '401778319')! // Pop-Tarts: GT (away) v BYU (home)
-    const tbd = rows.map(r => r.id === g.id ? { ...r, away_team: null } : r)
-    expect(planSync(pool(), tbd, y25, NOW).updates.find(u => u.id === g.id)!.patch.away_team).toMatchObject({ abbr: 'GT' })
-    const swapped = rows.map(r => r.id === g.id ? { ...r, away_team: { id: '999', abbr: 'XXX', name: 'Other', rank: null, logo: null } } : r)
-    const u = planSync(pool(), swapped, y25, NOW).updates.find(u => u.id === g.id)!
-    expect(u.patch.away_team).toBeUndefined(); expect(u.patch.home_team).toBeUndefined()
-    expect(u.patch.pending_change).toMatchObject({ kind: 'team_change', away_team: { abbr: 'GT' } })
-    expect(u.patch.home_score).toBe(25) // scores still sync
+  it('TBD → known fills in; once an entry exists, known → different is held as pending', () => {
+    const tbd = withPop({ away_team: null })
+    expect(popUpdate(planSync(pool(), tbd, y25, NOW, 1)).away_team).toMatchObject({ abbr: 'GT' })
+    const u = popUpdate(planSync(pool(), withPop({ away_team: OTHER as never }), y25, NOW, 1))
+    expect(u.away_team).toBeUndefined(); expect(u.home_team).toBeUndefined()
+    expect(u.pending_change).toMatchObject({ kind: 'team_change', away_team: { abbr: 'GT' } })
+    expect(u.home_score).toBe(25) // scores still sync
   })
-  it('canceled is held as pending; a known line survives a sync without one', () => {
-    const rows = apply(planSync(pool(), [], y25, NOW), []).map(r => ({ ...r, odds_details: 'BYU -3', odds_provider: 'DraftKings' }))
-    const canceled = y25.map(g => g.espn_event_id === '401778319' ? { ...g, canceled: true } : g)
-    const u = planSync(pool(), rows, canceled, NOW).updates.find(u => u.id === rows.find(r => r.espn_event_id === '401778319')!.id)!
-    expect(u.patch.pending_change).toMatchObject({ kind: 'canceled' })
-    expect('odds_details' in u.patch).toBe(false)
+  it('canceled is held as pending, even with no entries; a known line survives a sync without one', () => {
+    const rows = rows2025.map(r => ({ ...r, odds_details: 'BYU -3', odds_provider: 'DraftKings' }))
+    const canceled = y25.map(g => g.espn_event_id === POP_TARTS ? { ...g, canceled: true } : g)
+    const u = popUpdate(planSync(pool(), rows, canceled, NOW, 0))
+    expect(u.pending_change).toMatchObject({ kind: 'canceled' })
+    expect('odds_details' in u).toBe(false)
   })
   it('lock ignores excluded games and respects the override', () => {
-    const rows = apply(planSync(pool({ season_year: 2026 }), [], y26, NOW), [])
+    const rows = apply(planSync(pool({ season_year: 2026 }), [], y26, NOW, 0), [])
     const dropped = rows.map(r => r.espn_event_id === '401874421' ? { ...r, included: false } : r) // Celebration Bowl
-    expect(planSync(pool({ season_year: 2026 }), dropped, y26, NOW).lockAt).toBe('2026-12-15T22:30:00.000Z')
-    expect(planSync(pool({ season_year: 2026, lock_at_override: true }), dropped, y26, NOW).lockAt).toBeNull()
-    expect(planSync(pool({ season_year: 2026, lock_at: '2026-12-12T17:00:00+00:00' }), rows, y26, NOW).lockAt).toBeNull() // same instant, Postgres spelling
+    expect(planSync(pool({ season_year: 2026 }), dropped, y26, NOW, 0).lockAt).toBe('2026-12-15T22:30:00.000Z')
+    expect(planSync(pool({ season_year: 2026, lock_at_override: true }), dropped, y26, NOW, 0).lockAt).toBeNull()
+    expect(planSync(pool({ season_year: 2026, lock_at: '2026-12-12T17:00:00+00:00' }), rows, y26, NOW, 0).lockAt).toBeNull() // same instant, Postgres spelling
+  })
+})
+
+describe('planSync: a bowl ESPN adds later', () => {
+  // The earliest 2025 bowl, as if ESPN had only just listed it.
+  const earliest = [...y25].filter(g => g.round === 'bowl').sort((a, b) => Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at))[0]
+  const existing = rows2025.filter(r => r.espn_event_id !== earliest.espn_event_id)
+  const restLock = existing
+    .filter(r => r.included && r.kickoff_at)
+    .map(r => r.kickoff_at!)
+    .sort((a, b) => Date.parse(a) - Date.parse(b))[0]
+  const plan = (over: Parameters<typeof pool>[0], entryCount: number) =>
+    planSync(pool({ ...over, lock_at: restLock }), existing, y25, NOW, entryCount)
+  const insertOf = (p: ReturnType<typeof planSync>) => p.inserts.find(i => i.espn_event_id === earliest.espn_event_id)!
+
+  it('comes in dropped while entries are open, even with no entries yet, and does not move the lock', () => {
+    const p = plan({ entries_open: true }, 0)
+    expect(insertOf(p).included).toBe(false)
+    expect(p.lockAt).toBeNull()
+  })
+  it('comes in dropped once an entry exists, even with entries closed', () => {
+    expect(insertOf(plan({ entries_open: false }, 1)).included).toBe(false)
+  })
+  it('comes in included while entries are closed and there are none, and sets the lock', () => {
+    const p = plan({ entries_open: false }, 0)
+    expect(insertOf(p).included).toBe(true)
+    expect(p.lockAt).toBe(earliest.kickoff_at)
+  })
+})
+
+describe('planSync: team changes', () => {
+  it('with no entries, a changed team is applied: the row takes ESPN\'s teams and an older pending is cleared', () => {
+    const u = popUpdate(planSync(pool(), withPop({ away_team: OTHER as never, pending_change: OLD_PENDING as never }), y25, NOW, 0))
+    expect(u.away_team).toEqual(popEspn.away_team)
+    expect(u.home_team).toEqual(popEspn.home_team)
+    expect(u.pending_change).toBeNull()
+  })
+  it('with no entries, a team ESPN turns back to TBD is applied too', () => {
+    const tbd = y25.map(g => (g.espn_event_id === POP_TARTS ? { ...g, away_team: null } : g))
+    const u = popUpdate(planSync(pool(), rows2025, tbd, NOW, 0))
+    expect(u.away_team).toBeNull()
+    expect(u.pending_change).toBeNull()
+  })
+  it('with one entry, the change is held as pending exactly as before (teams untouched, first detection kept)', () => {
+    const u = popUpdate(planSync(pool(), withPop({ away_team: OTHER as never, pending_change: OLD_PENDING as never }), y25, NOW, 1))
+    expect(u.away_team).toBeUndefined(); expect(u.home_team).toBeUndefined()
+    expect(u.pending_change).toEqual({ kind: 'team_change', home_team: popEspn.home_team, away_team: popEspn.away_team, detected_at: OLD_PENDING.detected_at })
+  })
+  it('a home/away flip of the same two teams is applied with entries in, and the scores land on the right sides', () => {
+    const flipped = withPop({ home_team: popRow.away_team, away_team: popRow.home_team, pending_change: OLD_PENDING as never })
+    const u = popUpdate(planSync(pool(), flipped, y25, NOW, 5))
+    expect(u.home_team).toEqual(popEspn.home_team)
+    expect(u.away_team).toEqual(popEspn.away_team)
+    expect(u.home_score).toBe(popEspn.home_score)
+    expect(u.away_score).toBe(popEspn.away_score)
+    expect(u.pending_change).toBeNull()
+    const after = apply({ inserts: [], updates: [{ id: popRow.id, patch: u }], seeds: null, lockAt: null }, flipped).find(r => r.id === popRow.id)!
+    expect((after.home_team as unknown as TeamSnap).abbr).toBe('BYU')
+    expect(after.home_score).toBe(25)
+  })
+  it('a flip is only the same two known teams: one known team moving sides is still held once entries exist', () => {
+    const oneSided = withPop({ home_team: popRow.away_team, away_team: null })
+    expect(popUpdate(planSync(pool(), oneSided, y25, NOW, 1)).pending_change).toMatchObject({ kind: 'team_change' })
+  })
+  it('a cancellation is not applied, even with no entries: teams stay and it is held', () => {
+    const canceled = y25.map(g => (g.espn_event_id === POP_TARTS ? { ...g, canceled: true } : g))
+    const u = popUpdate(planSync(pool(), withPop({ away_team: OTHER as never }), canceled, NOW, 0))
+    expect(u.away_team).toBeUndefined(); expect(u.home_team).toBeUndefined()
+    expect(u.pending_change).toMatchObject({ kind: 'canceled' })
+  })
+})
+
+describe('planSync: attaching an ESPN event to an existing empty slot row', () => {
+  const SFA_EVENT = '401769074'
+  const sfa = rows2025.find(r => r.bracket_slot === 'SFA')!
+  // The SFA row as the first sync left it: no event yet (the teams were TBD then).
+  const existing = rows2025.map(r => r.id === sfa.id
+    ? { ...r, espn_event_id: null, name: 'Semifinal', kickoff_at: null, home_team: null, away_team: null, home_score: null, away_score: null, status: 'scheduled', pending_change: null }
+    : r)
+  const plan = planSync(pool25, existing, y25, NOW, 3)
+
+  it('updates the row in place: no second row, the event attached, ESPN\'s name and kickoff, nothing pending', () => {
+    expect(plan.inserts).toHaveLength(0)
+    const u = plan.updates.filter(x => x.patch.espn_event_id === SFA_EVENT)
+    expect(u).toHaveLength(1)
+    expect(u[0].id).toBe(sfa.id)
+    expect(u[0].patch).toMatchObject({ espn_event_id: SFA_EVENT, name: sfa.name, kickoff_at: sfa.kickoff_at, pending_change: null })
+    const after = apply(plan, existing)
+    expect(after).toHaveLength(existing.length)
+    expect(after.filter(r => r.bracket_slot === 'SFA')).toHaveLength(1)
+    expect(after.filter(r => r.espn_event_id === SFA_EVENT)).toHaveLength(1)
+    expect(after.find(r => r.id === sfa.id)!.pending_change).toBeNull()
+  })
+
+  it('leaves alone a slot row ESPN has already attached', () => {
+    const again = planSync(pool25, apply(plan, existing), y25, NOW, 3)
+    expect(again.inserts).toHaveLength(0)
+    expect(again.updates.filter(x => x.patch.espn_event_id !== undefined)).toHaveLength(0)
   })
 })
 
@@ -62,7 +166,7 @@ describe('insert shape', () => {
   it.each([['2026', pool({ season_year: 2026 }), y26], ['2025', pool(), y25]] as const)(
     '%s first sync: every insert carries the same keys',
     (_label, p, mapped) => {
-      const { inserts } = planSync(p, [], mapped, NOW)
+      const { inserts } = planSync(p, [], mapped, NOW, 0)
       const keySets = new Set(inserts.map(r => Object.keys(r).sort().join(',')))
       expect(keySets.size).toBe(1)
       expect(inserts.every(r => r.included != null && r.kickoff_tbd != null && r.status != null)).toBe(true)
@@ -72,24 +176,61 @@ describe('insert shape', () => {
 
 describe('syncBowlPool', () => {
   afterEach(() => vi.restoreAllMocks())
+  const espn = { fetch: async () => ({ events: fx25.events }) }
+
   it('a database error is reported by its message', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const message = 'relation "bowl_games" does not exist'
     const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: [], gamesError: { message } })
-    const r2 = await syncBowlPool(stub as never, 'p1', { fetch: async () => ({ events: fx25.events }) })
+    const r2 = await syncBowlPool(stub as never, 'p1', espn)
     expect(r2).toEqual({ ok: false, error: message })
-    expect(stub.writes.at(-1)).toEqual({ table: 'bowl_pools', op: 'update', values: { last_sync_error: message } })
+    expect(stub.writes.at(-1)).toEqual({ table: 'bowl_pools', op: 'update', values: { last_sync_error: message }, where: { id: 'p1' } })
+  })
+  it('a failed entry count stops the sync before it writes any game', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const message = 'could not count entries'
+    const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: rows2025, entriesError: { message } })
+    expect(await syncBowlPool(stub as never, 'p1', espn)).toEqual({ ok: false, error: message })
+    expect(stub.writes.every(w => w.table === 'bowl_pools')).toBe(true)
   })
   it('ESPN failure touches nothing but the error field', async () => {
     const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: [someRow] })
     const r = await syncBowlPool(stub as never, 'p1', { fetch: async () => { throw new Error('ESPN 503 Service Unavailable') } })
     expect(r).toEqual({ ok: false, error: 'ESPN 503 Service Unavailable' })
-    expect(stub.writes).toEqual([{ table: 'bowl_pools', op: 'update', values: { last_sync_error: 'ESPN 503 Service Unavailable' } }])
+    expect(stub.writes).toEqual([{ table: 'bowl_pools', op: 'update', values: { last_sync_error: 'ESPN 503 Service Unavailable' }, where: { id: 'p1' } }])
   })
   it('an empty ESPN response is a failure, not a wipe', async () => {
     const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: [someRow] })
     const r = await syncBowlPool(stub as never, 'p1', { fetch: async () => ({ events: [] }) })
     expect(r.ok).toBe(false); expect(stub.writes.every(w => w.table === 'bowl_pools')).toBe(true)
+  })
+  it('decides team changes from the pool\'s real entry count', async () => {
+    const games = withPop({ away_team: OTHER as never })
+    const gameWrite = (stub: ReturnType<typeof recordingAdmin>) =>
+      stub.writes.find(w => w.table === 'bowl_games' && w.where.id === popRow.id)!.values as Record<string, unknown>
+    const none = recordingAdmin({ pool: pool25, games, entryCount: 0 })
+    await syncBowlPool(none as never, pool25.id, espn)
+    expect(gameWrite(none)).toMatchObject({ away_team: popEspn.away_team, pending_change: null })
+    const some = recordingAdmin({ pool: pool25, games, entryCount: 2 })
+    await syncBowlPool(some as never, pool25.id, espn)
+    expect(gameWrite(some)).toMatchObject({ pending_change: { kind: 'team_change' } })
+    expect(gameWrite(some)).not.toHaveProperty('away_team')
+  })
+  it('writes followed seeds only while they are unconfirmed, in the same statement as that check', async () => {
+    const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: rows2025 })
+    expect(await syncBowlPool(stub as never, 'p1', espn)).toMatchObject({ ok: true })
+    const poolWrites = stub.writes.filter(w => w.table === 'bowl_pools')
+    const seedWrites = poolWrites.filter(w => 'playoff_seeds' in (w.values as object))
+    expect(seedWrites).toEqual([
+      { table: 'bowl_pools', op: 'update', values: { playoff_seeds: extractSeeds(y25) }, where: { id: 'p1', seeds_confirmed: false } },
+    ])
+    // The rest of the pool's sync state is written whatever the seeds' state.
+    expect(poolWrites.find(w => 'last_synced_at' in (w.values as object))!.where).toEqual({ id: 'p1' })
+  })
+  it('writes no seeds once they are confirmed', async () => {
+    const stub = recordingAdmin({ pool: pool25, games: rows2025 })
+    await syncBowlPool(stub as never, pool25.id, espn)
+    expect(stub.writes.some(w => 'playoff_seeds' in (w.values as object))).toBe(false)
   })
   it('shouldLazySync', () => {
     const at = (min: number) => new Date(Date.parse('2026-12-08T12:00:00Z') + min * 60_000)

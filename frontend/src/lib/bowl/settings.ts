@@ -12,6 +12,18 @@ export function bowlSeasonYear(now: Date): number {
 }
 
 export const ENTRIES_LOCKED_ERROR = "Games can't be added or dropped once entries are in."
+export const ENTRIES_OPEN_ERROR = 'Close entries first to change which games count.'
+
+/**
+ * Why the games that count can't be changed right now, or null when they can: not once any
+ * entry exists, and not while entries are open (a sheet in use must not change under people).
+ * The one rule behind the settings route's refusal and the schedule card's disabled Include boxes.
+ */
+export function includeLockReason(pool: Pick<BowlPoolRow, 'entries_open'>, entryCount: number): string | null {
+  if (entryCount > 0) return ENTRIES_LOCKED_ERROR
+  if (pool.entries_open) return ENTRIES_OPEN_ERROR
+  return null
+}
 
 export type SetIncludedPlan =
   | { ok: false; status: number; error: string }
@@ -20,11 +32,11 @@ export type SetIncludedPlan =
 
 /**
  * Decide a commissioner's include/exclude toggle. Bowl rows only (playoff rows are always in),
- * refused once any entry exists, and the lock time follows the earliest included kickoff
- * unless the commissioner has overridden it.
+ * refused once any entry exists or while entries are open, and the lock time follows the
+ * earliest included kickoff unless the commissioner has overridden it.
  */
 export function planSetIncluded(args: {
-  pool: Pick<BowlPoolRow, 'lock_at_override'>
+  pool: Pick<BowlPoolRow, 'lock_at_override' | 'entries_open'>
   games: Array<Pick<BowlGameRow, 'id' | 'round' | 'included' | 'voided' | 'kickoff_at'>>
   gameId: string
   included: boolean
@@ -33,7 +45,8 @@ export function planSetIncluded(args: {
   const game = args.games.find(g => g.id === args.gameId)
   if (!game) return { ok: false, status: 404, error: 'Game not found' }
   if (game.round !== 'bowl') return { ok: false, status: 400, error: 'Only bowl games can be included or dropped' }
-  if (args.entryCount > 0) return { ok: false, status: 409, error: ENTRIES_LOCKED_ERROR }
+  const locked = includeLockReason(args.pool, args.entryCount)
+  if (locked) return { ok: false, status: 409, error: locked }
   if (args.pool.lock_at_override) return { ok: true, lockAt: undefined }
   const after = args.games.map(g => (g.id === args.gameId ? { ...g, included: args.included } : g))
   return { ok: true, lockAt: earliestIncludedKickoff(after) }

@@ -104,9 +104,14 @@ export async function syncBowlPool(
       return { ok: false, error }
     }
 
-    const { data: existing, error: loadErr } = await admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId)
+    const [{ data: existing, error: loadErr }, { count, error: countErr }] = await Promise.all([
+      admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId),
+      admin.from('bowl_entries').select('id', { count: 'exact', head: true }).eq('bowl_pool_id', bowlPoolId),
+    ])
     if (loadErr) throw new Error(errorMessage(loadErr))
-    const plan = planSync(pool, existing ?? [], mapped, now)
+    // The entry count decides whether a team change is applied or held: no count, no sync.
+    if (countErr) throw new Error(errorMessage(countErr))
+    const plan = planSync(pool, existing ?? [], mapped, now, count ?? 0)
 
     if (plan.inserts.length > 0) {
       const { error } = await admin.from('bowl_games').insert(plan.inserts, { defaultToNull: false })
@@ -117,11 +122,21 @@ export async function syncBowlPool(
       if (error) throw new Error(errorMessage(error))
     }
 
+    // Seeds follow ESPN only until the commissioner confirms them. The check rides on the update
+    // itself, so a confirmation that lands while this sync runs is never overwritten.
+    if (plan.seeds) {
+      const { error: seedsErr } = await admin
+        .from('bowl_pools')
+        .update({ playoff_seeds: plan.seeds as unknown as Json })
+        .eq('id', bowlPoolId)
+        .eq('seeds_confirmed', false)
+      if (seedsErr) throw new Error(errorMessage(seedsErr))
+    }
+
     const poolPatch: Database['public']['Tables']['bowl_pools']['Update'] = {
       last_synced_at: now.toISOString(),
       last_sync_error: null,
     }
-    if (plan.seeds) poolPatch.playoff_seeds = plan.seeds as unknown as Json
     if (plan.lockAt) poolPatch.lock_at = plan.lockAt
     const { error: poolErr } = await admin.from('bowl_pools').update(poolPatch).eq('id', bowlPoolId)
     if (poolErr) throw new Error(errorMessage(poolErr))

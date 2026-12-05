@@ -47,14 +47,28 @@ export function apply(plan: SyncPlan, existing: BowlGameRow[]): BowlGameRow[] {
   return [...patched, ...added]
 }
 
-export const rows2025 = apply(planSync(pool(), [], y25, NOW), [])
+export const rows2025 = apply(planSync(pool(), [], y25, NOW, 0), [])
 export const seeds25 = extractSeeds(y25) as Seeds
 export const pool25 = pool({ playoff_seeds: seeds25 as never, seeds_confirmed: true, lock_at: '2026-12-12T17:00:00.000Z' })
 
-type Write = { table: string; op: 'update' | 'insert'; values: unknown }
+/**
+ * The eleven playoff slot rows as the first sync makes them before ESPN has put a game in any
+ * slot: placeholder names, no event, no kickoff, no teams. Ids are `slot-<slot>`.
+ */
+export const placeholderSlotRows: BowlGameRow[] = apply(planSync(pool(), [], [], NOW, 0), [])
+  .map(r => ({ ...r, id: `slot-${r.bracket_slot}` }))
 
-/** Hand-rolled fake of just the Supabase calls server.ts makes. Records every write. */
-export function recordingAdmin(opts: { pool: BowlPoolRow; games: BowlGameRow[]; claimWins?: boolean; gamesError?: { message: string } }) {
+/** The 2025 bowls with every playoff slot still a placeholder. */
+export const rowsPlaceholders = [...rows2025.filter(r => r.round === 'bowl'), ...placeholderSlotRows]
+
+type Write = { table: string; op: 'update' | 'insert'; values: unknown; where: Record<string, unknown> }
+
+/** Hand-rolled fake of just the Supabase calls server.ts makes. Records every write and its `eq` filters. */
+export function recordingAdmin(opts: {
+  pool: BowlPoolRow; games: BowlGameRow[]; claimWins?: boolean; gamesError?: { message: string }
+  /** What a count of bowl_entries returns (0 when not given). */
+  entryCount?: number; entriesError?: { message: string }
+}) {
   const writes: Write[] = []
   const rowsFor = (table: string) => (table === 'bowl_pools' ? opts.pool : table === 'bowl_games' ? opts.games : null)
   return {
@@ -62,12 +76,13 @@ export function recordingAdmin(opts: { pool: BowlPoolRow; games: BowlGameRow[]; 
     from(table: string) {
       let op: 'select' | 'update' | 'insert' = 'select'
       let values: unknown
-      const record = () => { if (op !== 'select') writes.push({ table, op, values }) }
+      const where: Record<string, unknown> = {}
+      const record = () => { if (op !== 'select') writes.push({ table, op, values, where }) }
       const b = {
         select() { return b },
         update(v: unknown) { op = 'update'; values = v; return b },
         insert(v: unknown) { op = 'insert'; values = v; return b },
-        eq() { return b },
+        eq(col: string, val: unknown) { where[col] = val; return b },
         or() { return b },
         order() { return b },
         single: async () => ({ data: rowsFor(table), error: null }),
@@ -80,6 +95,10 @@ export function recordingAdmin(opts: { pool: BowlPoolRow; games: BowlGameRow[]; 
           record()
           if (op === 'select' && table === 'bowl_games' && opts.gamesError) {
             return Promise.resolve({ data: null, error: opts.gamesError }).then(resolve)
+          }
+          if (op === 'select' && table === 'bowl_entries') {
+            const res = opts.entriesError ? { count: null, error: opts.entriesError } : { count: opts.entryCount ?? 0, error: null }
+            return Promise.resolve(res).then(resolve)
           }
           return Promise.resolve(op === 'select' ? { data: rowsFor(table), error: null } : { error: null }).then(resolve)
         },

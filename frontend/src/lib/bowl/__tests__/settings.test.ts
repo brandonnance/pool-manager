@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  bowlSeasonYear, planSetIncluded, ENTRIES_LOCKED_ERROR, planSetSeeds, planConfirmSeeds, planOpenEntries,
+  bowlSeasonYear, planSetIncluded, includeLockReason, ENTRIES_LOCKED_ERROR, ENTRIES_OPEN_ERROR, planSetSeeds, planConfirmSeeds, planOpenEntries,
   SEEDS_LOCKED_ERROR, SEEDS_INCOMPLETE_ERROR, SEEDS_OPEN_ERROR, SEEDS_CHANGED_ERROR,
 } from '../settings'
 import { pool, rows2025, seeds25, pool25 } from './helpers'
@@ -24,9 +24,31 @@ const games = [
   g('b', { kickoff_at: '2026-12-15T22:30:00+00:00' }),
   g('f', { round: 'final', kickoff_at: '2027-01-19T00:30:00+00:00' }),
 ]
-const base = { pool: { lock_at_override: false }, games, entryCount: 0 }
+const base = { pool: { lock_at_override: false, entries_open: false }, games, entryCount: 0 }
+
+describe('includeLockReason', () => {
+  it('is null only while entries are closed and there are none', () => {
+    expect(includeLockReason({ entries_open: false }, 0)).toBeNull()
+    expect(includeLockReason({ entries_open: true }, 0)).toBe(ENTRIES_OPEN_ERROR)
+    expect(includeLockReason({ entries_open: false }, 1)).toBe(ENTRIES_LOCKED_ERROR)
+    expect(includeLockReason({ entries_open: true }, 3)).toBe(ENTRIES_LOCKED_ERROR) // the entries-exist reason wins
+  })
+  it('says what to do while entries are open', () => {
+    expect(ENTRIES_OPEN_ERROR).toBe('Close entries first to change which games count.')
+  })
+})
 
 describe('planSetIncluded', () => {
+  it('is refused with 409 while entries are open, even with no entries, in either direction', () => {
+    const open = { ...base, pool: { lock_at_override: false, entries_open: true } }
+    expect(planSetIncluded({ ...open, gameId: 'a', included: false })).toEqual({ ok: false, status: 409, error: ENTRIES_OPEN_ERROR })
+    const dropped = games.map(x => (x.id === 'a' ? { ...x, included: false } : x))
+    expect(planSetIncluded({ ...open, games: dropped, gameId: 'a', included: true })).toEqual({ ok: false, status: 409, error: ENTRIES_OPEN_ERROR })
+  })
+  it('the entries-exist 409 wins when entries are also open', () => {
+    expect(planSetIncluded({ ...base, pool: { lock_at_override: false, entries_open: true }, entryCount: 2, gameId: 'a', included: false }))
+      .toEqual({ ok: false, status: 409, error: ENTRIES_LOCKED_ERROR })
+  })
   it('drops the earliest game and moves the lock to the next kickoff', () => {
     expect(planSetIncluded({ ...base, gameId: 'a', included: false })).toEqual({ ok: true, lockAt: '2026-12-15T22:30:00+00:00' })
   })
@@ -41,7 +63,7 @@ describe('planSetIncluded', () => {
     expect(planSetIncluded({ ...base, entryCount: 1, gameId: 'a', included: false })).toEqual({ ok: false, status: 409, error: ENTRIES_LOCKED_ERROR })
   })
   it('leaves lock_at alone under an override', () => {
-    expect(planSetIncluded({ ...base, pool: { lock_at_override: true }, gameId: 'a', included: false })).toEqual({ ok: true, lockAt: undefined })
+    expect(planSetIncluded({ ...base, pool: { lock_at_override: true, entries_open: false }, gameId: 'a', included: false })).toEqual({ ok: true, lockAt: undefined })
   })
   it('404s an unknown game', () => {
     expect(planSetIncluded({ ...base, gameId: 'zzz', included: false })).toMatchObject({ ok: false, status: 404 })

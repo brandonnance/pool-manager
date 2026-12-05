@@ -1,8 +1,11 @@
 // Bowl Buster ESPN sync planner. Pure: no I/O. server.ts applies the plan.
 //
-// Safety rule: a sync never makes a destructive change on its own. A changed team
-// or a cancellation is recorded as `pending_change` for the commissioner; teams and
-// picks are left alone. TBD -> known team is normal filling.
+// Safety rule: once any entry exists, a sync never makes a destructive change on its own.
+// A changed team or a cancellation is recorded as `pending_change` for the commissioner;
+// teams and picks are left alone. While the pool has no entries, a changed team breaks no
+// pick, so it is applied. TBD -> known team is normal filling, and a home/away flip of the
+// same two teams is always applied (picks name teams, not sides). A cancellation is always held.
+// A bowl ESPN adds later joins the sheet only while entries are closed and there are none.
 
 import type { Database, Json } from '@/types/database'
 import { SLOTS, roundOf, slotForEvent, type Seeds, type Slot, type TeamSnap } from './bracket'
@@ -94,8 +97,17 @@ interface SyncedFields {
   odds_provider?: string
 }
 
-/** Everything a sync writes for one game, with the team guard applied against what is stored. */
-function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string): SyncedFields {
+/** The same two known teams, each now listed on the other side. */
+function isFlip(stored: Stored, g: MappedBowlGame): boolean {
+  const { home, away } = stored
+  return !!home && !!away && !!g.home_team && !!g.away_team && home.id === g.away_team.id && away.id === g.home_team.id
+}
+
+/**
+ * Everything a sync writes for one game, with the team guard applied against what is stored.
+ * `entryCount` is how many entries the pool has: with none, a changed team is applied, not held.
+ */
+function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, entryCount: number): SyncedFields {
   const out: SyncedFields = {
     name: g.name,
     kickoff_at: g.kickoff_at,
@@ -113,9 +125,16 @@ function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string): Synced
 
   // A side conflicts when a stored team would be replaced by a different team or by TBD.
   const conflicts = (s: TeamSnap | null, m: TeamSnap | null) => s !== null && s.id !== m?.id
-  const teamsChanged = conflicts(stored.home, g.home_team) || conflicts(stored.away, g.away_team)
+  const conflict = conflicts(stored.home, g.home_team) || conflicts(stored.away, g.away_team)
+  // Applied as ESPN has it: a flip (no pick changes meaning), or any change while no entry exists.
+  // A cancellation is never applied here, so a canceled game's teams follow the old rule.
+  const applyTeams = conflict && !g.canceled && (isFlip(stored, g) || entryCount === 0)
+  const teamsChanged = conflict && !applyTeams
 
-  if (!teamsChanged) {
+  if (applyTeams) {
+    out.home_team = g.home_team ? toJson(g.home_team) : null
+    out.away_team = g.away_team ? toJson(g.away_team) : null
+  } else if (!teamsChanged) {
     if (g.home_team) out.home_team = toJson(g.home_team)
     if (g.away_team) out.away_team = toJson(g.away_team)
   }
@@ -155,8 +174,22 @@ const BLANK_INSERT = {
 
 // ---- the planner ----
 
-export function planSync(pool: BowlPoolRow, existing: BowlGameRow[], mapped: MappedBowlGame[], now: Date): SyncPlan {
+/**
+ * What one sync writes. `entryCount` is how many entries the pool has (the caller counts them,
+ * the same count the settings route uses): it decides whether a team change is applied or held,
+ * and with `entries_open`, whether a newly listed bowl joins the sheet.
+ */
+export function planSync(
+  pool: BowlPoolRow,
+  existing: BowlGameRow[],
+  mapped: MappedBowlGame[],
+  now: Date,
+  entryCount: number,
+): SyncPlan {
   const nowIso = now.toISOString()
+  // A bowl added while people can enter, or after anyone has, would change a sheet already in use
+  // (and with a TBD team nobody could finish it): it comes in dropped for the commissioner to add.
+  const includeNewBowls = !pool.entries_open && entryCount === 0
   const inserts: GameInsert[] = []
   const updates: SyncPlan['updates'] = []
 
@@ -189,16 +222,16 @@ export function planSync(pool: BowlPoolRow, existing: BowlGameRow[], mapped: Map
   for (const g of mapped) {
     const row = byEvent.get(g.espn_event_id)
     if (row) {
-      updates.push({ id: row.id, patch: syncedFields(g, storedOf(row), nowIso) })
+      updates.push({ id: row.id, patch: syncedFields(g, storedOf(row), nowIso, entryCount) })
       continue
     }
     if (g.round === 'bowl') {
       inserts.push({
         bowl_pool_id: pool.id,
         round: 'bowl',
-        included: true,
+        included: includeNewBowls,
         espn_event_id: g.espn_event_id,
-        ...syncedFields(g, NOTHING_STORED, nowIso),
+        ...syncedFields(g, NOTHING_STORED, nowIso, entryCount),
       })
       continue
     }
@@ -207,14 +240,14 @@ export function planSync(pool: BowlPoolRow, existing: BowlGameRow[], mapped: Map
     if (!slot || attached.has(slot)) continue
     const pending = slotInserts.get(slot)
     if (pending) {
-      Object.assign(pending, { espn_event_id: g.espn_event_id, ...syncedFields(g, NOTHING_STORED, nowIso) })
+      Object.assign(pending, { espn_event_id: g.espn_event_id, ...syncedFields(g, NOTHING_STORED, nowIso, entryCount) })
       attached.add(slot)
     } else {
       const slotRow = slotRows.get(slot)
       if (slotRow && slotRow.espn_event_id === null) {
         updates.push({
           id: slotRow.id,
-          patch: { espn_event_id: g.espn_event_id, ...syncedFields(g, storedOf(slotRow), nowIso) },
+          patch: { espn_event_id: g.espn_event_id, ...syncedFields(g, storedOf(slotRow), nowIso, entryCount) },
         })
         attached.add(slot)
       }

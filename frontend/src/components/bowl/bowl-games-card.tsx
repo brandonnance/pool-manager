@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
-import { ENTRIES_LOCKED_ERROR } from '@/lib/bowl/settings'
+import { includeLockReason } from '@/lib/bowl/settings'
 import { SLOTS } from '@/lib/bowl/bracket'
 import { asTeam, type BowlGameRow, type BowlPoolRow } from '@/lib/bowl/sync'
 
@@ -50,7 +50,7 @@ interface IncludeProps {
   game: BowlGameRow
   canToggle: boolean
   locked: boolean
-  lockReason: string
+  lockReason: string | null
   pending: boolean
   onToggle: (game: BowlGameRow, included: boolean) => void
 }
@@ -61,7 +61,7 @@ function IncludeControl({ game, canToggle, locked, lockReason, pending, onToggle
   return (
     <label
       className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center"
-      title={locked ? lockReason : undefined}
+      title={lockReason ?? undefined}
     >
       <Checkbox
         checked={game.included}
@@ -95,8 +95,9 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     return i === -1 ? SLOTS.length : i
   }
   const playoff = games.filter(g => g.round !== 'bowl').sort((a, b) => slotOrder(a) - slotOrder(b))
-  const locked = entryCount > 0
-  const lockReason = ENTRIES_LOCKED_ERROR
+  // Same rule the settings route enforces: no adding or dropping once entries exist or while they're open.
+  const lockReason = includeLockReason(bowlPool, entryCount)
+  const locked = lockReason !== null
 
   const sync = async () => {
     setSyncing(true)
@@ -196,7 +197,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
           {bowlPool.last_sync_error && (
             <p className="font-semibold text-stamp" role="alert">{bowlPool.last_sync_error}</p>
           )}
-          {locked && <p className="text-ink-muted">{lockReason}</p>}
+          {lockReason && <p className="text-ink-muted">{lockReason}</p>}
         </div>
 
         {games.length === 0 ? (

@@ -6,7 +6,7 @@
  * @request_body
  * - bowlPoolId: string
  * - action: 'set_included'
- *     gameId: string, included: boolean  (bowl rows only; refused once any entry exists)
+ *     gameId: string, included: boolean  (bowl rows only; refused once any entry exists or while entries are open)
  * - action: 'set_seeds'       seeds: { '1'..'12': team id }  (refused once any entry exists)
  * - action: 'confirm_seeds'   seeds: { '1'..'12': team id } as the commissioner saw them (409 if they differ)
  * - action: 'open_entries'    (409 with blockers when it can't open yet)
