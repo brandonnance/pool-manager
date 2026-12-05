@@ -10,9 +10,14 @@ import type { Database, Json } from '@/types/database'
 import { createClient as createSessionClient } from '@/lib/supabase/server'
 import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/permissions'
 import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from './espn'
-import { planSync, type BowlPoolRow } from './sync'
+import { asSeeds, planSync, type BowlPoolRow } from './sync'
+import { seedsComplete } from './bracket'
+import {
+  buildSheet, entryState, validateSubmission,
+  type EntryState, type NormalizedEntry, type Sheet, type SubmissionError, type SubmissionInput,
+} from './entry-rules'
 
-type Admin = SupabaseClient<Database>
+export type Admin = SupabaseClient<Database>
 
 /** A claim younger than this means another request is already syncing. */
 const CLAIM_TTL_MS = 60_000
@@ -155,5 +160,119 @@ export async function lazySyncBowlPool(admin: Admin, bowlPoolId: string, deps: S
   } catch (e) {
     console.error('[bowl/sync]', errorMessage(e))
     return false
+  }
+}
+
+// ---- Public entry sheet and submission ----
+
+/** A pool by its public slug. Archived pools stay reachable by direct link, so archived_at is not checked. */
+export async function getPublicPool(
+  admin: Admin,
+  slug: string,
+): Promise<{ bowlPool: BowlPoolRow; pool: { id: string; name: string; status: string } } | null> {
+  const { data: bowlPool, error } = await admin.from('bowl_pools').select('*').eq('public_slug', slug).maybeSingle()
+  if (error) throw new Error(errorMessage(error))
+  if (!bowlPool) return null
+  const { data: pool, error: poolErr } = await admin.from('pools').select('id, name, status').eq('id', bowlPool.pool_id).maybeSingle()
+  if (poolErr) throw new Error(errorMessage(poolErr))
+  if (!pool) return null
+  return { bowlPool, pool }
+}
+
+/** `sheet` is null until the pool has complete seeds and a lock time; it is always present when `state` is 'open'. */
+export async function getSheet(
+  admin: Admin,
+  slug: string,
+  now: Date = new Date(),
+): Promise<{ state: EntryState; bowlPool: BowlPoolRow; poolName: string; entryCount: number; sheet: Sheet | null } | null> {
+  const found = await getPublicPool(admin, slug)
+  if (!found) return null
+  const { bowlPool, pool } = found
+
+  const { data: games, error: gamesErr } = await admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPool.id)
+  if (gamesErr) throw new Error(errorMessage(gamesErr))
+  const { count, error: countErr } = await admin
+    .from('bowl_entries')
+    .select('id', { count: 'exact', head: true })
+    .eq('bowl_pool_id', bowlPool.id)
+  if (countErr) throw new Error(errorMessage(countErr))
+  const entryCount = count ?? 0
+
+  const state = entryState(bowlPool, pool.status, now)
+  const ready = seedsComplete(asSeeds(bowlPool.playoff_seeds)) && !!bowlPool.lock_at
+  const sheet = ready ? buildSheet(bowlPool, pool.name, games ?? [], entryCount) : null
+  return { state, bowlPool, poolName: pool.name, entryCount, sheet }
+}
+
+export type SubmitErrorCode = 'not_found' | 'not_open' | 'locked' | 'entry_name_taken' | 'entry_cap' | 'entrant_disabled'
+
+export type SubmitResult =
+  | { ok: true; entrantId: string; entryId: string; isNewEntrant: boolean; entryName: string; emailed: boolean }   // token deliberately absent; `emailed` is false until Task 9
+  | { ok: false; status: 400; errors: SubmissionError[] }
+  | { ok: false; status: 404 | 409; code: SubmitErrorCode; message: string }
+
+type Refusal = Extract<SubmitResult, { code: SubmitErrorCode }>
+
+const REFUSAL_CODES: SubmitErrorCode[] = ['not_found', 'not_open', 'locked', 'entry_name_taken', 'entry_cap', 'entrant_disabled']
+
+/** The refusal for a code, with the player-facing message. */
+export function refusal(code: SubmitErrorCode, maxEntriesPerEmail = 1): Refusal {
+  switch (code) {
+    case 'not_found': return { ok: false, status: 404, code, message: 'Pool not found.' }
+    case 'not_open': return { ok: false, status: 409, code, message: "Entries aren't open right now." }
+    case 'locked': return { ok: false, status: 409, code, message: 'Entries are closed. The first game has kicked off.' }
+    case 'entry_name_taken': return { ok: false, status: 409, code, message: 'That entry name is taken. Pick another.' }
+    case 'entry_cap': return { ok: false, status: 409, code, message: `This email has reached the limit of ${maxEntriesPerEmail} entries.` }
+    case 'entrant_disabled': return { ok: false, status: 409, code, message: "This email can't add entries. Ask the commissioner." }
+  }
+}
+
+/** Map a raised bowl_submit_entry message to a refusal. Null for anything else: that is a real failure, not a refusal. */
+export function mapSubmitError(message: string, maxEntriesPerEmail: number): Refusal | null {
+  const code = REFUSAL_CODES.find(c => new RegExp(`(^|[^a-z_])${c}($|[^a-z_])`).test(message))
+  return code ? refusal(code, maxEntriesPerEmail) : null
+}
+
+/**
+ * Validate and save one entry. Reads the games fresh and validates against them; the picks sent
+ * to the database come from the normalized entry, never from the request. Throws on unexpected
+ * database errors (the route turns that into a 500).
+ */
+export async function submitEntry(admin: Admin, slug: string, input: SubmissionInput, now: Date = new Date()): Promise<SubmitResult> {
+  const found = await getSheet(admin, slug, now)
+  if (!found) return refusal('not_found')
+  if (found.state === 'not_open') return refusal('not_open')
+  if (found.state === 'locked') return refusal('locked')
+  if (!found.sheet) return refusal('not_open')
+
+  const checked = validateSubmission(input, found.sheet)
+  if (!checked.ok) return { ok: false, status: 400, errors: checked.errors }
+  const entry: NormalizedEntry = checked.value
+
+  const { data, error } = await admin.rpc('bowl_submit_entry', {
+    p_bowl_pool_id: found.bowlPool.id,
+    p_email: entry.email,
+    p_name: entry.name,
+    p_entry_name: entry.entryName,
+    p_tiebreaker: entry.tiebreaker,
+    p_picks: entry.picks.map(p => ({ game_id: p.gameId, team_id: p.teamId })),
+  })
+  if (error) {
+    const mapped = mapSubmitError(errorMessage(error), found.bowlPool.max_entries_per_email)
+    if (mapped) return mapped
+    throw new Error(errorMessage(error))
+  }
+
+  const row = data as { entrant_id?: unknown; entry_id?: unknown; is_new_entrant?: unknown } | null
+  if (!row || typeof row.entrant_id !== 'string' || typeof row.entry_id !== 'string') {
+    throw new Error('bowl_submit_entry returned an unexpected result')
+  }
+  return {
+    ok: true,
+    entrantId: row.entrant_id,
+    entryId: row.entry_id,
+    isNewEntrant: row.is_new_entrant === true,
+    entryName: entry.entryName,
+    emailed: false,
   }
 }
