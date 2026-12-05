@@ -2442,6 +2442,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      bowl_submit_entry: {
+        Args: {
+          p_bowl_pool_id: string
+          p_email: string
+          p_entry_name: string
+          p_name: string
+          p_picks: Json
+          p_tiebreaker: number
+        }
+        Returns: Json
+      }
       calculate_golf_entry_score: {
         Args: { p_entry_id: string }
         Returns: number
