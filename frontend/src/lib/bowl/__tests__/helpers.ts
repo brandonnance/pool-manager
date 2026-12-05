@@ -1,0 +1,87 @@
+// Shared fixtures for the bowl sync tests (and later tasks' tests).
+import { mapBowlEvent, extractSeeds, type MappedBowlGame } from '../espn'
+import type { Seeds } from '../bracket'
+import { planSync, type BowlGameRow, type BowlPoolRow, type SyncPlan } from '../sync'
+import fx25 from './fixtures/espn-postseason-2025-final.json'
+import fx26 from './fixtures/espn-postseason-2026-tbd.json'
+
+export const y25 = (fx25.events as unknown[]).map(mapBowlEvent).filter(Boolean) as MappedBowlGame[]
+export const y26 = (fx26.events as unknown[]).map(mapBowlEvent).filter(Boolean) as MappedBowlGame[]
+
+export const NOW = new Date('2026-12-08T12:00:00Z')
+
+export function pool(over: Partial<BowlPoolRow> = {}): BowlPoolRow {
+  return {
+    allow_edits: true,
+    created_at: '2026-12-01T00:00:00+00:00',
+    entries_open: false,
+    id: 'p1',
+    last_sync_error: null,
+    last_synced_at: null,
+    lock_at: null,
+    lock_at_override: false,
+    max_entries_per_email: 1,
+    playoff_seeds: {},
+    pool_id: 'pool-1',
+    public_slug: 'slug',
+    season_year: 2025,
+    seeds_confirmed: false,
+    sync_claimed_at: null,
+    ...over,
+  }
+}
+
+/** The rows after a plan is applied; inserts get ids 'new-0', 'new-1', ... */
+export function apply(plan: SyncPlan, existing: BowlGameRow[]): BowlGameRow[] {
+  const blank = {
+    away_score: null, away_team: null, bracket_slot: null, clock: null, espn_event_id: null,
+    home_score: null, home_team: null, included: true, kickoff_at: null, kickoff_tbd: false,
+    last_synced_at: null, odds_details: null, odds_provider: null, pending_change: null,
+    period: null, reopened_at: null, status: 'scheduled', void_reason: null, voided: false,
+  }
+  const patched = existing.map(r => {
+    const u = plan.updates.find(x => x.id === r.id)
+    return u ? ({ ...r, ...u.patch } as BowlGameRow) : r
+  })
+  const added = plan.inserts.map((ins, i) => ({ ...blank, ...ins, id: 'new-' + i }) as BowlGameRow)
+  return [...patched, ...added]
+}
+
+export const rows2025 = apply(planSync(pool(), [], y25, NOW), [])
+export const seeds25 = extractSeeds(y25) as Seeds
+export const pool25 = pool({ playoff_seeds: seeds25 as never, seeds_confirmed: true, lock_at: '2026-12-12T17:00:00.000Z' })
+
+type Write = { table: string; op: 'update' | 'insert'; values: unknown }
+
+/** Hand-rolled fake of just the Supabase calls server.ts makes. Records every write. */
+export function recordingAdmin(opts: { pool: BowlPoolRow; games: BowlGameRow[]; claimWins?: boolean }) {
+  const writes: Write[] = []
+  const rowsFor = (table: string) => (table === 'bowl_pools' ? opts.pool : table === 'bowl_games' ? opts.games : null)
+  return {
+    writes,
+    from(table: string) {
+      let op: 'select' | 'update' | 'insert' = 'select'
+      let values: unknown
+      const record = () => { if (op !== 'select') writes.push({ table, op, values }) }
+      const b = {
+        select() { return b },
+        update(v: unknown) { op = 'update'; values = v; return b },
+        insert(v: unknown) { op = 'insert'; values = v; return b },
+        eq() { return b },
+        or() { return b },
+        order() { return b },
+        single: async () => ({ data: rowsFor(table), error: null }),
+        maybeSingle: async () => {
+          record()
+          if (op === 'update') return { data: opts.claimWins === false ? null : { id: opts.pool.id }, error: null }
+          return { data: rowsFor(table), error: null }
+        },
+        then(resolve: (v: unknown) => unknown) {
+          record()
+          return Promise.resolve(op === 'select' ? { data: rowsFor(table), error: null } : { error: null }).then(resolve)
+        },
+      }
+      return b
+    },
+  }
+}
