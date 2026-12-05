@@ -555,7 +555,6 @@ export type Database = {
         }
         Relationships: []
       }
-      // PROVISIONAL: bowl_* types hand-written from the migration SQL until the generator can run; regenerate after the migration is applied.
       bowl_entrants: {
         Row: {
           access_token: string
@@ -2457,6 +2456,7 @@ export type Database = {
         }
         Returns: number
       }
+      can_view_profile: { Args: { p_user_id: string }; Returns: boolean }
       delete_sq_score_changes_from: {
         Args: {
           p_from_change_order: number
