@@ -14,7 +14,7 @@ export const TBD_DATE_TIMEZONE = 'America/New_York'
  * Node's ICU and some browsers put a narrow or non-breaking space before AM/PM.
  * Plain spaces keep server and browser output identical (no hydration mismatch).
  */
-const plain = (s: string) => s.replace(/[  ]/g, ' ')
+const plain = (s: string) => s.replace(/[\u202F\u00A0]/g, ' ')
 
 // The sheet formats every game on each render; build each formatter once.
 const formatters = new Map<string, Intl.DateTimeFormat>()
@@ -42,9 +42,12 @@ export function dayKey(iso: string, timeZone = POOL_TIMEZONE): string {
 export const fmtDayHeading = (iso: string, timeZone = POOL_TIMEZONE) =>
   fmt(iso, { weekday: 'long', month: 'short', day: 'numeric' }, timeZone)
 
+/** "Sat, Dec 12" (a playoff game's day on the bracket). */
+export const fmtShortDay = (iso: string, timeZone = POOL_TIMEZONE) =>
+  fmt(iso, { weekday: 'short', month: 'short', day: 'numeric' }, timeZone)
+
 /** "11:00 AM" Central. */
 export const fmtKickoffTime = (iso: string) => fmt(iso, { hour: 'numeric', minute: '2-digit' })
 
 /** "Sat, Dec 12 at 11:00 AM Central" (when entries close). */
-export const fmtLockLabel = (iso: string) =>
-  `${fmt(iso, { weekday: 'short', month: 'short', day: 'numeric' })} at ${fmtKickoffTime(iso)} Central`
+export const fmtLockLabel = (iso: string) => `${fmtShortDay(iso)} at ${fmtKickoffTime(iso)} Central`

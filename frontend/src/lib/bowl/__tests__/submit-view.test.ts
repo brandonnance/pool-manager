@@ -1,0 +1,144 @@
+import { describe, it, expect } from 'vitest'
+import { buildSheet, reconcileDraft, type Draft } from '../entry-rules'
+import type { SlotPicks } from '../bracket'
+import { bowlDays } from '../sheet-view'
+import {
+  NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, nextEntryDraft, placeErrors, readSubmitResponse,
+  sameEntryName, submissionBody, takenMessage,
+} from '../submit-view'
+import { pool25, rows2025 } from './helpers'
+
+const sheet = buildSheet(pool25, 'P', rows2025, 0)
+const s = sheet.seeds
+const fullBracket: SlotPicks = {
+  R1A: s[8].id, R1B: s[7].id, R1C: s[6].id, R1D: s[5].id,
+  QFA: s[1].id, QFB: s[2].id, QFC: s[3].id, QFD: s[4].id,
+  SFA: s[1].id, SFB: s[2].id, F: s[1].id,
+}
+const order = bowlDays(sheet.bowls).flatMap(d => d.games)
+const full: Draft = {
+  ...reconcileDraft(null, sheet),
+  name: 'Pat', email: 'pat@example.com', entryName: 'Pat Picks', tiebreaker: '52',
+  bowlPicks: Object.fromEntries(sheet.bowls.map(g => [g.id, g.away!.id])),
+  bracket: fullBracket,
+}
+
+describe('submissionBody', () => {
+  it('is the draft plus the sheet version, the slug and the honeypot', () => {
+    expect(submissionBody(full, sheet, '')).toEqual({
+      slug: sheet.slug, version: sheet.version,
+      name: 'Pat', email: 'pat@example.com', entryName: 'Pat Picks', tiebreaker: '52',
+      bowlPicks: full.bowlPicks, bracket: fullBracket, website: '',
+    })
+  })
+})
+
+describe('readSubmitResponse', () => {
+  const read = (status: number | null, body: unknown) => readSubmitResponse(status, body, sheet)
+
+  it('reads a saved entry, with or without the email going out', () => {
+    expect(read(200, { ok: true, entryName: 'Pat Picks', emailed: true })).toEqual({ kind: 'done', entryName: 'Pat Picks', emailed: true })
+    expect(read(200, { ok: true, entryName: 'Pat Picks', emailed: false })).toEqual({ kind: 'done', entryName: 'Pat Picks', emailed: false })
+    // The honeypot's fake success carries no entry name.
+    expect(read(200, { ok: true, emailed: true })).toEqual({ kind: 'done', entryName: null, emailed: true })
+  })
+
+  it('treats no reply, a server error, or a 200 that is not a success as a failure', () => {
+    expect(read(null, null)).toEqual({ kind: 'failed' })
+    expect(read(500, { message: 'Something went wrong. Try again.' })).toEqual({ kind: 'failed' })
+    expect(read(502, null)).toEqual({ kind: 'failed' })
+    expect(read(200, null)).toEqual({ kind: 'failed' })
+  })
+
+  it('reads a stale sheet out of a 400', () => {
+    const message = 'The sheet changed since you opened it. Reload to see the latest games. Your picks are saved on this device.'
+    expect(read(400, { errors: [{ code: 'stale_sheet', message }] })).toEqual({ kind: 'stale', message })
+  })
+
+  it('places a 400\'s errors at their fields and games', () => {
+    const out = read(400, {
+      errors: [
+        { code: 'entry_name', message: 'Entry name needs 2 to 40 characters.' },
+        { code: 'missing_pick', gameId: order[0].id, message: 'Pick a winner for X.' },
+        { code: 'bracket', slot: 'QFB', message: 'Finish your bracket: Quarterfinals is missing a pick.' },
+        { nonsense: true },
+      ],
+    })
+    expect(out).toEqual({
+      kind: 'invalid',
+      errors: {
+        fields: { entryName: 'Entry name needs 2 to 40 characters.' },
+        games: { [order[0].id]: 'Pick a winner for X.' },
+        slots: { QFB: 'Finish your bracket: Quarterfinals is missing a pick.' },
+        other: [],
+      },
+    })
+  })
+
+  it('reads entry_name_taken apart from the other refusals', () => {
+    expect(read(409, { code: 'entry_name_taken', message: 'That entry name is taken. Pick another.' }))
+      .toEqual({ kind: 'taken', message: 'That entry name is taken. Pick another.' })
+    expect(read(409, { code: 'locked', message: 'Entries are closed. The first game has kicked off.' }))
+      .toEqual({ kind: 'refused', message: 'Entries are closed. The first game has kicked off.' })
+    expect(read(404, { code: 'not_found', message: 'Pool not found.' })).toEqual({ kind: 'refused', message: 'Pool not found.' })
+    expect(read(429, { message: 'Too many tries. Wait a bit and try again.' }))
+      .toEqual({ kind: 'refused', message: 'Too many tries. Wait a bit and try again.' })
+    expect(read(400, { message: 'Invalid request.' })).toEqual({ kind: 'refused', message: 'Invalid request.' })
+    expect(read(403, null)).toEqual({ kind: 'refused', message: SUBMIT_FAILED_MESSAGE })
+  })
+})
+
+describe('placeErrors and firstErrorTarget', () => {
+  it('sends an error with no place on the page to `other`', () => {
+    const out = placeErrors([{ code: 'invalid_pick', gameId: 'gone', message: "That game isn't on the sheet." }], sheet)
+    expect(out).toEqual({ ...NO_ERRORS, other: ["That game isn't on the sheet."] })
+  })
+
+  it('finds the first error in page order', () => {
+    const errors = placeErrors([
+      { code: 'tiebreaker', message: 't' },
+      { code: 'bracket', slot: 'R1C', message: 'b' },
+      { code: 'missing_pick', gameId: order[3].id, message: 'm3' },
+      { code: 'missing_pick', gameId: order[1].id, message: 'm1' },
+    ], sheet)
+    expect(firstErrorTarget(errors, sheet)).toEqual({ kind: 'bowl', gameId: order[1].id })
+    expect(firstErrorTarget({ ...errors, games: {} }, sheet)).toEqual({ kind: 'slot', slot: 'R1C' })
+    expect(firstErrorTarget({ ...errors, games: {}, slots: {} }, sheet)).toEqual({ kind: 'field', field: 'tiebreaker' })
+    expect(firstErrorTarget({ ...errors, fields: { email: 'e', tiebreaker: 't' } }, sheet)).toEqual({ kind: 'field', field: 'email' })
+    expect(firstErrorTarget(NO_ERRORS, sheet)).toBeNull()
+  })
+})
+
+describe('a try whose reply never came', () => {
+  it('compares entry names the way the database does', () => {
+    expect(sameEntryName('Pat  Picks ', 'pat picks')).toBe(true)
+    expect(sameEntryName('Pat Picks', 'Pat Picks 2')).toBe(false)
+  })
+
+  it('says the first try may have gone through only when one may have', () => {
+    expect(takenMessage('That entry name is taken. Pick another.', false)).toBe('That entry name is taken. Pick another.')
+    expect(takenMessage('That entry name is taken. Pick another.', true)).toMatch(
+      /may have gone through: check your email for the confirmation before you submit again under a new name/,
+    )
+  })
+})
+
+describe('the done screen', () => {
+  it('lists every bowl in display order, then the bracket, from the draft just sent', () => {
+    const { picks, champion } = donePicks(sheet, full)
+    expect(picks).toHaveLength(sheet.bowls.length + 11)
+    expect(picks[0]).toEqual({ game: order[0].name, team: order[0].away!.name })
+    expect(picks.slice(sheet.bowls.length, sheet.bowls.length + 2)).toEqual([
+      { game: 'First Round · Fri, Dec 19', team: 'Oklahoma' },
+      { game: 'First Round · Sat, Dec 20', team: 'Oregon' },
+    ])
+    expect(picks.at(-1)).toEqual({ game: 'National Championship · Mon, Jan 19', team: 'Indiana' })
+    expect(champion).toBe('Indiana')
+  })
+
+  it('keeps only who the entry was for', () => {
+    expect(nextEntryDraft(full)).toEqual({
+      name: 'Pat', email: 'pat@example.com', entryName: '', tiebreaker: '', bowlPicks: {}, bracket: {},
+    })
+  })
+})

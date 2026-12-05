@@ -1,21 +1,28 @@
 import { useEffect, useRef } from 'react'
+import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { SheetProgress } from '@/lib/bowl/sheet-view'
 
 /**
  * Pinned to the bottom of the screen: how far along the sheet is, and the one next step.
+ * A `banner` (a refusal or failure from Submit) sits on top of it, inside the same bar.
  * While mounted it pads the page by its own height (safe-area inset included), so the
  * last game and the footer can always scroll clear of it, and focus never hides under it.
  */
 export function EntryProgressBar({
   progress,
   saved,
+  submitting = false,
+  banner,
   onNext,
   onSubmit,
 }: {
   progress: SheetProgress
   /** False when this browser refused to store the draft. */
   saved: boolean
+  /** An entry is on its way: Submit reads "Submitting…" and can't be pressed again. */
+  submitting?: boolean
+  banner?: React.ReactNode
   onNext: () => void
   onSubmit: () => void
 }) {
@@ -51,6 +58,7 @@ export function EntryProgressBar({
       aria-label="Entry progress"
       className="fixed inset-x-0 bottom-0 z-20 border-t border-rule-strong bg-paper pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_-8px_rgb(26_31_28/0.25)]"
     >
+      {banner}
       <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold leading-snug">
@@ -68,10 +76,29 @@ export function EntryProgressBar({
           </div>
         </div>
         {complete ? (
-          <Button type="button" onClick={onSubmit}>Submit entry</Button>
+          <Button type="button" onClick={onSubmit} disabled={submitting}>
+            {submitting ? 'Submitting…' : 'Submit entry'}
+          </Button>
         ) : (
           <Button type="button" variant="outline" onClick={onNext}>Next unpicked</Button>
         )}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * What went wrong with the last Submit, on top of the bar: an alert icon, the message, and
+ * an optional action (Reload). Give it a new `key` per attempt so a repeated message is
+ * announced again.
+ */
+export function BarNotice({ message, action }: { message: string; action?: React.ReactNode }) {
+  return (
+    <div role="alert" className="border-b border-rule">
+      <div className="mx-auto flex max-w-7xl items-center gap-2.5 px-4 py-2 sm:px-6">
+        <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-stamp" />
+        <p className="min-w-0 flex-1 text-sm">{message}</p>
+        {action}
       </div>
     </div>
   )

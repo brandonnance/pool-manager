@@ -1,7 +1,7 @@
 import { Fragment, useMemo } from 'react'
 import type { SheetGame } from '@/lib/bowl/entry-rules'
 import type { TeamSnap } from '@/lib/bowl/bracket'
-import { bowlDays, kickoffLabel, targetId } from '@/lib/bowl/sheet-view'
+import { bowlDays, bowlPicked, kickoffLabel, targetId } from '@/lib/bowl/sheet-view'
 import { TeamButton } from './team-button'
 
 const rankTag = (t: TeamSnap | null) => (t?.rank ? `#${t.rank}` : undefined)
@@ -14,10 +14,13 @@ export function BowlPicks({
   bowls,
   picks,
   onPick,
+  errors,
 }: {
   bowls: SheetGame[]
   picks: Record<string, string>
   onPick: (gameId: string, teamId: string) => void
+  /** The server's message for a game (game id -> message), shown under it. */
+  errors?: Record<string, string>
 }) {
   const days = useMemo(() => bowlDays(bowls), [bowls])
 
@@ -29,7 +32,7 @@ export function BowlPicks({
             {day.label}
           </h3>
           {day.games.map(g => (
-            <BowlGame key={g.id} game={g} pick={picks[g.id]} onPick={onPick} />
+            <BowlGame key={g.id} game={g} picks={picks} error={errors?.[g.id]} onPick={onPick} />
           ))}
         </Fragment>
       ))}
@@ -39,15 +42,20 @@ export function BowlPicks({
 
 function BowlGame({
   game,
-  pick,
+  picks,
+  error,
   onPick,
 }: {
   game: SheetGame
-  pick: string | undefined
+  picks: Record<string, string>
+  error?: string
   onPick: (gameId: string, teamId: string) => void
 }) {
-  const nameId = `${targetId({ kind: 'bowl', gameId: game.id })}-name`
-  const picked = !!pick && (pick === game.away?.id || pick === game.home?.id)
+  const id = targetId({ kind: 'bowl', gameId: game.id })
+  const nameId = `${id}-name`
+  const errorId = `${id}-error`
+  const pick = picks[game.id]
+  const picked = bowlPicked(picks, game)
   const side = (team: TeamSnap | null) => (
     <TeamButton
       team={team}
@@ -59,9 +67,10 @@ function BowlGame({
 
   return (
     <div
-      id={targetId({ kind: 'bowl', gameId: game.id })}
+      id={id}
       role="group"
       aria-labelledby={nameId}
+      aria-describedby={error ? errorId : undefined}
       className="min-w-0 border-b border-rule py-3"
     >
       <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
@@ -77,6 +86,7 @@ function BowlGame({
         {side(game.home)}
       </div>
       {game.odds_details && <p className="mt-1.5 text-xs text-ink-muted">Line: {game.odds_details}</p>}
+      {error && <p id={errorId} className="mt-1.5 text-sm text-stamp">{error}</p>}
     </div>
   )
 }

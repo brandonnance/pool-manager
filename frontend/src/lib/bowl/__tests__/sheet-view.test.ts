@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { buildSheet, reconcileDraft, type Draft, type SheetGame } from '../entry-rules'
 import type { SlotPicks } from '../bracket'
-import { PLAYOFF_ORDER, bowlDays, firstUnpicked, kickoffLabel, sheetProgress, targetId } from '../sheet-view'
+import {
+  BRACKET_ROUNDS, PLAYOFF_ORDER, bowlDays, bowlPicked, bracketView, championOf, fieldErrors, firstUnpicked,
+  kickoffLabel, pickSlot, sheetProgress, slotLabel, targetId,
+} from '../sheet-view'
 import { pool25, rows2025 } from './helpers'
 
 const sheet = buildSheet(pool25, 'P', rows2025, 0)
@@ -83,6 +86,14 @@ describe('sheetProgress', () => {
     })
   })
 
+  it('is ready only when the server\'s validator would accept the draft', () => {
+    // Every game counted and every field fine, but a pick for a game that isn't on the sheet.
+    const ghost = draft({ bowlPicks: { ...allBowls, ghost: 'x' }, bracket: fullBracket, ...fields })
+    expect(sheetProgress(ghost, sheet)).toMatchObject({
+      picked: sheet.bowls.length + 11, missing: [], complete: false, detail: 'check your picks',
+    })
+  })
+
   it('keeps counting games before it mentions fields', () => {
     const p = sheetProgress(draft({ bowlPicks: allBowls, bracket: { ...fullBracket, F: undefined } }), sheet)
     expect(p.detail).toBe('1 to go')
@@ -115,5 +126,80 @@ describe('firstUnpicked', () => {
     expect(targetId({ kind: 'bowl', gameId: 'g1' })).toBe('bowl-g1')
     expect(targetId({ kind: 'slot', slot: 'QFA' })).toBe('slot-QFA')
     expect(targetId({ kind: 'field', field: 'entryName' })).toBe('field-entryName')
+  })
+})
+
+describe('bowlPicked', () => {
+  it('is true only for one of the game\'s two teams', () => {
+    const g = sheet.bowls[0]
+    expect(bowlPicked({ [g.id]: g.home!.id }, g)).toBe(true)
+    expect(bowlPicked({ [g.id]: 'nope' }, g)).toBe(false)
+    expect(bowlPicked({}, g)).toBe(false)
+  })
+})
+
+describe('fieldErrors', () => {
+  it('gives each failing field the server\'s message, and nothing once they pass', () => {
+    expect(fieldErrors(draft({ ...fields, entryName: 'A', tiebreaker: '250' }), sheet)).toEqual({
+      entryName: 'Entry name needs 2 to 40 characters.',
+      tiebreaker: 'Tiebreaker must be a whole number from 0 to 200.',
+    })
+    expect(fieldErrors(draft(fields), sheet)).toEqual({})
+    expect(fieldErrors(draft({ ...fields, tiebreaker: '0' }), sheet)).toEqual({})
+  })
+})
+
+describe('the bracket', () => {
+  const view = (picks: SlotPicks) => bracketView(s, sheet.playoff, picks)
+  const game = (picks: SlotPicks, slot: string) => view(picks).flatMap(r => r.games).find(g => g.slot === slot)!
+
+  it('lays rounds out with paired games next to each other', () => {
+    expect(view({}).map(r => [r.title, r.games.map(g => g.slot)])).toEqual([
+      ['Round 1', ['R1A', 'R1D', 'R1B', 'R1C']],
+      ['Quarterfinals', ['QFA', 'QFD', 'QFB', 'QFC']],
+      ['Semifinals', ['SFA', 'SFB']],
+      ['Championship', ['F']],
+    ])
+    expect(PLAYOFF_ORDER).toEqual(BRACKET_ROUNDS.flatMap(r => r.slots))
+  })
+
+  it('labels a game with its bowl and Central day, or its round when there is no date', () => {
+    expect(game({}, 'R1A').label).toBe('First Round · Fri, Dec 19') // 2025-12-20T01:00Z is 7 PM Friday in Central
+    expect(game({}, 'QFA').label).toBe('Rose Bowl · Thu, Jan 1')
+    expect(slotLabel('QFB', undefined)).toBe('Quarterfinal')
+    expect(slotLabel('F', { name: 'National Championship', kickoff_at: null, kickoff_tbd: false })).toBe('Championship')
+    // A time-TBD game keeps ESPN's date (midnight Eastern), not the Central day before.
+    expect(slotLabel('SFA', { name: 'Peach Bowl', kickoff_at: '2027-01-09T05:00:00Z', kickoff_tbd: true })).toBe('Peach Bowl · Sat, Jan 9')
+  })
+
+  it('shows seeded teams, and what an undetermined side waits on', () => {
+    const r1a = game({}, 'R1A')
+    expect(r1a.sides.map(x => [x.seed, x.team?.name])).toEqual([[8, 'Oklahoma'], [9, 'Alabama']])
+    const qfa = game({}, 'QFA')
+    expect(qfa.sides.map(x => [x.seed, x.team?.name ?? x.placeholder])).toEqual([[1, 'Indiana'], [null, 'Your Round 1 pick']])
+    expect(game({}, 'SFA').sides.map(x => x.team ?? x.placeholder)).toEqual(['Your quarterfinal pick', 'Your quarterfinal pick'])
+    expect(game({}, 'F').sides[0].placeholder).toBe('Your semifinal pick')
+    expect(game({ R1A: s[9].id }, 'QFA').sides[1].team?.name).toBe('Alabama')
+    expect(game({ R1A: s[9].id }, 'R1A').pick).toBe(s[9].id)
+  })
+
+  it('changing a Round 1 pick clears only the later picks that relied on the old team', () => {
+    const picks: SlotPicks = { ...fullBracket, QFA: s[8].id, SFA: s[8].id, F: s[8].id }
+    const next = pickSlot(s, picks, 'R1A', s[9].id)
+    expect(next).toEqual({ ...picks, R1A: s[9].id, QFA: undefined, SFA: undefined, F: undefined } as SlotPicks)
+    expect(Object.keys(next).sort()).toEqual(['QFB', 'QFC', 'QFD', 'R1A', 'R1B', 'R1C', 'R1D', 'SFB'])
+  })
+
+  it('tapping the picked team clears it, and what relied on it', () => {
+    const next = pickSlot(s, fullBracket, 'QFA', s[1].id)
+    expect(next.QFA).toBeUndefined()
+    expect(next.SFA).toBeUndefined()
+    expect(next.F).toBeUndefined()
+    expect(next.QFD).toBe(s[4].id)
+  })
+
+  it('names the champion from the final pick', () => {
+    expect(championOf(s, fullBracket)?.name).toBe('Indiana')
+    expect(championOf(s, {})).toBeNull()
   })
 })

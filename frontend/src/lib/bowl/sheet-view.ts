@@ -1,9 +1,9 @@
 // Bowl Buster entry sheet: what the page shows, decided from the Sheet and the Draft.
 // Pure, client-safe. The components only render what these return.
 
-import { SLOTS, type Slot } from './bracket'
-import { validateSubmission, type Draft, type Sheet, type SheetGame } from './entry-rules'
-import { TBD_DATE_TIMEZONE, dayKey, fmtDayHeading, fmtKickoffTime } from './format'
+import { SLOTS, pruneBracket, roundOf, slotTeams, type Seeds, type Slot, type SlotPicks, type TeamSnap } from './bracket'
+import { validateSubmission, type Draft, type Sheet, type SheetGame, type SubmissionError } from './entry-rules'
+import { TBD_DATE_TIMEZONE, dayKey, fmtDayHeading, fmtKickoffTime, fmtShortDay } from './format'
 
 // ---- The bowls, by day ----
 
@@ -40,12 +40,96 @@ export function kickoffLabel(g: Pick<SheetGame, 'kickoff_at' | 'kickoff_tbd'>): 
 }
 
 const instant = (g: SheetGame) => (g.kickoff_at ? Date.parse(g.kickoff_at) : Number.POSITIVE_INFINITY)
-const zoneOf = (g: SheetGame) => (g.kickoff_tbd ? TBD_DATE_TIMEZONE : undefined)
+const zoneOf = (g: Pick<SheetGame, 'kickoff_tbd'>) => (g.kickoff_tbd ? TBD_DATE_TIMEZONE : undefined)
+
+/** Whether a bowl has a pick that is one of its two teams. */
+export function bowlPicked(bowlPicks: Record<string, string>, g: SheetGame): boolean {
+  const pick = bowlPicks[g.id]
+  return !!pick && (pick === g.home?.id || pick === g.away?.id)
+}
+
+// ---- The playoff bracket ----
+
+/** Rounds in the order they are laid out, paired games next to each other. */
+export const BRACKET_ROUNDS: ReadonlyArray<{ title: string; slots: Slot[] }> = [
+  { title: 'Round 1', slots: ['R1A', 'R1D', 'R1B', 'R1C'] },
+  { title: 'Quarterfinals', slots: ['QFA', 'QFD', 'QFB', 'QFC'] },
+  { title: 'Semifinals', slots: ['SFA', 'SFB'] },
+  { title: 'Championship', slots: ['F'] },
+]
+
+/** The bracket in the order it is laid out: R1A, R1D, R1B, R1C, QFA, QFD, QFB, QFC, SFA, SFB, F. */
+export const PLAYOFF_ORDER: Slot[] = BRACKET_ROUNDS.flatMap(r => r.slots)
+
+const GAME_ROUND_NAME = { r1: 'Round 1', qf: 'Quarterfinal', sf: 'Semifinal', final: 'Championship' } as const
+/** What an undetermined side waits on: the pick from the round before. */
+const WAITING_ON = { r1: 'TBD', qf: 'Your Round 1 pick', sf: 'Your quarterfinal pick', final: 'Your semifinal pick' } as const
+
+/** "Rose Bowl · Thu, Jan 1" (Central) when the game has a date, else its round ("Quarterfinal"). */
+export function slotLabel(slot: Slot, game: Pick<SheetGame, 'name' | 'kickoff_at' | 'kickoff_tbd'> | undefined): string {
+  if (game?.kickoff_at) return `${game.name} · ${fmtShortDay(game.kickoff_at, zoneOf(game))}`
+  return GAME_ROUND_NAME[roundOf(slot)]
+}
+
+export interface BracketSide {
+  team: TeamSnap | null   // null = waits on an earlier pick
+  seed: number | null
+  placeholder: string     // shown when team is null
+}
+export interface BracketGameView { slot: Slot; label: string; sides: [BracketSide, BracketSide]; pick: string | null }
+export interface BracketRoundView { title: string; games: BracketGameView[] }
+
+function seedTeams(seeds: Seeds) {
+  const team = new Map<string, TeamSnap>()
+  const seed = new Map<string, number>()
+  for (let n = 1; n <= 12; n++) {
+    const t = seeds[n]
+    if (t?.id) { team.set(t.id, t); seed.set(t.id, n) }
+  }
+  return { team, seed }
+}
+
+/** The bracket as laid out: each round's games with their label, both sides (seeded) and the pick. */
+export function bracketView(seeds: Seeds, playoff: SheetGame[], picks: SlotPicks): BracketRoundView[] {
+  const known = seedTeams(seeds)
+  return BRACKET_ROUNDS.map(({ title, slots }) => ({
+    title,
+    games: slots.map(slot => {
+      const ids = slotTeams(slot, seeds, picks)
+      const placeholder = WAITING_ON[roundOf(slot)]
+      const side = (id: string | null): BracketSide => ({
+        team: id ? known.team.get(id) ?? null : null,
+        seed: id ? known.seed.get(id) ?? null : null,
+        placeholder,
+      })
+      const pick = picks[slot]
+      return {
+        slot,
+        label: slotLabel(slot, playoff.find(g => g.slot === slot)),
+        sides: [side(ids[0]), side(ids[1])],
+        pick: pick && ids.includes(pick) ? pick : null,
+      }
+    }),
+  }))
+}
+
+/**
+ * Pick `teamId` in `slot`, or clear the slot when it is already the pick. Then only the
+ * later picks that relied on the old team are dropped.
+ */
+export function pickSlot(seeds: Seeds, picks: SlotPicks, slot: Slot, teamId: string): SlotPicks {
+  const next: SlotPicks = { ...picks }
+  if (next[slot] === teamId) delete next[slot]
+  else next[slot] = teamId
+  return pruneBracket(seeds, next)
+}
+
+/** The team picked to win it all, if any. */
+export function championOf(seeds: Seeds, picks: SlotPicks): TeamSnap | null {
+  return picks.F ? seedTeams(seeds).team.get(picks.F) ?? null : null
+}
 
 // ---- Progress ----
-
-/** The bracket in the order it is laid out, paired games next to each other. */
-export const PLAYOFF_ORDER: Slot[] = ['R1A', 'R1D', 'R1B', 'R1C', 'QFA', 'QFD', 'QFB', 'QFC', 'SFA', 'SFB', 'F']
 
 export type SheetField = 'name' | 'email' | 'entryName' | 'tiebreaker'
 
@@ -57,42 +141,54 @@ export interface SheetProgress {
   picked: number
   total: number            // bowls + the 11 playoff games
   missing: SheetField[]    // fields that would not pass submission yet, in page order
-  complete: boolean
+  complete: boolean        // the server's validator accepts the draft as it stands
   detail: string           // "<n> to go" | "still need: name, email" | "ready to submit"
 }
 
-const bowlPicked = (draft: Draft, g: SheetGame) => {
-  const pick = draft.bowlPicks[g.id]
-  return !!pick && (pick === g.home?.id || pick === g.away?.id)
-}
-
-/**
- * Which fields would not pass yet. Asks the same validator the server runs, so
- * "ready to submit" never promises more than the server accepts.
- */
-function missingFields(draft: Draft, sheet: Sheet): SheetField[] {
-  const check = validateSubmission(
+/** The same validator the server runs, so the page never promises more than the server accepts. */
+const checkDraft = (draft: Draft, sheet: Sheet) =>
+  validateSubmission(
     {
       name: draft.name, email: draft.email, entryName: draft.entryName, tiebreaker: draft.tiebreaker,
       bowlPicks: draft.bowlPicks, bracket: draft.bracket, version: sheet.version,
     },
     sheet,
   )
-  if (check.ok) return []
-  const failing = new Set(check.errors.map(e => FIELD_OF_CODE[e.code]).filter(Boolean))
-  return FIELD_ORDER.filter(f => failing.has(f))
+
+export type FieldErrors = Partial<Record<SheetField, string>>
+
+/** The field of a submission error, if it belongs to one. */
+export const fieldOfError = (e: { code: string }): SheetField | undefined => FIELD_OF_CODE[e.code]
+
+const fieldMessages = (errors: SubmissionError[]): FieldErrors => {
+  const out: FieldErrors = {}
+  for (const e of errors) {
+    const f = fieldOfError(e)
+    if (f && !out[f]) out[f] = e.message
+  }
+  return out
 }
+
+/** Why each field would not pass yet, in the server's words. Empty when they all pass. */
+export function fieldErrors(draft: Draft, sheet: Sheet): FieldErrors {
+  const check = checkDraft(draft, sheet)
+  return check.ok ? {} : fieldMessages(check.errors)
+}
+
+const missingOf = (errors: FieldErrors) => FIELD_ORDER.filter(f => errors[f] !== undefined)
 
 export function sheetProgress(draft: Draft, sheet: Sheet): SheetProgress {
   const total = sheet.bowls.length + SLOTS.length
-  const picked = sheet.bowls.filter(g => bowlPicked(draft, g)).length + SLOTS.filter(s => !!draft.bracket[s]).length
-  const missing = missingFields(draft, sheet)
+  const picked = sheet.bowls.filter(g => bowlPicked(draft.bowlPicks, g)).length + SLOTS.filter(s => !!draft.bracket[s]).length
+  const check = checkDraft(draft, sheet)
+  const missing = check.ok ? [] : missingOf(fieldMessages(check.errors))
   const left = total - picked
   const detail =
     left > 0 ? `${left} to go`
       : missing.length > 0 ? `still need: ${missing.map(f => FIELD_WORDS[f]).join(', ')}`
-        : 'ready to submit'
-  return { picked, total, missing, complete: left === 0 && missing.length === 0, detail }
+        : check.ok ? 'ready to submit'
+          : 'check your picks' // every game counted, yet a pick doesn't hold (not reachable from a reconciled draft)
+  return { picked, total, missing, complete: check.ok, detail }
 }
 
 // ---- "Next unpicked" ----
@@ -105,11 +201,11 @@ export type SheetTarget =
 /** The first bowl in display order without a pick, else the first open playoff game, else the first unfinished field. */
 export function firstUnpicked(draft: Draft, sheet: Sheet): SheetTarget | null {
   for (const day of bowlDays(sheet.bowls)) {
-    for (const g of day.games) if (!bowlPicked(draft, g)) return { kind: 'bowl', gameId: g.id }
+    for (const g of day.games) if (!bowlPicked(draft.bowlPicks, g)) return { kind: 'bowl', gameId: g.id }
   }
   const slot = PLAYOFF_ORDER.find(s => !draft.bracket[s])
   if (slot) return { kind: 'slot', slot }
-  const field = missingFields(draft, sheet)[0]
+  const field = missingOf(fieldErrors(draft, sheet))[0]
   return field ? { kind: 'field', field } : null
 }
 

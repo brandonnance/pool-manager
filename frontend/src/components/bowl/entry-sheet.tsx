@@ -1,14 +1,27 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { useMemo, useRef, useState, useTransition } from 'react'
+import { flushSync } from 'react-dom'
+import { useRouter } from 'next/navigation'
+import { Button } from '@/components/ui/button'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
-import { reconcileDraft, type Draft, type Sheet } from '@/lib/bowl/entry-rules'
-import { firstUnpicked, sheetProgress, targetId, type SheetField } from '@/lib/bowl/sheet-view'
+import type { SlotPicks } from '@/lib/bowl/bracket'
+import type { Draft, Sheet } from '@/lib/bowl/entry-rules'
+import {
+  championOf, fieldErrors, firstUnpicked, sheetProgress, targetId,
+  type SheetField, type SheetTarget,
+} from '@/lib/bowl/sheet-view'
+import {
+  NO_ERRORS, SUBMIT_FAILED_MESSAGE, SUBMIT_URL, donePicks, firstErrorTarget, nextEntryDraft, readSubmitResponse,
+  sameEntryName, submissionBody, takenMessage, type PlacedErrors, type SubmitOutcome,
+} from '@/lib/bowl/submit-view'
 import { BowlPicks } from './bowl-picks'
-import { EntryProgressBar } from './entry-progress-bar'
+import { BracketPicker } from './bracket-picker'
+import { EntryDone } from './entry-done'
+import { BarNotice, EntryProgressBar } from './entry-progress-bar'
+import { TextField, fieldLabelClass } from './text-field'
+import { useDraft } from './use-draft'
+import { WhoFields } from './who-fields'
 
 export interface EntrySheetProps {
   sheet: Sheet
@@ -22,135 +35,178 @@ export interface EntrySheetProps {
 
 const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p-6'
 
-// Storage can throw (blocked storage, private modes, a full quota); the form works without it.
-function readDraft(key: string): Partial<Draft> | null {
-  try {
-    const raw = window.localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as Partial<Draft>) : null
-  } catch {
-    return null
-  }
+/** The banner above the bar. `staleVersion`: the sheet version the server turned down (offers Reload). */
+type Notice = { id: number; message: string; staleVersion?: string }
+type DoneEntry = Omit<React.ComponentProps<typeof EntryDone>, 'lockLabel' | 'onAnother'>
+
+/** Bring a target to the middle of the screen and focus it: the input itself, or a game's first live team. */
+function reveal(target: SheetTarget) {
+  const el = document.getElementById(targetId(target))
+  if (!el) return
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
+  const focusable = el.matches('input, button') ? el : el.querySelector<HTMLElement>('button:not(:disabled), input')
+  focusable?.focus({ preventScroll: true })
 }
 
-function writeDraft(key: string, draft: Draft): boolean {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(draft))
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** The public entry sheet: who it's for, every bowl, the playoff, and the progress bar. */
-export function EntrySheet({ sheet, initial, draftKey }: EntrySheetProps) {
-  const storageKey = draftKey ?? `bowl-draft:${sheet.slug}`
-
-  // The server and the first browser render both show the sheet with only `initial` filled in;
-  // the draft saved on this device loads after mount.
-  const [draft, setDraft] = useState<Draft>(() => reconcileDraft(initial ?? null, sheet))
-  const [saved, setSaved] = useState(true)
+/** The public entry sheet: who it's for, every bowl, the playoff, the progress bar, Submit, and the done screen. */
+export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetProps) {
+  const { draft, saved, update } = useDraft(sheet, initial, draftKey ?? `bowl-draft:${sheet.slug}`)
   const [website, setWebsite] = useState('') // honeypot: real people never see it, and it is never saved
 
-  useEffect(() => {
-    const stored = readDraft(storageKey)
-    // The one deliberate re-render after hydration: storage can't be read on the server, and
-    // reading it during the first browser render would not match the server's HTML.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDraft(reconcileDraft(initial ? { ...stored, ...initial } : stored, sheet))
-  }, [storageKey, sheet, initial])
+  const [visited, setVisited] = useState<Partial<Record<SheetField, true>>>({}) // fields the person has left
+  const [placed, setPlaced] = useState<PlacedErrors>(NO_ERRORS) // the server's errors from the last Submit
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [done, setDone] = useState<DoneEntry | null>(null)
 
-  // Writes happen on each change, never from an effect: an effect would save the empty
-  // first render over the stored draft before it had loaded.
-  const update = (change: (d: Draft) => Draft) => {
-    const next = change(draft)
-    setDraft(next)
-    setSaved(writeDraft(storageKey, next))
+  const inFlight = useRef(false) // one request per press, even before `submitting` re-renders the button
+  const unanswered = useRef<string | null>(null) // entry name of a try that got no answer (no reply, or a 5xx)
+  const notices = useRef(0)
+  const router = useRouter()
+  const [reloading, startReload] = useTransition()
+
+  const progress = useMemo(() => sheetProgress(draft, sheet), [draft, sheet])
+  const ownErrors = useMemo(() => fieldErrors(draft, sheet), [draft, sheet])
+
+  // The server's word first; our own check only once the person has left a field they typed in.
+  const errorFor = (f: SheetField) => placed.fields[f] ?? (visited[f] && draft[f] !== '' ? ownErrors[f] : undefined)
+
+  const setField = (field: SheetField, value: string) => {
+    update(d => ({ ...d, [field]: value }))
+    if (placed.fields[field]) setPlaced(p => ({ ...p, fields: { ...p.fields, [field]: undefined } }))
+  }
+  const leaveField = (field: SheetField) => {
+    if (!visited[field]) setVisited(v => ({ ...v, [field]: true }))
   }
 
-  const setField = (field: SheetField) => (value: string) => update(d => ({ ...d, [field]: value }))
-
-  const pickBowl = (gameId: string, teamId: string) =>
+  const pickBowl = (gameId: string, teamId: string) => {
     update(d => {
       const bowlPicks = { ...d.bowlPicks }
       if (bowlPicks[gameId] === teamId) delete bowlPicks[gameId]
       else bowlPicks[gameId] = teamId
       return { ...d, bowlPicks }
     })
+    if (placed.games[gameId]) {
+      setPlaced(p => {
+        const games = { ...p.games }
+        delete games[gameId]
+        return { ...p, games }
+      })
+    }
+  }
 
-  const progress = useMemo(() => sheetProgress(draft, sheet), [draft, sheet])
+  const setBracket = (bracket: SlotPicks) => {
+    update(d => ({ ...d, bracket }))
+    if (Object.keys(placed.slots).length > 0) setPlaced(p => ({ ...p, slots: {} }))
+  }
 
   const goToNext = () => {
     const target = firstUnpicked(draft, sheet)
-    if (!target) return
-    // The bracket and tiebreaker render in the playoff sheet; until they exist, land on the sheet.
-    const el = document.getElementById(targetId(target)) ?? document.getElementById('playoff')
-    if (!el) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
-    const focusable = el.matches('input, button') ? el : el.querySelector<HTMLElement>('button:not(:disabled), input')
-    focusable?.focus({ preventScroll: true })
+    if (target) reveal(target)
   }
 
-  // Task 11 wires this: POST the draft with the sheet's version, the slug and `website`.
-  const onSubmit = () => {}
+  const showNotice = (message: string, staleVersion?: string) => {
+    notices.current += 1
+    setNotice({ id: notices.current, message, staleVersion })
+  }
+
+  const showErrors = (errors: PlacedErrors) => {
+    // Render the messages before moving focus, so the focused field is announced with its error.
+    flushSync(() => setPlaced(errors))
+    if (errors.other.length > 0) showNotice(errors.other.join(' '))
+    const target = firstErrorTarget(errors, sheet)
+    if (target) reveal(target)
+  }
+
+  const settle = (outcome: SubmitOutcome, sent: Draft) => {
+    switch (outcome.kind) {
+      case 'done': {
+        unanswered.current = null
+        const { picks, champion } = donePicks(sheet, sent)
+        update(() => nextEntryDraft(sent))
+        setVisited({})
+        setDone({
+          entryName: outcome.entryName ?? sent.entryName.trim(),
+          email: sent.email.trim(),
+          emailed: outcome.emailed,
+          champion,
+          tiebreaker: Number(sent.tiebreaker),
+          picks,
+        })
+        return
+      }
+      case 'invalid':
+        return showErrors(outcome.errors)
+      case 'taken': {
+        const earlier = unanswered.current
+        const message = takenMessage(outcome.message, earlier !== null && sameEntryName(earlier, sent.entryName))
+        return showErrors({ ...NO_ERRORS, fields: { entryName: message } })
+      }
+      case 'stale':
+        return showNotice(outcome.message, sheet.version)
+      case 'refused':
+        return showNotice(outcome.message)
+      case 'failed':
+        unanswered.current = sent.entryName
+        return showNotice(SUBMIT_FAILED_MESSAGE)
+    }
+  }
+
+  const submit = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setSubmitting(true)
+    setNotice(null)
+    setPlaced(NO_ERRORS)
+    const sent = draft
+    let outcome: SubmitOutcome
+    try {
+      const res = await fetch(SUBMIT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(submissionBody(sent, sheet, website)),
+      })
+      outcome = readSubmitResponse(res.status, await res.json().catch(() => null), sheet)
+    } catch {
+      outcome = { kind: 'failed' }
+    }
+    inFlight.current = false
+    setSubmitting(false)
+    settle(outcome, sent)
+  }
+
+  const another = () => {
+    flushSync(() => setDone(null))
+    window.scrollTo({ top: 0 })
+    document.getElementById('who-heading')?.focus({ preventScroll: true })
+  }
+
+  if (done) return <EntryDone {...done} lockLabel={lockLabel} onAnother={another} />
+
+  // A stale-sheet notice goes away once Reload brings a sheet with a new version.
+  const shown = notice && (!notice.staleVersion || notice.staleVersion === sheet.version) ? notice : null
+  const champion = championOf(sheet.seeds, draft.bracket)
 
   return (
     <>
       <div className="space-y-6">
-        <section aria-labelledby="who-heading" className={sheetClass}>
-          <h2 id="who-heading" className={sheetHeadingClass}>Who&apos;s this for?</h2>
-          <p className="mt-1 max-w-[70ch] text-sm text-ink-muted">
-            Your picks are emailed back to you with a private link. Want more than one entry? Submit this one, then add
-            another with the same email.
-          </p>
-
-          <div className="mt-4 grid gap-3.5 min-[700px]:grid-cols-3">
-            <TextField
-              field="name" label="Your name" value={draft.name} onChange={setField('name')}
-              placeholder="e.g. Pat Smith" autoComplete="name" autoCapitalize="words" maxLength={60}
-            />
-            <TextField
-              field="email" label="Email" value={draft.email} onChange={setField('email')}
-              placeholder="e.g. pat@example.com" type="email" autoComplete="email" autoCapitalize="none"
-              spellCheck={false} maxLength={254}
-            />
-            <TextField
-              field="entryName" label="Entry name" value={draft.entryName} onChange={setField('entryName')}
-              placeholder="e.g. Hail Mary Hank" autoComplete="off" autoCapitalize="words" maxLength={40}
-            />
-          </div>
-
-          {/* Honeypot for bots: hidden from sight, from the keyboard and from assistive tech. */}
-          <div aria-hidden="true" className="sr-only">
-            <label htmlFor="bowl-website">Website</label>
-            <input
-              id="bowl-website" name="website" type="text" tabIndex={-1} autoComplete="off"
-              value={website} onChange={e => setWebsite(e.target.value)}
-            />
-          </div>
-
-          <details className="group mt-4 border-t border-rule pt-1 text-sm">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 font-bold [&::-webkit-details-marker]:hidden">
-              <ChevronRight aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
-              How scoring works
-            </summary>
-            <ul className="mb-1 list-disc space-y-1 pl-5 marker:text-ink-muted">
-              <li className="max-w-[70ch]">Pick the winner of every game. Right, you gain the final margin. Wrong, you lose it.</li>
-              <li className="max-w-[70ch]">
-                Fill out the whole playoff bracket now. If a team you carried forward is already out, you lose that
-                game&apos;s margin no matter who wins.
-              </li>
-              <li className="max-w-[70ch]">Most points after the national championship wins.</li>
-            </ul>
-          </details>
-        </section>
+        <WhoFields
+          className={sheetClass}
+          values={draft}
+          errors={{ name: errorFor('name'), email: errorFor('email'), entryName: errorFor('entryName') }}
+          onChange={setField}
+          onBlur={leaveField}
+          website={website}
+          onWebsite={setWebsite}
+        />
 
         <section aria-labelledby="bowls-heading" className={sheetClass}>
           <h2 id="bowls-heading" className={sheetHeadingClass}>The bowls</h2>
           <p className="mt-1 text-sm text-ink-muted">
             {sheet.bowls.length} {sheet.bowls.length === 1 ? 'game' : 'games'}, in the order they&apos;re played.
           </p>
-          <BowlPicks bowls={sheet.bowls} picks={draft.bowlPicks} onPick={pickBowl} />
+          <BowlPicks bowls={sheet.bowls} picks={draft.bowlPicks} onPick={pickBowl} errors={placed.games} />
         </section>
 
         <section id="playoff" aria-labelledby="playoff-heading" className={sheetClass}>
@@ -159,41 +215,62 @@ export function EntrySheet({ sheet, initial, draftKey }: EntrySheetProps) {
             Pick each round and your winners move forward. Change an early pick and only the later picks that relied on
             it are cleared.
           </p>
-          <p className="mt-4 text-ink-muted">Bracket goes here</p>
+          <BracketPicker
+            seeds={sheet.seeds}
+            playoff={sheet.playoff}
+            picks={draft.bracket}
+            onChange={setBracket}
+            errors={placed.slots}
+          />
+
+          <div className="mt-4 border-t border-rule-strong pt-3.5">
+            {/* Announced whole ("Your champion Indiana") when the final pick changes. */}
+            <div aria-live="polite" aria-atomic="true">
+              <p className={fieldLabelClass}>Your champion</p>
+              <p className="mt-2 break-words font-display text-[clamp(2rem,7vw,3rem)] leading-none">
+                {champion ? <span className="hl-swipe">{champion.name}</span> : <span className="text-ink-muted">Not picked yet</span>}
+              </p>
+            </div>
+            <TextField
+              field="tiebreaker"
+              label="Tiebreaker"
+              className="mt-4 max-w-80"
+              value={draft.tiebreaker}
+              onChange={v => setField('tiebreaker', v.replace(/\D/g, ''))}
+              onBlur={() => leaveField('tiebreaker')}
+              error={errorFor('tiebreaker')}
+              help="Total points scored by both teams in the championship game."
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={3}
+              placeholder="e.g. 52"
+            />
+          </div>
         </section>
       </div>
 
-      <EntryProgressBar progress={progress} saved={saved} onNext={goToNext} onSubmit={onSubmit} />
-    </>
-  )
-}
-
-/** A labelled 44px, 16px-text input (16px keeps iOS from zooming the page on focus). */
-function TextField({
-  field,
-  label,
-  value,
-  onChange,
-  ...input
-}: {
-  field: SheetField
-  label: string
-  value: string
-  onChange: (value: string) => void
-} & Omit<React.ComponentProps<'input'>, 'id' | 'value' | 'onChange'>) {
-  const id = targetId({ kind: 'field', field })
-  return (
-    <div className="min-w-0">
-      <Label htmlFor={id} className="mb-1.5 block text-xs font-semibold uppercase leading-none tracking-[0.06em] text-ink-muted">
-        {label}
-      </Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        className="h-11 text-base md:h-11 md:text-base"
-        {...input}
+      <EntryProgressBar
+        progress={progress}
+        saved={saved}
+        submitting={submitting}
+        banner={
+          shown && (
+            <BarNotice
+              key={shown.id}
+              message={shown.message}
+              action={
+                shown.staleVersion ? (
+                  <Button type="button" variant="outline" disabled={reloading} onClick={() => startReload(() => router.refresh())}>
+                    {reloading ? 'Reloading…' : 'Reload'}
+                  </Button>
+                ) : undefined
+              }
+            />
+          )
+        }
+        onNext={goToNext}
+        onSubmit={submit}
       />
-    </div>
+    </>
   )
 }

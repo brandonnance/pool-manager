@@ -11,7 +11,7 @@ describe('bowl format', () => {
     expect(fmtKickoffTime('2026-12-13T03:00:00Z')).toBe('9:00 PM')
     expect(fmtKickoffTime('2026-12-12T17:00:00.000Z')).toBe('11:00 AM')
     expect(fmtKickoffTime('2026-07-04T17:00:00Z')).toBe('12:00 PM') // daylight time, not a fixed offset
-    expect(fmtLockLabel('2026-12-12T17:00:00.000Z')).not.toMatch(/[  ]/)
+    expect(fmtLockLabel('2026-12-12T17:00:00.000Z')).not.toMatch(/[\u202F\u00A0]/)
   })
 
   it('day heading and key follow the Central calendar across UTC midnight', () => {
