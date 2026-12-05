@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
+import { ENTRIES_LOCKED_ERROR } from '@/lib/bowl/settings'
 import { SLOTS } from '@/lib/bowl/bracket'
 import { asTeam, type BowlGameRow, type BowlPoolRow } from '@/lib/bowl/sync'
 
@@ -46,11 +47,14 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
   const [togglingId, setTogglingId] = useState<string | null>(null)
 
   const bowls = games.filter(g => g.round === 'bowl')
-  const playoff = games
-    .filter(g => g.round !== 'bowl')
-    .sort((a, b) => SLOTS.indexOf(a.bracket_slot as (typeof SLOTS)[number]) - SLOTS.indexOf(b.bracket_slot as (typeof SLOTS)[number]))
+  // Unknown or missing slots sort last.
+  const slotOrder = (g: BowlGameRow) => {
+    const i = SLOTS.indexOf(g.bracket_slot as (typeof SLOTS)[number])
+    return i === -1 ? SLOTS.length : i
+  }
+  const playoff = games.filter(g => g.round !== 'bowl').sort((a, b) => slotOrder(a) - slotOrder(b))
   const locked = entryCount > 0
-  const lockReason = "Games can't be added or dropped once entries are in."
+  const lockReason = ENTRIES_LOCKED_ERROR
 
   const sync = async () => {
     setSyncing(true)
@@ -77,6 +81,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
       router.refresh()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not update game')
+      router.refresh()
     } finally {
       setTogglingId(null)
     }
@@ -128,7 +133,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
         <CardTitle className="text-base">Schedule</CardTitle>
-        <Button size="sm" variant="outline" onClick={sync} disabled={syncing}>
+        <Button variant="outline" onClick={sync} disabled={syncing}>
           {syncing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
           Sync from ESPN
         </Button>
@@ -137,7 +142,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         <div className="space-y-1 text-sm">
           <p>
             {bowlPool.lock_at
-              ? <>Entries lock <span className="font-semibold">{fmtCT(bowlPool.lock_at)}</span> (first included kickoff).</>
+              ? <>Entries lock <span className="font-semibold">{fmtCT(bowlPool.lock_at)}</span>{!bowlPool.lock_at_override && ' (first included kickoff)'}.</>
               : <span className="text-ink-muted">Entries lock at the first included kickoff once the schedule is synced.</span>}
           </p>
           <p className="text-ink-muted">
@@ -152,7 +157,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         {games.length === 0 ? (
           <p className="text-sm text-ink-muted">No games yet. Press Sync from ESPN to load the postseason.</p>
         ) : (
-          <div className="overflow-x-auto rounded-md border border-rule">
+          <div className="overflow-x-auto">
             <table className="w-full min-w-[40rem] text-left text-sm">
               <thead className="bg-paper-shade text-xs font-semibold uppercase tracking-wider text-ink-muted">
                 <tr>

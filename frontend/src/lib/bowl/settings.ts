@@ -1,7 +1,10 @@
 // Bowl Buster commissioner settings: the pure decisions behind /api/bowl/settings and pool creation.
 // No I/O; the route applies what these return.
 
-import { earliestIncludedKickoff, type BowlGameRow, type BowlPoolRow } from './sync'
+import type { Json } from '@/types/database'
+import { seedsComplete, type TeamSnap } from './bracket'
+import { asSeeds, asTeam, earliestIncludedKickoff, type BowlGameRow, type BowlPoolRow } from './sync'
+import { openEntriesBlockers } from './entry-rules'
 
 /** The college football season a pool created `now` belongs to: August or later is this year, else last year. */
 export function bowlSeasonYear(now: Date): number {
@@ -34,4 +37,81 @@ export function planSetIncluded(args: {
   if (args.pool.lock_at_override) return { ok: true, lockAt: undefined }
   const after = args.games.map(g => (g.id === args.gameId ? { ...g, included: args.included } : g))
   return { ok: true, lockAt: earliestIncludedKickoff(after) }
+}
+
+export const SEEDS_LOCKED_ERROR = 'Seeds are locked once entries are in.'
+export const SEEDS_INCOMPLETE_ERROR = "The playoff field isn't set yet (need all 12 seeds)."
+
+type Refusal = { ok: false; status: number; error: string }
+
+/** Every team that appears on a playoff game or in the current seeds, keyed by team id. */
+export function playoffTeams(
+  pool: Pick<BowlPoolRow, 'playoff_seeds'>,
+  games: Array<Pick<BowlGameRow, 'round' | 'home_team' | 'away_team'>>,
+): TeamSnap[] {
+  const byId = new Map<string, TeamSnap>()
+  const add = (t: TeamSnap | null) => { if (t && t.id && !byId.has(t.id)) byId.set(t.id, t) }
+  for (const g of games) {
+    if (g.round === 'bowl') continue
+    add(asTeam(g.home_team))
+    add(asTeam(g.away_team))
+  }
+  for (const t of Object.values(asSeeds(pool.playoff_seeds))) add(t ?? null)
+  return [...byId.values()]
+}
+
+export type SetSeedsPlan =
+  | Refusal
+  | { ok: true; patch: { playoff_seeds: Json; seeds_confirmed: false } }
+
+/** Decide a commissioner's seed edit: all 12 seeds, distinct known teams, refused once entries exist. */
+export function planSetSeeds(args: {
+  pool: Pick<BowlPoolRow, 'playoff_seeds'>
+  games: Array<Pick<BowlGameRow, 'round' | 'home_team' | 'away_team'>>
+  entryCount: number
+  seeds: unknown
+}): SetSeedsPlan {
+  if (args.entryCount > 0) return { ok: false, status: 409, error: SEEDS_LOCKED_ERROR }
+  const input = args.seeds
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, status: 400, error: 'Pick a team for each of the 12 seeds.' }
+  }
+  const record = input as Record<string, unknown>
+  const expected = Array.from({ length: 12 }, (_, i) => String(i + 1))
+  const extra = Object.keys(record).filter(k => !expected.includes(k))
+  if (extra.length > 0) return { ok: false, status: 400, error: 'Seeds must be numbered 1 through 12.' }
+
+  const known = new Map(playoffTeams(args.pool, args.games).map(t => [t.id, t]))
+  const used = new Set<string>()
+  const out: Record<string, TeamSnap> = {}
+  for (const key of expected) {
+    const id = record[key]
+    if (typeof id !== 'string' || !id) return { ok: false, status: 400, error: `Pick a team for seed ${key}.` }
+    const team = known.get(id)
+    if (!team) return { ok: false, status: 400, error: `Seed ${key} isn't a team in the playoff field.` }
+    if (used.has(id)) return { ok: false, status: 400, error: `${team.name} is used for more than one seed.` }
+    used.add(id)
+    out[key] = { ...team, rank: Number(key) }
+  }
+  return { ok: true, patch: { playoff_seeds: out as unknown as Json, seeds_confirmed: false } }
+}
+
+export type ConfirmSeedsPlan = Refusal | { ok: true; patch: { seeds_confirmed: true } | null }
+
+/** Confirm the seeds. Nothing to write when they're already confirmed. */
+export function planConfirmSeeds(args: Pick<BowlPoolRow, 'playoff_seeds' | 'seeds_confirmed'>): ConfirmSeedsPlan {
+  if (!seedsComplete(asSeeds(args.playoff_seeds))) return { ok: false, status: 400, error: SEEDS_INCOMPLETE_ERROR }
+  if (args.seeds_confirmed) return { ok: true, patch: null }
+  return { ok: true, patch: { seeds_confirmed: true } }
+}
+
+export type OpenEntriesPlan =
+  | { ok: false; status: 409; error: string; blockers: string[] }
+  | { ok: true; patch: { entries_open: true } }
+
+/** Open entries only when nothing blocks it. */
+export function planOpenEntries(pool: BowlPoolRow, games: BowlGameRow[], now: Date): OpenEntriesPlan {
+  const blockers = openEntriesBlockers(pool, games, now)
+  if (blockers.length > 0) return { ok: false, status: 409, error: "Entries can't be opened yet.", blockers }
+  return { ok: true, patch: { entries_open: true } }
 }

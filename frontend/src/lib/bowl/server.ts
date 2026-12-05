@@ -50,7 +50,7 @@ interface SyncDeps {
 }
 
 /** Message from an Error or from a Supabase `{ message }` error object (which is not an Error). */
-function errorMessage(e: unknown): string {
+export function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message
   if (typeof e === 'object' && e !== null && 'message' in e && typeof e.message === 'string' && e.message) return e.message
   return 'Unknown error'

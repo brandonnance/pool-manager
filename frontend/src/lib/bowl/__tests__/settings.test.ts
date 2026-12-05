@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { bowlSeasonYear, planSetIncluded, ENTRIES_LOCKED_ERROR } from '../settings'
+import {
+  bowlSeasonYear, planSetIncluded, ENTRIES_LOCKED_ERROR, planSetSeeds, planConfirmSeeds, planOpenEntries,
+  SEEDS_LOCKED_ERROR, SEEDS_INCOMPLETE_ERROR,
+} from '../settings'
+import { pool, rows2025, seeds25, pool25 } from './helpers'
 
 describe('bowlSeasonYear', () => {
   it('uses the previous year before August', () => {
@@ -45,5 +49,69 @@ describe('planSetIncluded', () => {
   it('sets no lock when nothing included has a kickoff', () => {
     const only = [g('a', { kickoff_at: null })]
     expect(planSetIncluded({ ...base, games: only, gameId: 'a', included: false })).toEqual({ ok: true, lockAt: null })
+  })
+})
+
+describe('planSetSeeds', () => {
+  const input = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [String(i + 1), seeds25[i + 1].id]))
+  const args = { pool: pool25, games: rows2025, entryCount: 0 }
+
+  it('stores 12 team snaps ranked by seed and clears the confirmation', () => {
+    // Swap seeds 1 and 2 so rank must follow the seed number, not the team's old rank.
+    const swapped = { ...input, '1': input['2'], '2': input['1'] }
+    const plan = planSetSeeds({ ...args, seeds: swapped })
+    expect(plan.ok).toBe(true)
+    if (!plan.ok) return
+    const out = plan.patch.playoff_seeds as unknown as Record<string, { id: string; rank: number; name: string }>
+    expect(Object.keys(out)).toHaveLength(12)
+    for (let n = 1; n <= 12; n++) expect(out[String(n)].rank).toBe(n)
+    expect(out['1'].id).toBe(seeds25[2].id)
+    expect(out['1'].name).toBe(seeds25[2].name)
+    expect(plan.patch.seeds_confirmed).toBe(false)
+  })
+  it('is refused once any entry exists', () => {
+    expect(planSetSeeds({ ...args, entryCount: 1, seeds: input })).toEqual({ ok: false, status: 409, error: SEEDS_LOCKED_ERROR })
+  })
+  it('rejects a missing seed', () => {
+    const { '12': _drop, ...missing } = input
+    void _drop
+    expect(planSetSeeds({ ...args, seeds: missing })).toMatchObject({ ok: false, status: 400 })
+  })
+  it('rejects an extra key', () => {
+    expect(planSetSeeds({ ...args, seeds: { ...input, '13': seeds25[1].id } })).toMatchObject({ ok: false, status: 400 })
+  })
+  it('rejects a duplicate team', () => {
+    expect(planSetSeeds({ ...args, seeds: { ...input, '2': input['1'] } })).toMatchObject({ ok: false, status: 400 })
+  })
+  it('rejects an unknown team', () => {
+    expect(planSetSeeds({ ...args, seeds: { ...input, '3': 'not-a-team' } })).toMatchObject({ ok: false, status: 400 })
+  })
+  it('rejects a body that is not an object', () => {
+    expect(planSetSeeds({ ...args, seeds: null })).toMatchObject({ ok: false, status: 400 })
+  })
+})
+
+describe('planConfirmSeeds', () => {
+  it('is 400 when the seeds are incomplete', () => {
+    expect(planConfirmSeeds(pool())).toEqual({ ok: false, status: 400, error: SEEDS_INCOMPLETE_ERROR })
+  })
+  it('writes nothing when already confirmed', () => {
+    expect(planConfirmSeeds(pool25)).toEqual({ ok: true, patch: null })
+  })
+  it('confirms complete, unconfirmed seeds', () => {
+    expect(planConfirmSeeds({ ...pool25, seeds_confirmed: false })).toEqual({ ok: true, patch: { seeds_confirmed: true } })
+  })
+})
+
+describe('planOpenEntries', () => {
+  const now = new Date('2026-12-08T12:00:00Z')
+  it('is 409 with the blockers when something stops it', () => {
+    const plan = planOpenEntries({ ...pool25, seeds_confirmed: false }, rows2025, now)
+    expect(plan).toEqual({
+      ok: false, status: 409, error: "Entries can't be opened yet.", blockers: ['Confirm the 12 playoff seeds.'],
+    })
+  })
+  it('returns the patch when clear', () => {
+    expect(planOpenEntries(pool25, rows2025, now)).toEqual({ ok: true, patch: { entries_open: true } })
   })
 })

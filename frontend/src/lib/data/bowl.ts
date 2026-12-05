@@ -7,6 +7,7 @@ import type { BowlGameRow, BowlPoolRow } from '@/lib/bowl/sync'
  */
 export interface BowlDashboardData {
   bowlPool: BowlPoolRow
+  poolStatus: string // pools.status
   games: BowlGameRow[] // ordered by kickoff_at, nulls last
   entryCount: number
   entrants: Array<{
@@ -25,7 +26,8 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
   if (poolErr) fail('pool', poolErr)
   if (!bowlPool) return null
 
-  const [gamesRes, entrantsRes, entriesRes] = await Promise.all([
+  const [poolRes, gamesRes, entrantsRes, entriesRes] = await Promise.all([
+    admin.from('pools').select('status').eq('id', poolId).single(),
     admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPool.id).order('kickoff_at', { ascending: true, nullsFirst: false }),
     admin.from('bowl_entrants')
       .select('id, name, email, active, confirmation_sent_at, confirmation_error, created_at')
@@ -33,6 +35,7 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
       .order('created_at'),
     admin.from('bowl_entries').select('entrant_id').eq('bowl_pool_id', bowlPool.id),
   ])
+  if (poolRes.error) fail('pool status', poolRes.error)
   if (gamesRes.error) fail('games', gamesRes.error)
   if (entrantsRes.error) fail('entrants', entrantsRes.error)
   if (entriesRes.error) fail('entries', entriesRes.error)
@@ -42,6 +45,7 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
 
   return {
     bowlPool,
+    poolStatus: poolRes.data.status,
     games: gamesRes.data ?? [],
     entryCount: entriesRes.data?.length ?? 0,
     entrants: (entrantsRes.data ?? []).map(e => ({ ...e, entryCount: perEntrant.get(e.id) ?? 0 })),

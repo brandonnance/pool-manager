@@ -1,0 +1,125 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
+import { Copy, Loader2 } from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
+import { entryState, openEntriesBlockers, type EntryState } from '@/lib/bowl/entry-rules'
+import type { BowlGameRow, BowlPoolRow } from '@/lib/bowl/sync'
+
+interface Props {
+  bowlPool: BowlPoolRow
+  games: BowlGameRow[]
+  poolStatus: string
+  entryCount: number
+}
+
+const STATUS_LABEL: Record<EntryState, string> = {
+  open: 'Accepting entries',
+  not_open: 'Not open yet',
+  locked: 'Locked',
+}
+
+async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: string; blockers?: string[] } }> {
+  const res = await fetch('/api/bowl/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  return { ok: res.ok, data }
+}
+
+/** Public link, entries open/close, allow-edits toggle, entry count. */
+export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Props) {
+  const router = useRouter()
+  const [busy, setBusy] = useState(false)
+
+  const now = new Date()
+  const state = entryState(bowlPool, poolStatus, now)
+  const blockers = openEntriesBlockers(bowlPool, games, now)
+  const path = `/bowls/${bowlPool.public_slug}`
+  const accepting = bowlPool.entries_open && state !== 'locked'
+
+  const act = async (body: Record<string, unknown>) => {
+    setBusy(true)
+    try {
+      const { ok, data } = await postJson({ bowlPoolId: bowlPool.id, ...body })
+      if (!ok) throw new Error(data.error ?? 'Could not update settings')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not update settings')
+    } finally {
+      router.refresh()
+      setBusy(false)
+    }
+  }
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.origin + path)
+      toast.success('Link copied')
+    } catch {
+      toast.error('Could not copy. Select the link and copy it by hand.')
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="space-y-0">
+        <CardTitle className="text-base">Settings</CardTitle>
+      </CardHeader>
+      <CardContent className="divide-y divide-rule text-sm [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+        <div className="space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Public link</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="break-all font-semibold">{path}</span>
+            <Button variant="outline" onClick={copy}>
+              <Copy className="size-4" />
+              Copy link
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Entries</p>
+          <p>
+            <span className="font-semibold">{STATUS_LABEL[state]}</span>
+            <span className="text-ink-muted"> · {entryCount} {entryCount === 1 ? 'entry' : 'entries'} so far</span>
+          </p>
+          {state !== 'locked' && (
+            accepting ? (
+              <Button variant="outline" disabled={busy} onClick={() => act({ action: 'close_entries' })}>
+                {busy && <Loader2 className="size-4 animate-spin" />}
+                Close entries
+              </Button>
+            ) : (
+              <>
+                {blockers.length > 0 && (
+                  <ul className="list-disc space-y-1 pl-5">
+                    {blockers.map(b => <li key={b}>{b}</li>)}
+                  </ul>
+                )}
+                <Button disabled={busy || blockers.length > 0} onClick={() => act({ action: 'open_entries' })}>
+                  {busy && <Loader2 className="size-4 animate-spin" />}
+                  Open entries
+                </Button>
+              </>
+            )
+          )}
+        </div>
+
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
+          <span>Let people edit until the lock (arrives Wednesday)</span>
+          <Switch
+            checked={bowlPool.allow_edits}
+            disabled={busy}
+            onCheckedChange={v => act({ action: 'set_allow_edits', value: v })}
+          />
+        </label>
+      </CardContent>
+    </Card>
+  )
+}

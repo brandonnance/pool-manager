@@ -7,20 +7,26 @@
  * - bowlPoolId: string
  * - action: 'set_included'
  *     gameId: string, included: boolean  (bowl rows only; refused once any entry exists)
+ * - action: 'set_seeds'       seeds: { '1'..'12': team id }  (refused once any entry exists)
+ * - action: 'confirm_seeds'
+ * - action: 'open_entries'    (409 with blockers when it can't open yet)
+ * - action: 'close_entries'
+ * - action: 'set_allow_edits' value: boolean
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { requireBowlCommissioner } from '@/lib/bowl/server'
-import { planSetIncluded } from '@/lib/bowl/settings'
+import { errorMessage, requireBowlCommissioner } from '@/lib/bowl/server'
+import { planConfirmSeeds, planOpenEntries, planSetIncluded, planSetSeeds } from '@/lib/bowl/settings'
+import type { Database } from '@/types/database'
 
-function errorMessage(e: unknown): string {
-  if (typeof e === 'object' && e !== null && 'message' in e && typeof e.message === 'string' && e.message) return e.message
-  return 'Database error'
-}
+type PoolPatch = Database['public']['Tables']['bowl_pools']['Update']
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json().catch(() => ({}))
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
+    }
     const bowlPoolId = typeof body.bowlPoolId === 'string' ? body.bowlPoolId : ''
     if (!bowlPoolId) return NextResponse.json({ error: 'bowlPoolId required' }, { status: 400 })
 
@@ -28,7 +34,50 @@ export async function POST(request: NextRequest) {
     const auth = await requireBowlCommissioner(admin, bowlPoolId)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
-    if (body.action !== 'set_included') return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
+    const writePool = async (patch: PoolPatch) => {
+      const { error } = await admin.from('bowl_pools').update(patch).eq('id', bowlPoolId)
+      if (error) return NextResponse.json({ error: errorMessage(error) }, { status: 500 })
+      return NextResponse.json({ success: true })
+    }
+    const countEntries = () =>
+      admin.from('bowl_entries').select('id', { count: 'exact', head: true }).eq('bowl_pool_id', bowlPoolId)
+    const loadGames = () => admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId)
+
+    switch (body.action) {
+      case 'set_included':
+        break
+      case 'set_seeds': {
+        const [gamesRes, entriesRes] = await Promise.all([loadGames(), countEntries()])
+        if (gamesRes.error) return NextResponse.json({ error: errorMessage(gamesRes.error) }, { status: 500 })
+        if (entriesRes.error) return NextResponse.json({ error: errorMessage(entriesRes.error) }, { status: 500 })
+        const plan = planSetSeeds({
+          pool: auth.bowlPool, games: gamesRes.data ?? [], entryCount: entriesRes.count ?? 0, seeds: body.seeds,
+        })
+        if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
+        return writePool(plan.patch)
+      }
+      case 'confirm_seeds': {
+        const plan = planConfirmSeeds(auth.bowlPool)
+        if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
+        if (!plan.patch) return NextResponse.json({ success: true })
+        return writePool(plan.patch)
+      }
+      case 'open_entries': {
+        const gamesRes = await loadGames()
+        if (gamesRes.error) return NextResponse.json({ error: errorMessage(gamesRes.error) }, { status: 500 })
+        const plan = planOpenEntries(auth.bowlPool, gamesRes.data ?? [], new Date())
+        if (!plan.ok) return NextResponse.json({ error: plan.error, blockers: plan.blockers }, { status: plan.status })
+        return writePool(plan.patch)
+      }
+      case 'close_entries':
+        return writePool({ entries_open: false })
+      case 'set_allow_edits':
+        if (typeof body.value !== 'boolean') return NextResponse.json({ error: 'value required' }, { status: 400 })
+        return writePool({ allow_edits: body.value })
+      default:
+        return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
+    }
+
     const gameId = typeof body.gameId === 'string' ? body.gameId : ''
     if (!gameId || typeof body.included !== 'boolean') {
       return NextResponse.json({ error: 'gameId and included required' }, { status: 400 })

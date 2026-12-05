@@ -2,17 +2,31 @@
 
 import type { BowlDashboardData } from '@/lib/data/bowl'
 import { BowlGamesCard } from './bowl-games-card'
+import { BowlSeedsCard } from './bowl-seeds-card'
+import { BowlSettingsCard } from './bowl-settings-card'
 
 interface Props {
   data: BowlDashboardData
   poolName: string
 }
 
-/** Commissioner dashboard for a Bowl Buster pool. One sheet per section; later tasks add more. */
+/** Commissioner dashboard for a Bowl Buster pool. One sheet per section. */
 export function BowlContent({ data, poolName }: Props) {
   return (
-    <div className="space-y-6" aria-label={`${poolName} commissioner tools`}>
+    <section className="space-y-6" aria-label={`${poolName} commissioner tools`}>
       <BowlGamesCard bowlPool={data.bowlPool} games={data.games} entryCount={data.entryCount} />
-    </div>
+      <BowlSeedsCard
+        key={`${JSON.stringify(data.bowlPool.playoff_seeds)}|${data.bowlPool.seeds_confirmed}`}
+        bowlPool={data.bowlPool}
+        games={data.games}
+        entryCount={data.entryCount}
+      />
+      <BowlSettingsCard
+        bowlPool={data.bowlPool}
+        games={data.games}
+        poolStatus={data.poolStatus}
+        entryCount={data.entryCount}
+      />
+    </section>
   )
 }
