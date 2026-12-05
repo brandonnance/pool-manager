@@ -54,4 +54,59 @@ describe('bowl ESPN mapping', () => {
     expect(mapBowlEvent({})).toBeNull()
     expect(mapBowlEvent(null)).toBeNull()
   })
+  describe('synthetic odds and status', () => {
+    type Ev = { id: string; competitions: Array<Record<string, unknown> & { status: Record<string, unknown>; competitors: Array<Record<string, unknown>> }> }
+    const clone = (fx: { events: unknown[] }, id: string): Ev =>
+      structuredClone((fx.events as Ev[]).find(e => e.id === id)!)
+    const ev26 = () => clone(fx26, '401874295')
+    const withStatus = (e: Ev, name: string) => {
+      e.competitions[0].status.type = { name }
+      return e
+    }
+    const mapOk = (e: unknown) => mapBowlEvent(e)!
+
+    it('odds present are trimmed', () => {
+      const e = ev26()
+      e.competitions[0].odds = [{ provider: { name: 'DraftKings' }, details: ' MIA -3 ' }]
+      expect(mapOk(e)).toMatchObject({ odds_details: 'MIA -3', odds_provider: 'DraftKings' })
+    })
+
+    it('odds absent, empty or blank map to null', () => {
+      const a = ev26()
+      a.competitions[0].odds = []
+      expect(mapOk(a)).toMatchObject({ odds_details: null, odds_provider: null })
+      const b = ev26()
+      b.competitions[0].odds = [{ provider: {} }]
+      expect(mapOk(b)).toMatchObject({ odds_details: null, odds_provider: null })
+      const c = ev26()
+      c.competitions[0].odds = [{ provider: { name: 'DraftKings' }, details: '   ' }]
+      expect(mapOk(c).odds_details).toBeNull()
+    })
+
+    it('canceled maps to scheduled + canceled with null scores', () => {
+      const g = mapOk(withStatus(ev26(), 'STATUS_CANCELED'))
+      expect(g).toMatchObject({ status: 'scheduled', canceled: true, home_score: null, away_score: null })
+    })
+
+    it('postponed maps to scheduled, not canceled', () => {
+      expect(mapOk(withStatus(ev26(), 'STATUS_POSTPONED'))).toMatchObject({ status: 'scheduled', canceled: false })
+    })
+
+    it('in progress carries scores, period and clock', () => {
+      const e = withStatus(clone(fx25, '401779840'), 'STATUS_IN_PROGRESS')
+      e.competitions[0].status.period = 3
+      e.competitions[0].status.displayClock = '7:42'
+      const g = mapOk(e)
+      expect(g.status).toBe('in_progress')
+      expect(typeof g.home_score).toBe('number')
+      expect(typeof g.away_score).toBe('number')
+      expect(g).toMatchObject({ period: 3, clock: '7:42' })
+    })
+
+    it('scheduled ignores placeholder scores', () => {
+      const e = withStatus(ev26(), 'STATUS_SCHEDULED')
+      for (const c of e.competitions[0].competitors) c.score = '0'
+      expect(mapOk(e)).toMatchObject({ status: 'scheduled', home_score: null, away_score: null })
+    })
+  })
 })

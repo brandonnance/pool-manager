@@ -144,7 +144,7 @@ export function mapBowlEvent(event: unknown): MappedBowlGame | null {
     canceled,
     period: num(statusRec.period),
     clock: str(statusRec.displayClock),
-    odds_details: odds ? (str(odds.details)?.trim() ?? null) : null,
+    odds_details: odds ? str(odds.details)?.trim() || null : null,
     odds_provider: provider,
   }
 }
