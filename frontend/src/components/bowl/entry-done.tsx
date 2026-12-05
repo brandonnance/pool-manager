@@ -62,11 +62,13 @@ export function EntryDone({
       </div>
 
       <h3 className="sr-only">Your picks</h3>
-      <ul className="mt-4 columns-1 gap-x-6 text-sm min-[700px]:columns-3">
+      {/* Columns follow the list's own width: as many 18rem columns as fit (one on phones, three
+          only when each gets 18rem), read down each column; a row never splits across two. */}
+      <ul className="mt-4 columns-2xs gap-x-6 text-sm">
         {picks.map((p, i) => (
-          <li key={i} className="flex break-inside-avoid justify-between gap-2 border-b border-rule py-1">
-            <span className="min-w-0 truncate text-ink-muted">{p.game}</span>
-            <b className="shrink-0">{p.team}</b>
+          <li key={i} className="flex break-inside-avoid items-baseline justify-between gap-3 border-b border-rule py-1">
+            <span className="min-w-0 break-words text-ink-muted">{p.game}</span>
+            <b className="shrink-0 whitespace-nowrap text-right">{p.team}</b>
           </li>
         ))}
       </ul>
