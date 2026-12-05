@@ -1,0 +1,325 @@
+# Bowl Buster (2026 rebuild) — Design
+
+Status: draft for approval · 2026-12-04 · Owner: Brandon · Pool manager: Drew
+
+Clickable mocks (the agreed look and behavior; treat as the visual spec):
+
+- Leaderboard + full sheet: `.superpowers/mocks/bowl-buster-leaderboard-mock.html`
+- Entry sheet + bracket + submit: `.superpowers/mocks/bowl-buster-entry-sheet-mock.html`
+
+## 1. Intent
+
+A friend-group bowl pool that has run for years on a Google Form plus an Excel sheet moves into BN
+Pools. Everyone picks the winner of every bowl and fills out the whole College Football Playoff
+bracket before the first kickoff; scoring is margin of victory. The fun of the Excel sheet was
+following along live: seeing everyone's picks and knowing who ahead of you has the other side of the
+game that's on. The rebuild keeps that, removes the hand work (form export, score entry), and
+replaces last year's Bowl Buster implementation, which was built but never used and was fragile.
+
+**Why now:** matchups are announced Sunday 2026-12-06; the first bowl ESPN lists kicks off Saturday
+2026-12-12 at 11:00 AM Central.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+
+- One link, no account: fill out the full sheet (name, email, entry name, every game, the bracket,
+  a tiebreaker) and submit.
+- Multiple entries per person, grouped under their email.
+- Games, matchups, kickoff times, betting lines, scores, and playoff advancement come from ESPN with
+  no manual entry in the normal case.
+- After the lock, one public page shows every entry and every pick, with a live leaderboard built
+  around the games that are on right now. Works on a phone; uses the full width on a desktop.
+- Handles a team being swapped out of a bowl and a bowl being cancelled.
+- Scoring is correct by construction and covered by tests that replay a real season.
+
+**Non-goals (this season)**
+
+- Money, payments, or paid/unpaid tracking. Drew collects outside the app.
+- Player accounts or passwords.
+- Against-the-spread scoring. The line is display only.
+- A generic pick'em engine shared with other pool types.
+- Email reminders, recap emails, push notifications.
+- A 16-team or other playoff format. The bracket is the 12-team format ESPN lists for 2026–27
+  (4 first-round games, 4 quarterfinals, 2 semifinals, final).
+
+**Anti-goals (would make it a failure even if it works)**
+
+- Anyone can see another entry's picks before the lock.
+- A wrong score: playoff picks left out of totals, a stale total, two people seeing different
+  standings.
+- Any risk to the live NFL Desperation pool or to March Madness data (`bb_teams`, `mm_*`).
+- Commissioner setup that needs more than a few taps. Last year's playoff setup took about 16 saves.
+
+## 3. Rules (decided with Brandon)
+
+1. **A pick** is the winner of a game. Every included game, bowl or playoff, is one pick.
+2. **Scoring per game,** once it has a result: margin = |score difference|. Picked the winner:
+   +margin. Otherwise: −margin.
+3. **Playoff bracket** is filled out completely up front (4 first-round, 4 quarterfinal, 2 semifinal,
+   1 final = 11 picks). For a later-round game, if the entry's team is playing it scores like any
+   game. If the entry's team is already eliminated, the entry loses **that game's** margin no matter
+   who wins. (Rule 2 already produces this: the pick is not the winner.)
+4. **Entries are complete or not submitted.** Every included game and the tiebreaker must be filled in.
+5. **Tiebreaker:** total points by both teams in the national championship. At the end, every tie on
+   points, at any place, is ordered by closest to the actual total (absolute difference); entries
+   still tied share the place. *(Applying it to every place, not only first, is the designer's
+   call.)*
+6. **Lock:** all entries lock at the kickoff of the first included game. Before the lock nobody can
+   see any other entry's picks. After the lock everything is public.
+7. **Editing:** a pool setting, default off. Off: a submitted entry is final. On: an entrant can edit
+   their entries until the lock.
+8. **Team swapped before the lock:** picks on the team that left are cleared; that game reopens for
+   re-pick for everyone (even with editing off); affected entrants are emailed; the commissioner sees
+   who has not re-picked. Picks on the team that stayed are kept. Not re-picked by the lock = that
+   game scores 0 for that entry.
+   *Designer's call, generalizing this:* there is one mechanism, "this entry has no valid pick for
+   an included game." It covers a swap, and also a game that gets included (or gets its teams) after
+   entries already exist. Such entries are flagged, their entrants emailed, and they can pick just
+   that game until the lock; unpicked at the lock scores 0 for that game.
+9. **Team swapped after the lock:** the game is voided (0 for everyone).
+10. **Game cancelled:** before the lock it comes off the sheet; after the lock it is voided
+    (0 for everyone).
+11. **Dropping games:** the commissioner can exclude any game before the lock (e.g. a bowl the group
+    doesn't count). Excluded games are not on the sheet and never score.
+12. **Live scoring:** leaderboard totals count in-progress games as if they ended now. The movement
+    arrow compares rank now with rank on finals only.
+13. Bowl games cannot end tied; if a feed ever shows a final tie, that game scores 0.
+14. **Opening entries** *(designer's call)*: the commissioner opens entries explicitly. Opening
+    requires that every included game has both teams known and that the twelve playoff seeds are
+    confirmed. A game with a side still TBD must be excluded or waited for; it is never shown as a
+    half-known pick. Once the first entry exists, seeds can no longer be changed from the
+    commissioner page (a wrong seed after that point is a manual repair by Brandon, not a feature).
+
+## 4. Constraints
+
+- Stack and conventions as the repo stands: Next.js 16 App Router, TypeScript, Tailwind v4, Supabase.
+  Push to `main` deploys to Vercel production. No Vercel cron is configured.
+- Visual system is `DESIGN.md` ("The Break-Room Sheet"): named tokens only, `components/brand/*`,
+  no nested cards, 12px text floor, 44px touch targets on phones.
+- Players have no auth user. As with NFL Desperation, an access token in a URL is the credential and
+  visibility is enforced in server code, not RLS.
+- `bb_teams` is shared with March Madness and must not be altered or dropped.
+- The old `bb_*` tables (all empty in production as of 2026-12-04 except `bb_teams`, plus one
+  template row set) are not reused.
+- `pools_type_check` already allows `bowl_buster`; `lib/site-settings.ts` `PoolTypes` does not list it.
+- Schema changes are applied through the Supabase MCP (it failed to connect in the design session;
+  reconnect before starting). All-new tables may go straight to production, as Desperation's did;
+  nothing existing is altered in phase 1–3.
+- ESPN's unofficial scoreboard API is the only data source. Verified 2026-12-04:
+  `…/college-football/scoreboard?seasontype=3&dates=<seasonYear>&groups=80&limit=200` returns the
+  whole postseason (48 events for 2026, teams `TBD` until selection; 46 for 2025 with finals and
+  playoff seeds in `curatedRank`). Date-range queries fail with HTTP 400. Lines (`odds[0].details`,
+  e.g. `MIA -3`, DraftKings) are present on scheduled games and disappear once a game starts.
+
+## 5. Approaches considered
+
+| | Approach | Trade-off | Outcome |
+|---|---|---|---|
+| A | **Fresh tables, Desperation-style.** One game list (bowl and playoff rows alike), one pick shape, server-only writes and reads, totals computed from picks + results on read. | New schema to write; old tables left to clean up. | **Chosen.** Removes the bowl/playoff split that caused last year's unscored bracket, and every fragile path found in the audit. |
+| B | Repair the old `bb_*` tables and code. | No migration, but seven playoff tables, two sources of truth for round-one teams, a one-shot advance trigger, browser-side writes, RLS-only locking with gaps. | Rejected: more work than replacing, and the tables are empty. |
+| C | Extend NFL Desperation's `nd_*` tables. | Shares sync code, but those tables are week-shaped and that pool is live mid-season. | Rejected: risk to a live pool. Reuse its patterns only. |
+
+Brandon delegated the build approach ("if we need to start the tables from scratch, we can"); A is
+the designer's call.
+
+## 6. Design
+
+### 6.1 Shape of the data (designer's call; builder may refine names and columns)
+
+New table prefix `bowl_` (avoids confusion with the legacy `bb_` set).
+
+- **`bowl_pools`** — 1:1 with `pools`. `public_slug`, `season_year`, `lock_at` (kept equal to the
+  earliest included kickoff by the sync; commissioner may override), `allow_edits`, `entries_open`,
+  `playoff_seeds` (seed 1–12 → team), `max_entries_per_email` (default 10).
+- **`bowl_games`** — one row per game **per pool** (pool-scoped so per-pool drop/void state lives on
+  the row and deleting a pool cascades; last year's shared-games-plus-junction design orphaned rows).
+  ESPN event id, name, kickoff, home/away team snapshot (ESPN team id, abbreviation, short name,
+  rank/seed, logo), scores, status (`scheduled | in_progress | final`), period/clock, line
+  (`odds_details`, provider; keep the last known line when ESPN omits it), `round`
+  (`bowl | r1 | qf | sf | final`), `bracket_slot` (`R1A…F`, null for bowls), `included`, `voided` +
+  reason, `reopened_at`, `pending_change` (see 6.4), `last_synced_at`. Unique (pool, ESPN event id).
+  All 11 playoff rows exist from setup even while teams are unknown.
+- **`bowl_entrants`** — one per email per pool: name, email (unique per pool, case-insensitive),
+  `access_token`, disabled flag.
+- **`bowl_entries`** — entrant, entry name (unique per pool, case-insensitive), tiebreaker,
+  submitted/updated timestamps.
+- **`bowl_picks`** — (entry, game) → picked team (ESPN team id). Primary key (entry, game).
+
+No anon or member RLS access on any `bowl_*` table. Everything goes through server code using the
+service-role client (`lib/supabase/admin.ts`), which does its own authorization, exactly as
+`lib/desperation/server.ts` does. No totals are stored.
+
+Teams are snapshotted on game rows from ESPN rather than linked to `bb_teams`.
+
+### 6.2 The bracket
+
+The bracket is a fixed 12-team template in code, not tables:
+
+```
+R1A: 8 v 9   → QFA vs seed 1        SFA: QFA winner v QFD winner
+R1B: 7 v 10  → QFB vs seed 2        SFB: QFB winner v QFC winner
+R1C: 6 v 11  → QFC vs seed 3        F:   SFA winner v SFB winner
+R1D: 5 v 12  → QFD vs seed 4
+```
+
+- `playoff_seeds` on the pool is the only bracket input the entry sheet needs: round-one pairs and
+  byes follow from seeds 1–12. It is filled from ESPN at setup (playoff teams' `curatedRank` matched
+  the official seeds in 2025) and shown to the commissioner to confirm or correct.
+- Each ESPN playoff event is attached to its slot by matching teams: a first-round event by its two
+  seeds; a quarterfinal by its bye seed or, failing that, by a round-one winner; a semifinal by
+  either participant's lineage; the final is unique. The commissioner can assign an event to a slot
+  by hand if matching can't decide yet (which bowl hosts which quarterfinal is public on selection
+  day).
+- A playoff pick is a team for a slot. Validity is checked on the server at submit: each later-round
+  pick must be one of the two teams the entry's own earlier picks send there.
+- Advancement needs no trigger: the sync writes whatever teams ESPN reports into each game row, and
+  scoring reads results. Correcting a score simply changes the next read.
+
+### 6.3 ESPN sync
+
+Modeled on `syncScheduleWeek` / `syncScoresWeek` in `lib/desperation/server.ts`.
+
+- **Setup sync** (commissioner action, repeatable): fetch the postseason, upsert `bowl_games` for the
+  pool, classify playoff rounds from the event headline, fill `playoff_seeds`, recompute `lock_at`.
+- **Refresh sync:** updates teams (TBD → known), kickoff times, lines, scores, status, clock. Runs
+  lazily, throttled (Desperation uses 20s), when the public page or board endpoint is hit while any
+  included game is live or past its kickoff; and on a slower cadence before the lock so matchups,
+  times and lines stay current while entries are open.
+- Reads after a sync must not be served from Next.js request memoization (the cause of
+  Desperation's stuck-week bug; the admin client's `liveFetch` already handles this).
+- An ESPN failure or timeout never blocks a page render; the page shows the last synced data.
+
+### 6.4 Swaps and cancellations
+
+The sync never applies a destructive change by itself. When a game that already had a known team
+shows a different team, or ESPN reports it cancelled/postponed out of the window, the sync records
+`pending_change` on the row and leaves picks alone. The commissioner sees it flagged and confirms
+with one action, which applies rule 8, 9 or 10 depending on whether the pool has locked. The
+commissioner can also trigger a swap or void by hand. TBD → known team is normal filling and applies
+automatically.
+
+### 6.5 Entry flow (public, no account)
+
+Routes are the builder's to name; suggested `/bowls/[slug]` (public page) and
+`/bowls/[slug]/e/[token]` (my entries), mirroring `/desperation/[slug]`.
+
+- **Before the lock, `/bowls/[slug]`** shows the entry sheet per the mock: who it's for, scoring
+  rules, bowls in kickoff order with the line under each game when known, the bracket (stacked
+  rounds on phones, four columns from ~900px), champion call-out, tiebreaker, sticky progress bar
+  with "next unpicked" → "Submit entry". A draft is kept in the browser only (localStorage) until
+  submit. The page also shows how many entries are in, nothing else about them.
+- **Submit** is one server call that validates everything (all included games picked, bracket
+  consistent, tiebreaker present, email shape, entry-name uniqueness, per-email cap, pool open and
+  not locked) and writes entrant + entry + picks atomically. It emails a confirmation containing the
+  picks and the private link (Resend, as Desperation). A basic abuse guard is required on this
+  public write (honeypot and/or rate limit; builder's choice).
+- **The private link is delivered by email only,** never shown on screen: showing it would hand an
+  entrant's link to anyone who types their email. Expect 80–150 entries, most in the first few days,
+  and the Resend plan's daily cap is unknown, so a failed or capped send must not be silent
+  *(designer's call)*: the entry is still saved, the submitter is told plainly that the email did
+  not go out, and the commissioner page lists entrants whose confirmation is unsent with a resend
+  action.
+- **The entry form loads an existing entry** from the start, because the single-game re-pick
+  (rules 8 and 14) needs it. Edit-until-lock (rule 7) is the same form with every game unlocked.
+- **Same email again** adds another entry to the same entrant.
+- **`/bowls/[slug]/e/[token]`** lists that entrant's entries with their picks, "Add another entry",
+  any game that reopened and needs a re-pick, and, when `allow_edits` is on, an edit button per
+  entry until the lock. After the lock it is read-only and links to the public board.
+- **After the lock, `/bowls/[slug]`** is the leaderboard. Late entries are not accepted.
+
+### 6.6 Leaderboard and full sheet (public after the lock)
+
+Per the mock; details that the mock settles:
+
+- **Game strip:** live games, then the next upcoming ones, each with score/clock or kickoff time and
+  how many entries picked each side. Tapping a game focuses the board on it; "N live now" returns
+  to all live games.
+- **Leaderboard:** rank, movement since the live games kicked off, entry name, one pick chip per
+  live game (green with +margin when that pick is ahead, pink with −margin when behind, struck
+  through with "out" for an eliminated playoff team), total points. When nothing is live the chip
+  column is the next game up. On screens ≥561px the next game is always an extra column.
+- **Focused game:** the score, the split, and for each of the viewer's entries: how many entries
+  ahead have the other side, and where a 10-point win either way would put them.
+- **"Your entries":** tapping any entry marks it as the viewer's (stored on the device; several
+  allowed). Marked entries get the yellow highlight and are pinned above the list on both tabs.
+  Arriving from the private link pre-marks that entrant's entries.
+- **Search:** one sticky "find an entry" box filtering both tabs by entry name; results keep their
+  true rank.
+- **Full sheet:** entries as rows in rank order, games as columns in kickoff order, sticky header
+  and sticky entry column, opens scrolled to the live games. Phones: edge to edge, slim entry column
+  with rank and points under the name. Desktop: full window width.
+- **Freshness:** while any game is live the page re-fetches the board on an interval (builder picks;
+  ~30s). No realtime channel.
+- **End of pool:** when the final is final, show the winner (existing result-hero pattern) and apply
+  the tiebreaker.
+- The mock's "nudge the score" buttons are mock-only and are not built.
+
+One server function builds the board (the counterpart of Desperation's `buildBoard()`), and it is
+the only path that reads other entries' picks. Before the lock it returns no entries.
+
+### 6.7 Scoring module
+
+A pure module (no I/O), unit-tested with vitest like `lib/desperation/scoring.ts`: game result →
+points for a pick; entry totals (finals-only and including live); ranking with ties; tiebreaker;
+eliminated-team detection for display. Include a fixture test that replays the real 2025–26
+postseason (ESPN JSON saved during design at `.superpowers/fixtures/espn-postseason-2025-final.json`;
+plan 1 trims it into `frontend/src/lib/bowl/__tests__/fixtures/`) with hand-checked expected totals
+for a few sample entries,
+including one whose champion lost in the quarterfinals.
+
+### 6.8 Commissioner (logged in, dashboard)
+
+Bowl Buster becomes a pool type again: add it to `PoolTypes` in `lib/site-settings.ts`, the create
+flow, and the `/pools/[id]` dispatch. Pool management page provides:
+
+- Run/refresh the ESPN sync; see last sync time and any errors.
+- Game list with include/exclude toggles (before the lock), the computed lock time, and pending
+  swap/cancel flags to confirm.
+- Playoff seeds 1–12 to confirm or correct, and slot ↔ event assignment when unmatched.
+- Settings: entries open/closed, allow edits, public link.
+- Entries: list by entrant; fix an email or name; resend the link; remove an entry; disable an
+  entrant; see who still owes a re-pick.
+
+Permissions use the existing helpers (`lib/permissions.ts`): pool commissioner or org admin.
+
+### 6.9 Link previews
+
+Use `shareMetadata()` and an `opengraph-image.tsx` built with `lib/og/share-card.tsx`: "open to
+join" before the lock, pool status after. Nothing from a private token goes in an image.
+
+## 7. Delivery order
+
+| When | What must work |
+|---|---|
+| **Mon 2026-12-07** (entries open) | Tables; ESPN setup + refresh sync; pool type wired in; commissioner game list, seeds, settings, open-entries check; entry sheet with bracket and lines; submit + confirmation email with unsent handling; my-entries page; link preview (the link gets texted this day). |
+| **Wed 2026-12-09** | Single-game re-pick path and the by-hand swap/cancel/void actions (opt-outs start right after selection); the allow-edits setting. Both only matter before the lock, so they do not wait for later phases. |
+| **Fri 2026-12-11** (day before lock) | Lock behavior; leaderboard + full sheet + search + your-entries; live scoring and refresh; sync-detected swap/cancel flags; scoring tests incl. 2025 replay. |
+| **Thu 2026-12-17** (day before playoff round one) | Playoff slot matching verified against the real 2026 feed; eliminated-pick display. |
+| **Before 2027-01-25** (title game) | Winner display and tiebreaker. |
+| **Afterward, separately confirmed** | Drop the 11 empty legacy `bb_*` tables (never `bb_teams`), regenerate types, delete the orphaned `components/pools/create-entry-button.tsx`. |
+
+## 8. Risks to check early
+
+- **How ESPN presents the bracket after selection is unverified** (2025 data was already final when
+  inspected): whether quarterfinal events show the bye team before round one finishes, and whether
+  `curatedRank` equals the seed for all twelve teams. The design tolerates both being wrong via the
+  commissioner's seed and slot overrides; verify on Sunday 12-06.
+- **First included game.** ESPN's 2026 list starts with the Celebration Bowl (Sat 12-12, 11:00 AM
+  CT), which last year's list did not include. Whether it counts is Drew's call via the
+  include/exclude toggle; it moves the lock from Saturday to Tuesday 12-15.
+- **Quarterfinal kickoff times** for three games are placeholders in the feed today; the sync must
+  keep updating times.
+- **Supabase MCP did not connect** in the design session or the review session (timeout). No tables
+  can be created until it is reconnected.
+- **Email volume.** If the Resend account is on the free tier (100 sends/day), opening day can exceed
+  it; see the unsent handling in 6.5.
+- **ESPN outage during a live game:** the board shows stale scores with the last-synced time; the
+  commissioner has no manual score entry in this design. Accepted for now.
+
+## 9. Left to the builder
+
+Route and file names; exact columns, indexes and constraints; polling interval and sync throttles;
+the abuse guard on submit; email copy and layout; how the board payload is shaped and cached; how
+the focused-game "what if" ranks are computed (server or client); component breakdown; whether
+`lock_at` override is exposed in phase 1.
