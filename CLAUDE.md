@@ -1,51 +1,25 @@
-# BN Pools - Bowl Buster
+# BN Pools
 
 ## Project Overview
-A multi-tenant bowl pool management application built with Next.js 16 and Supabase.
+A multi-tenant pool management application built with Next.js 16 and Supabase. Pool types: Squares, March Madness blind draw, Golf, NFL Desperation, Bowl Buster.
 
 ## Tech Stack
 - **Frontend**: Next.js 16 (App Router), TypeScript, Tailwind CSS
 - **Backend**: Supabase (PostgreSQL, Auth, RLS)
 - **MCP**: Supabase MCP server for database management
 
-## Current Status: MVP Complete
+## Current Status
 
-### Completed
-- [x] Supabase MCP server setup (npx-based with PAT)
-- [x] Database schema with 18 tables and RLS policies
-- [x] Next.js project scaffolding with Supabase SSR auth
-- [x] Authentication (login, signup, logout, session management)
-- [x] Super admin support (`is_super_admin` flag bypasses RLS)
-- [x] Organizations CRUD (create, list, detail pages)
-- [x] Pools CRUD (create within orgs, detail page)
-- [x] Games management (add bowl games with teams, kickoff times)
-- [x] Teams management (add teams on-the-fly when creating games)
-- [x] Pool activation (draft -> open status)
-- [x] Bowl picks page (`/pools/[id]/picks`) - Pick winners for each bowl game
-- [x] CFP bracket picker (`/pools/[id]/cfp-picks`) - Interactive bracket UI
-- [x] Standings on pool page - Margin-of-victory scoring
-- [x] Score entry for commissioners - Enter final scores for games
-- [x] Commissioner tools accessible when pool is open
-- [x] Pick deletion on team changes (bowl: single game, CFP: all picks)
-- [x] Entry creation auto-creates pool membership
-- [x] Members management (`/pools/[id]/members`) - List, approve/reject/remove members
-- [x] Join links - Generate/copy/delete invite links with expiration and max uses
-- [x] Public join page (`/join/[token]`) - Validates token, handles auth redirect
-- [x] Game locking - Bowl picks lock 5 min before kickoff, CFP locks at `cfp_lock_at`
-- [x] Pool completion - Commissioner can complete pool when all games final, winner highlight in standings
-- [x] Hybrid org membership - Pool join auto-creates org membership, dashboard groups pools by org
-- [x] Pool visibility - Commissioners can set pools to "invite_only" or "open_to_org"
-- [x] Pool discovery - Org members can see and join "open_to_org" pools from dashboard
-- [x] CFP auto-population - When games are marked final, next round games auto-populate with winners (DB trigger)
-- [x] User management & permissions system (4-tier role hierarchy)
-- [x] Onboarding wizard for new users (create org → pool → games → invite)
-- [x] Self-service org creation for any authenticated user
-- [x] User self-management (password reset, email change, display name)
-- [x] Forgot password flow (`/forgot-password`)
-- [x] Account settings page (`/settings`)
-- [x] User dropdown menu in header
+Pool-type code and specs (spec files at the repo root, `OVERHAUL.md`) describe each type. Bowl Buster was rebuilt in December 2026 as a public, no-account pick'em (details under "Bowl Buster" below); plan 1 of 4 (open entries) is built. Plans 2-4 (re-pick/swap/cancel/void, lock + leaderboard + live scoring, playoff slot verification + winner) are not written yet: see §7 of `docs/superpowers/specs/2026-12-04-bowl-buster-design.md` for what remains.
 
-### MVP Complete!
+### Platform features (all pool types)
+- [x] Supabase auth (login, signup, logout, forgot/reset password), `is_super_admin` bypasses RLS
+- [x] Organizations CRUD, self-service org creation, org membership auto-created on pool join (DB trigger)
+- [x] Pools CRUD within orgs; pool statuses draft -> open -> locked -> completed
+- [x] Members management (`/pools/[id]/members`): approve/reject/remove, join links (expiry, max uses), public join page (`/join/[token]`)
+- [x] Pool visibility (`invite_only` / `open_to_org`) and discovery of `open_to_org` pools on the dashboard
+- [x] Account settings (`/settings`), user dropdown in the header
+- [x] 4-tier role hierarchy (see Role & Permissions System)
 
 ## Project Structure
 
@@ -56,34 +30,17 @@ pool-manager/
 │   ├── src/
 │   │   ├── app/
 │   │   │   ├── (auth)/       # Login, signup, forgot/reset password pages
-│   │   │   ├── (dashboard)/  # Protected pages
-│   │   │   │   ├── dashboard/
-│   │   │   │   ├── settings/     # Account settings
-│   │   │   │   ├── orgs/
-│   │   │   │   │   └── [id]/
-│   │   │   │   └── pools/
-│   │   │   │       └── [id]/
-│   │   │   │           ├── games/     # Commissioner game management
-│   │   │   │           ├── picks/     # Bowl picks page
-│   │   │   │           ├── cfp/       # CFP bracket management
-│   │   │   │           ├── cfp-picks/ # CFP bracket picker
-│   │   │   │           └── members/   # Members management
-│   │   │   ├── onboarding/   # New user wizard (org → pool → games → invite)
+│   │   │   ├── (dashboard)/  # Protected pages (dashboard, settings, orgs/[id], pools/[id], admin)
+│   │   │   ├── bowls/[slug]/ # Bowl Buster public entry sheet + e/[token] my-entries
+│   │   │   ├── api/bowl/     # Bowl Buster routes: submit, entrants, settings, sync
+│   │   │   ├── desperation/  # NFL Desperation public pages
 │   │   │   ├── join/[token]/ # Public join link redemption
 │   │   │   └── auth/callback/
-│   │   ├── components/
-│   │   │   ├── auth/
-│   │   │   ├── orgs/
-│   │   │   ├── pools/
-│   │   │   ├── games/
-│   │   │   ├── cfp/           # CFP bracket components
-│   │   │   ├── members/       # Member management components
-│   │   │   ├── settings/      # Account settings forms
-│   │   │   └── standings/     # Pool standings component
-│   │   ├── lib/supabase/     # Client, server, middleware
+│   │   ├── components/       # auth, bowl, brand, desperation, golf, march-madness, members, orgs, pools, settings, squares, ui
+│   │   ├── lib/              # bowl, desperation, data, supabase, pools, ...
 │   │   └── types/database.ts # Auto-generated types
 │   └── .env.local            # Supabase URL + anon key
-└── Claude_BowlBuster_V1_Part*.md  # Spec documents
+└── docs/superpowers/         # Specs and plans (Bowl Buster: specs/2026-12-04-bowl-buster-design.md, plans/2026-12-04-bowl-buster-1-open-entries.md)
 ```
 
 ## Database Tables
@@ -97,17 +54,15 @@ pool-manager/
 - `join_links` - Invite links for pools
 - `audit_log` - Commissioner actions
 
-### Bowl Buster
-- `bb_teams` - College football teams
-- `bb_games` - Bowl games with scores/status
-- `bb_pool_games` - Games included in a pool (kind: 'bowl' or 'cfp')
-- `bb_entries` - User entries in a pool
-- `bb_bowl_picks` - User picks for bowl games
-
-### CFP Bracket
-- `bb_cfp_pool_byes` - Top 4 seeds that get first-round byes
-- `bb_cfp_pool_round1` - First round matchups (seeds 5-12)
-- `bb_cfp_entry_picks` - User bracket picks for each slot
+### Bowl Buster (`bowl_*`)
+`bowl_entrants`, `bowl_entries`, `bowl_games`, `bowl_picks`: RLS on, no policies, so no anon or member access. Only `createAdminClient()` reads/writes them, and every caller authorizes first. `bowl_pools` is also read with the normal client for `public_slug` on the pool page.
+- `bowl_pools` - 1:1 with `pools`; `public_slug`, `season_year`, `entries_open`, `lock_at` (+ `lock_at_override`), `playoff_seeds` + `seeds_confirmed`, `allow_edits`, `max_entries_per_email`, sync state (`last_synced_at`, `last_sync_error`, `sync_claimed_at`).
+- `bowl_games` - One row per ESPN event for the pool: `round`, `bracket_slot`, teams (JSON snapshots), scores/status/clock, `odds_details` (display only), `included`, `voided`, `pending_change` (sync-detected swap/cancel awaiting the commissioner)
+- `bowl_entrants` - One per person per pool (`name`, `email`); `access_token` IS the credential; `confirmation_sent_at` / `confirmation_error` track the email
+- `bowl_entries` - One per entry (an entrant can have several, up to `max_entries_per_email`); `entry_name` unique per pool, `tiebreaker` (total points in the title game)
+- `bowl_picks` - One row per entry per game (`entry_id`, `game_id`, `team_id`). Absence of a row = no pick
+- RPC `bowl_submit_entry(p_bowl_pool_id, p_email, p_entry_name, p_name, p_picks, p_tiebreaker)` - the atomic submit used by `POST /api/bowl/submit`
+- Legacy `bb_*` tables (`bb_games`, `bb_entries`, `bb_bowl_picks`, `bb_cfp_*`, `bb_pool_games`) are empty and unused by the app; scheduled to be dropped later (separately confirmed). **`bb_teams` is still used by March Madness: never drop it**
 
 ### NFL Desperation (`nd_*`) — see `nfl-desperation-spec.md`
 - `nd_weeks`, `nd_games` - Season-scoped NFL schedule/scores shared across pools (ESPN-synced)
@@ -124,20 +79,13 @@ pool-manager/
 | `frontend/src/lib/supabase/client.ts` | Browser Supabase client |
 | `frontend/src/types/database.ts` | TypeScript types (regenerate with MCP) |
 | `frontend/src/app/(dashboard)/layout.tsx` | Dashboard layout with header/nav |
-| `frontend/src/components/pools/pool-settings.tsx` | Pool activation controls |
-| `frontend/src/components/games/add-game-button.tsx` | Add game modal |
-| `frontend/src/components/games/enter-score-button.tsx` | Score entry modal |
-| `frontend/src/components/games/edit-spread-button.tsx` | Edit game details modal |
-| `frontend/src/components/standings/pool-standings.tsx` | Standings table |
 | `frontend/src/lib/pools/archive.ts` | Pool archiving helpers (`isArchived`, `canArchive`, `partitionArchived`) |
 | `frontend/src/components/pools/org-pool-card.tsx` | Org page pool card with archive + delete controls |
 | `frontend/src/components/pools/archive-pool-button.tsx` | Archive/unarchive icon button (commissioner/admin) |
-| `frontend/src/components/cfp/cfp-bracket-picker.tsx` | Interactive CFP bracket |
 | `frontend/src/app/(dashboard)/pools/[id]/members/page.tsx` | Members management page |
 | `frontend/src/components/members/member-actions.tsx` | Approve/reject/remove buttons |
 | `frontend/src/components/members/generate-link-button.tsx` | Create invite link modal |
 | `frontend/src/app/join/[token]/page.tsx` | Public join link redemption |
-| `frontend/src/app/onboarding/page.tsx` | New user onboarding wizard |
 | `frontend/src/app/(auth)/forgot-password/page.tsx` | Forgot password page |
 | `frontend/src/app/(auth)/reset-password/page.tsx` | Reset password page |
 | `frontend/src/app/(dashboard)/settings/page.tsx` | Account settings page |
@@ -145,6 +93,20 @@ pool-manager/
 | `frontend/src/lib/desperation/server.ts` | NFL Desperation: token auth, ESPN sync, `buildBoard()` visibility gating |
 | `frontend/src/lib/desperation/history.ts` | NFL Desperation: per-week season strip cells (`weekCellsForEntry`), same lock gating as the board |
 | `frontend/src/components/desperation/standings-panel.tsx` | NFL Desperation standings: ranked list, week strip per player, tap-to-expand week lines |
+| `frontend/src/lib/bowl/server.ts` | Bowl Buster: admin-client loaders, `getEntrantByToken`, sheet/entry assembly |
+| `frontend/src/lib/bowl/bracket.ts` | Bowl Buster: 12-team bracket slots, seeds, `slotTeams`, `pruneBracket` |
+| `frontend/src/lib/bowl/sync.ts` | Bowl Buster: ESPN sync planning (`pending_change`, seeds, `lock_at`) |
+| `frontend/src/lib/bowl/entry-rules.ts` | Bowl Buster: entry state (`not_open`/`open`/`locked`), `openEntriesBlockers`, submission validation, `normalizeEntryName` |
+| `frontend/src/lib/bowl/send.ts` | Bowl Buster: `sendConfirmation` (emails the private link; `EMAIL_SEND_TIMEOUT_MS` = 8s), templates in `lib/bowl/emails.ts` |
+| `frontend/src/lib/bowl/submit-view.ts`, `sheet-view.ts` | Bowl Buster: pure client-safe view logic for the sheet and submit replies |
+| `frontend/src/lib/data/bowl.ts` | Bowl Buster: `getBowlData` for the commissioner view (admin client) |
+| `frontend/src/app/bowls/[slug]/page.tsx` | Bowl Buster: public entry sheet page (`generateMetadata`; image in `opengraph-image.tsx` beside it) |
+| `frontend/src/app/bowls/[slug]/e/[token]/page.tsx` | Bowl Buster: private my-entries page (the emailed link); `.../new/page.tsx` adds another entry |
+| `frontend/src/app/api/bowl/` | Bowl Buster routes: `submit`, `entrants`, `settings`, `sync` |
+| `frontend/src/components/bowl/entry-sheet.tsx` | Bowl Buster: the entry sheet (bowls + bracket + tiebreaker); `bracket-picker.tsx`, `entry-done.tsx` alongside |
+| `frontend/src/components/bowl/use-draft.ts`, `pending-entry.ts` | Bowl Buster: draft saved on the device (`bowl-draft:<slug>`) and pending-submit marker (`bowl-pending:<slug>`) |
+| `frontend/src/components/bowl/my-entries.tsx` | Bowl Buster: my-entries view |
+| `frontend/src/components/bowl/bowl-content.tsx` | Bowl Buster: commissioner view entry point; cards in `bowl-games-card.tsx`, `bowl-seeds-card.tsx`, `bowl-settings-card.tsx`, `bowl-entrants-card.tsx` |
 | `frontend/src/lib/supabase/admin.ts` | Service-role client (server only; callers do their own authz) |
 | `frontend/src/app/desperation/[slug]/e/[token]/page.tsx` | NFL Desperation player page (Picks / Board / Standings) |
 
@@ -188,32 +150,9 @@ const isPoolCommissioner = poolMembership?.role === 'commissioner' || isOrgAdmin
 - `is_org_admin(org_id)` - Check if user is org admin
 - `is_pool_commissioner(pool_id)` - Check if user is pool commissioner (direct OR via org admin)
 
-## Scoring Logic
+## Bowl Buster Scoring (not built yet)
 
-Bowl picks use margin-of-victory scoring:
-- **Correct pick**: +margin (e.g., pick winner by 14 = +14 points)
-- **Wrong pick**: -margin (e.g., pick loser by 14 = -14 points)
-- **Tie games**: No points awarded
-
-## Pick Deletion Rules
-
-When teams are changed on games:
-- **Bowl games**: Only picks for that specific game are deleted
-- **CFP games/byes**: ALL CFP bracket picks for ALL users in the pool are deleted (cascading picks make partial updates impractical)
-
-## Potential Future Enhancements
-
-1. **CFP Scoring**
-   - Points for correct CFP bracket picks
-   - Different point values per round (R1=1, QF=2, SF=4, F=8)
-
-2. **Notifications**
-   - Email notifications for game results
-   - Reminders to make picks before lock
-
-3. **Enhanced Stats**
-   - Pick accuracy percentages
-   - Historical pool results
+Pick the outright winner of every bowl and of the full 12-team playoff bracket. A correct pick scores +margin of victory, a wrong pick -margin, a tie scores 0. Tiebreaker: total points in the title game (`bowl_entries.tiebreaker`). The scoring code is plan 3 and does not exist yet; spec: `docs/superpowers/specs/2026-12-04-bowl-buster-design.md`.
 
 ## Running the Project
 
@@ -245,17 +184,19 @@ The MCP server is configured in `.mcp.json`. Use these tools:
 - Join requests go to "pending" status, commissioners approve via `/pools/[id]/members`
 - Hybrid org membership: joining a pool auto-creates org membership (DB trigger)
 - Pool visibility: `invite_only` (default) or `open_to_org` (discoverable by org members)
-- CFP bracket auto-population: `cfp_auto_populate_trigger` on bb_games updates next round games when status='final'
-  - R1 winner + bye team → QF game
-  - QF winners → SF game: QFA+QFD → SFA, QFB+QFC → SFB
-  - SF winners → Final (when both SF games are final)
-- CFP seeds display on games page (seeds 1-12 shown next to team names for CFP games)
-- CFP bracket seeding: R1A=#8v#9→#1, R1B=#7v#10→#2, R1C=#6v#11→#3, R1D=#5v#12→#4
-- Onboarding wizard: New users with no org memberships are redirected to `/onboarding` (4-step wizard: org → pool → games → invite)
 - Pool creation auto-creates commissioner membership for the creator (DB trigger: `pool_commissioner_trigger`)
-- Self-service org creation: Any authenticated user can create organizations via dashboard or onboarding wizard
+- Self-service org creation: Any authenticated user can create organizations via the dashboard
 - Org roles: `admin` (full control) or `member` (read-only) - note: renamed from previous "commissioner" terminology
 - Pool types in `pools_type_check`: bowl_buster, squares, golf, march_madness, nfl_desperation — extend the constraint when adding a type
 - NFL Desperation players have NO auth account: each `nd_entries.access_token` is a private URL. Other players' picks, counts, and scores are read only through `buildBoard()`, which hides ALL of them until the Sunday-noon-CT week lock; season totals sum finalized weeks only
 - NFL Desperation standings show a week strip per player (`BoardEntry.weekly`, weeks ≤ current, never future): finished weeks from `nd_week_scores`, unfinished weeks scored live; each week cell obeys the same lock gate (`result: null` = hidden). Dots on phones, point pills from `md` up
 - Pool roles: `commissioner` (manage pool) or `member` (participate only) - stored in `pool_memberships.role`
+- Every commissioner/admin screen, in every pool type, must work at 375px wide: no sideways-scrolling tables hiding controls (stack rows under `md`; Bowl Buster cards `components/bowl/bowl-*-card.tsx` do this)
+- Bowl Buster has no player accounts: `/bowls/<slug>` is public and `/bowls/<slug>/e/<token>` is the private link. `bowl_entrants.access_token` IS the credential and is delivered by email only (`sendConfirmation`); no API response, page, log line or image URL carries a token except pages already under that token's URL. Token pages are `noindex`
+- Bowl Buster: before the lock, nothing about any entry other than the viewer's own is returned to a browser except the pool's entry count
+- Bowl Buster sync (`lib/bowl/sync.ts`, `POST /api/bowl/sync`) never applies a team change or cancellation by itself: it records `bowl_games.pending_change` for the commissioner. ESPN API source and assumptions: spec §6 and §8
+- Bowl Buster seeds (`bowl_pools.playoff_seeds`) lock once the first entry exists (`SEEDS_LOCKED_ERROR` in `lib/bowl/settings.ts`); entries open only after seeds are confirmed (`openEntriesBlockers` in `lib/bowl/entry-rules.ts`)
+- Bowl Buster entry names go through `normalizeEntryName` (`lib/bowl/entry-rules.ts`): whitespace collapsed, control and invisible format characters removed; the same name is unique per pool
+- Bowl Buster sheet keeps a draft on the device (`bowl-draft:<slug>`) and a pending marker (`bowl-pending:<slug>`) so a lost reply cannot become a duplicate entry
+- Bowl Buster link preview: `app/bowls/[slug]/opengraph-image.tsx` plus `generateMetadata`; token pages pass the public image
+- Bowl Buster is built in four plans; plan 1 (open entries) is done. Still to come (lock, leaderboard, scoring, re-pick/swap/cancel/void, playoff slot verification, winner): spec §7. All displayed times are Central (`POOL_TIMEZONE`)
