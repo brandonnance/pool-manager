@@ -5,20 +5,20 @@ import { flushSync } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
-import type { SlotPicks } from '@/lib/bowl/bracket'
 import type { Draft, Sheet } from '@/lib/bowl/entry-rules'
 import {
-  championOf, fieldErrors, firstUnpicked, sheetProgress, targetId,
+  championOf, fieldErrors, firstUnpicked, pickSlot, sheetProgress, targetId,
   type SheetField, type SheetTarget,
 } from '@/lib/bowl/sheet-view'
 import {
-  NO_ERRORS, SUBMIT_FAILED_MESSAGE, SUBMIT_URL, donePicks, firstErrorTarget, nextEntryDraft, readSubmitResponse,
-  sameEntryName, submissionBody, takenMessage, type PlacedErrors, type SubmitOutcome,
+  NO_ERRORS, SUBMIT_FAILED_MESSAGE, SUBMIT_TIMEOUT_MS, SUBMIT_URL, donePicks, firstErrorTarget, nextEntryDraft,
+  normalEntryName, readSubmitResponse, settlesPending, submissionBody, takenMessage, type PlacedErrors, type SubmitOutcome,
 } from '@/lib/bowl/submit-view'
 import { BowlPicks } from './bowl-picks'
-import { BracketPicker } from './bracket-picker'
+import { BracketPicker, type BracketPick } from './bracket-picker'
 import { EntryDone } from './entry-done'
 import { BarNotice, EntryProgressBar } from './entry-progress-bar'
+import { clearPending, readPending, writePending } from './pending-entry'
 import { TextField, fieldLabelClass } from './text-field'
 import { useDraft } from './use-draft'
 import { WhoFields } from './who-fields'
@@ -61,7 +61,6 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
   const [done, setDone] = useState<DoneEntry | null>(null)
 
   const inFlight = useRef(false) // one request per press, even before `submitting` re-renders the button
-  const unanswered = useRef<string | null>(null) // entry name of a try that got no answer (no reply, or a 5xx)
   const notices = useRef(0)
   const router = useRouter()
   const [reloading, startReload] = useTransition()
@@ -96,8 +95,10 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
     }
   }
 
-  const setBracket = (bracket: SlotPicks) => {
-    update(d => ({ ...d, bracket }))
+  // The pick is applied to the draft the updater receives (the saved one, if a tap beats its
+  // load), not to the bracket that was on screen.
+  const pickInBracket = (_next: unknown, { slot, teamId }: BracketPick) => {
+    update(d => ({ ...d, bracket: pickSlot(sheet.seeds, d.bracket, slot, teamId) }))
     if (Object.keys(placed.slots).length > 0) setPlaced(p => ({ ...p, slots: {} }))
   }
 
@@ -119,10 +120,10 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
     if (target) reveal(target)
   }
 
-  const settle = (outcome: SubmitOutcome, sent: Draft) => {
+  /** `pendingBefore`: the pending marker as it stood before this try (see submit-view.ts). */
+  const settle = (outcome: SubmitOutcome, sent: Draft, pendingBefore: string | null) => {
     switch (outcome.kind) {
       case 'done': {
-        unanswered.current = null
         const { picks, champion } = donePicks(sheet, sent)
         update(() => nextEntryDraft(sent))
         setVisited({})
@@ -139,8 +140,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
       case 'invalid':
         return showErrors(outcome.errors)
       case 'taken': {
-        const earlier = unanswered.current
-        const message = takenMessage(outcome.message, earlier !== null && sameEntryName(earlier, sent.entryName))
+        const message = takenMessage(outcome.message, pendingBefore, sent.entryName)
         return showErrors({ ...NO_ERRORS, fields: { entryName: message } })
       }
       case 'stale':
@@ -148,7 +148,6 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
       case 'refused':
         return showNotice(outcome.message)
       case 'failed':
-        unanswered.current = sent.entryName
         return showNotice(SUBMIT_FAILED_MESSAGE)
     }
   }
@@ -160,20 +159,29 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
     setNotice(null)
     setPlaced(NO_ERRORS)
     const sent = draft
+    // Stored, not held in memory, so a try cut off by a reload or a dropped tab still counts.
+    const pendingBefore = readPending(sheet.slug)
+    writePending(sheet.slug, normalEntryName(sent.entryName))
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(), SUBMIT_TIMEOUT_MS)
     let outcome: SubmitOutcome
     try {
       const res = await fetch(SUBMIT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(submissionBody(sent, sheet, website)),
+        signal: timeout.signal,
       })
       outcome = readSubmitResponse(res.status, await res.json().catch(() => null), sheet)
     } catch {
-      outcome = { kind: 'failed' }
+      outcome = { kind: 'failed' } // no reply, or none within the timeout
+    } finally {
+      clearTimeout(timer)
     }
+    if (settlesPending(outcome)) clearPending(sheet.slug)
     inFlight.current = false
     setSubmitting(false)
-    settle(outcome, sent)
+    settle(outcome, sent, pendingBefore)
   }
 
   const another = () => {
@@ -219,7 +227,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
             seeds={sheet.seeds}
             playoff={sheet.playoff}
             picks={draft.bracket}
-            onChange={setBracket}
+            onChange={pickInBracket}
             errors={placed.slots}
           />
 

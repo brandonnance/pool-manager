@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act } from 'react'
+import { act, useLayoutEffect } from 'react'
 import { renderToString } from 'react-dom/server'
 import { hydrateRoot } from 'react-dom/client'
 import { fireEvent, render, screen, within } from '@testing-library/react'
@@ -17,6 +17,10 @@ vi.mock('next/navigation', () => ({
 const sheet = buildSheet(pool25, 'Bowl Buster', rows2025, 0)
 const s = sheet.seeds
 const KEY = `bowl-draft:${sheet.slug}`
+const PENDING = `bowl-pending:${sheet.slug}`
+const FAILED = "Couldn't submit. Check your connection and try again."
+const TAKEN = 'That entry name is taken. Pick another.'
+const MAYBE_SAVED = /Your first try may have gone through: check your email for the confirmation/
 const LOCK = 'Sat, Dec 12 at 11:00 AM Central'
 const bowls = bowlDays(sheet.bowls).flatMap(d => d.games)
 const TOTAL = sheet.bowls.length + 11
@@ -197,6 +201,28 @@ describe('EntrySheet: the bracket', () => {
   })
 })
 
+describe('EntrySheet: a tap before the saved draft loads', () => {
+  it('a bracket tap lands on the saved bracket, keeping its other picks', () => {
+    save(full)
+    // A layout effect runs after the sheet is in the DOM but before any passive effect, so this
+    // click arrives before the sheet's mount effect has loaded the saved draft: the window a
+    // tap can hit while the page hydrates.
+    function TapFirst() {
+      useLayoutEffect(() => {
+        expect(input('name').value).toBe('') // not loaded yet
+        team('slot-R1A', /Alabama/).click()
+      }, [])
+      return null
+    }
+    render(<><EntrySheet sheet={sheet} lockLabel={LOCK} /><TapFirst /></>)
+
+    expect(stored()).toEqual({ ...full, bracket: { ...fullBracket, R1A: s[9].id } })
+    expect(input('name').value).toBe('Pat')
+    expect(team('slot-R1A', /Alabama/)).toHaveAttribute('aria-pressed', 'true')
+    expect(pressedCount()).toBe(TOTAL)
+  })
+})
+
 describe('EntrySheet: Submit', () => {
   it('sends one request for a double click, and reads "Submitting…" while it is out', async () => {
     save(full)
@@ -235,6 +261,7 @@ describe('EntrySheet: Submit', () => {
     expect(screen.getByText(`Everyone's picks stay hidden until entries close on ${LOCK}.`)).toBeInTheDocument()
     expect(screen.getByText(/Champion pick:/)).toHaveTextContent('Champion pick: Indiana. Tiebreaker: 52 total points.')
     expect(screen.getAllByRole('listitem')).toHaveLength(TOTAL)
+    expect(localStorage.getItem(PENDING)).toBeNull()
     expect(screen.queryByRole('region', { name: 'Entry progress' })).not.toBeInTheDocument()
     expect(stored()).toEqual({ name: 'Pat', email: 'pat@example.com', entryName: '', tiebreaker: '', bowlPicks: {}, bracket: {} })
 
@@ -302,6 +329,64 @@ describe('EntrySheet: Submit', () => {
     await submit()
     expect(screen.getByText(/Your first try may have gone through: check your email for the confirmation/)).toBeInTheDocument()
     expect(document.activeElement).toBe(input('entryName'))
+  })
+
+  it('remembers a try with no answer across a reload, so a taken name after it may be that try', async () => {
+    save(full)
+    fetchMock().mockImplementationOnce(() => new Promise<Response>(() => {})) // the reply never comes
+    const first = renderSheet()
+    await submit()
+    expect(localStorage.getItem(PENDING)).toBe('pat picks') // written before the request went out
+    first.unmount() // the person reloads, or the tab is dropped
+
+    fetchMock().mockResolvedValueOnce(reply(409, { code: 'entry_name_taken', message: TAKEN }))
+    renderSheet()
+    await submit()
+    expect(screen.getByText(MAYBE_SAVED)).toBeInTheDocument()
+    expect(localStorage.getItem(PENDING)).toBeNull() // shown once, then settled
+  })
+
+  it('a definite reply settles the marker, so a later taken name gets the server\'s words', async () => {
+    save(full)
+    fetchMock()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(reply(400, { errors: [{ code: 'entry_name', message: 'Entry name needs 2 to 40 characters.' }] }))
+      .mockResolvedValueOnce(reply(409, { code: 'entry_name_taken', message: TAKEN }))
+    renderSheet()
+    await submit()
+    expect(localStorage.getItem(PENDING)).toBe('pat picks')
+    await submit()
+    expect(localStorage.getItem(PENDING)).toBeNull()
+    await submit()
+    expect(screen.getByText(TAKEN)).toBeInTheDocument()
+    expect(screen.queryByText(MAYBE_SAVED)).not.toBeInTheDocument()
+  })
+
+  it('gives up on a hung request after 30 seconds: retry message, Submit back, draft and marker kept', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      save(full)
+      fetchMock().mockImplementation((_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init!.signal!.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')))
+        }),
+      )
+      renderSheet()
+      await submit()
+      expect(screen.getByRole('button', { name: 'Submitting…' })).toBeDisabled()
+
+      await act(async () => { vi.advanceTimersByTime(29_999) })
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await act(async () => { vi.advanceTimersByTime(1) })
+
+      expect(screen.getByRole('alert')).toHaveTextContent(FAILED)
+      expect(screen.getByRole('button', { name: 'Submit entry' })).toBeEnabled()
+      expect(stored()).toEqual(full)
+      expect(pressedCount()).toBe(TOTAL)
+      expect(localStorage.getItem(PENDING)).toBe('pat picks')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a stale sheet shows a banner with Reload and leaves the draft alone', async () => {

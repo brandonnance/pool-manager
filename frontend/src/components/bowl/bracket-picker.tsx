@@ -4,6 +4,9 @@ import type { Seeds, Slot, SlotPicks } from '@/lib/bowl/bracket'
 import { bracketView, pickSlot, targetId, type BracketGameView } from '@/lib/bowl/sheet-view'
 import { TeamButton } from './team-button'
 
+/** The tap behind a change: which game, which team. */
+export interface BracketPick { slot: Slot; teamId: string }
+
 /**
  * The 12-team playoff: Round 1, quarterfinals, semifinals, championship, with paired games
  * next to each other. Stacked rounds on phones (two games a row from 700px); four columns
@@ -20,7 +23,12 @@ export function BracketPicker({
   seeds: Seeds
   playoff: SheetGame[]
   picks: SlotPicks
-  onChange: (next: SlotPicks) => void
+  /**
+   * `next` is the bracket after the tap, computed from `picks`. A parent whose own state may be
+   * newer than `picks` (the entry sheet, before its saved draft loads) should apply `pick` to
+   * that state with `pickSlot` instead.
+   */
+  onChange: (next: SlotPicks, pick: BracketPick) => void
   /** The server's message for a bracket game, shown under it. */
   errors?: Partial<Record<Slot, string>>
 }) {
@@ -39,7 +47,7 @@ export function BracketPicker({
                 key={game.slot}
                 game={game}
                 error={errors?.[game.slot]}
-                onPick={teamId => onChange(pickSlot(seeds, picks, game.slot, teamId))}
+                onPick={teamId => onChange(pickSlot(seeds, picks, game.slot, teamId), { slot: game.slot, teamId })}
               />
             ))}
           </div>

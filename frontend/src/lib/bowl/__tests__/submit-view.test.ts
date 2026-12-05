@@ -3,8 +3,8 @@ import { buildSheet, reconcileDraft, type Draft } from '../entry-rules'
 import type { SlotPicks } from '../bracket'
 import { bowlDays } from '../sheet-view'
 import {
-  NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, nextEntryDraft, placeErrors, readSubmitResponse,
-  sameEntryName, submissionBody, takenMessage,
+  NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, nextEntryDraft, normalEntryName, placeErrors,
+  readSubmitResponse, settlesPending, submissionBody, takenMessage, type SubmitOutcome,
 } from '../submit-view'
 import { pool25, rows2025 } from './helpers'
 
@@ -110,16 +110,31 @@ describe('placeErrors and firstErrorTarget', () => {
 })
 
 describe('a try whose reply never came', () => {
-  it('compares entry names the way the database does', () => {
-    expect(sameEntryName('Pat  Picks ', 'pat picks')).toBe(true)
-    expect(sameEntryName('Pat Picks', 'Pat Picks 2')).toBe(false)
+  const plain = 'That entry name is taken. Pick another.'
+
+  it('normalizes entry names the way the database compares them', () => {
+    expect(normalEntryName('  Pat   Picks ')).toBe('pat picks')
+    expect(normalEntryName('Pat Picks')).not.toBe(normalEntryName('Pat Picks 2'))
   })
 
-  it('says the first try may have gone through only when one may have', () => {
-    expect(takenMessage('That entry name is taken. Pick another.', false)).toBe('That entry name is taken. Pick another.')
-    expect(takenMessage('That entry name is taken. Pick another.', true)).toMatch(
+  it('says the first try may have gone through only when the pending marker is this same name', () => {
+    expect(takenMessage(plain, null, 'Pat Picks')).toBe(plain)
+    expect(takenMessage(plain, 'someone else', 'Pat Picks')).toBe(plain)
+    expect(takenMessage(plain, 'pat picks', ' PAT  Picks')).toMatch(
       /may have gone through: check your email for the confirmation before you submit again under a new name/,
     )
+  })
+
+  it('every reply but a failure settles the pending marker', () => {
+    const settled: SubmitOutcome[] = [
+      { kind: 'done', entryName: 'x', emailed: true },
+      { kind: 'invalid', errors: NO_ERRORS },
+      { kind: 'stale', message: 'm' },
+      { kind: 'taken', message: 'm' },
+      { kind: 'refused', message: 'm' },
+    ]
+    expect(settled.map(settlesPending)).toEqual([true, true, true, true, true])
+    expect(settlesPending({ kind: 'failed' })).toBe(false)
   })
 })
 

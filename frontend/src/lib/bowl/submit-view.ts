@@ -119,17 +119,26 @@ export function firstErrorTarget(errors: PlacedErrors, sheet: Pick<Sheet, 'bowls
 }
 
 // ---- A try whose reply never came ----
+//
+// Before each request the page stores the entry name it is sending (a "pending" marker, on
+// this device, so it outlives a reload or a dropped tab). A definite reply clears it; no reply,
+// a timeout or a 5xx leaves it. A later "taken" for that same name may be that first try.
 
-/** Entry names as the database compares them: spaces collapsed, ends trimmed, any case. */
-export const sameEntryName = (a: string, b: string) =>
-  a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase()
+/** Give up on a reply after this long: the request counts as failed and Submit comes back. */
+export const SUBMIT_TIMEOUT_MS = 30_000
+
+/** An entry name as the database compares it: spaces collapsed, ends trimmed, any case. */
+export const normalEntryName = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase()
+
+/** Every reply but a failure is a definite answer about the entry, so it settles the pending marker. */
+export const settlesPending = (outcome: SubmitOutcome) => outcome.kind !== 'failed'
 
 /**
- * The entry-name error for a "taken" reply. When an earlier try under this same name got no
- * answer (no reply, or a server error), that try may be the entry that took the name.
+ * The entry-name error for a "taken" reply. `pendingBefore` is the marker that was stored
+ * before this try: when it is this same name, an earlier try may be the entry that took it.
  */
-export function takenMessage(serverMessage: string, earlierTryMayHaveSaved: boolean): string {
-  return earlierTryMayHaveSaved
+export function takenMessage(serverMessage: string, pendingBefore: string | null, entryName: string): string {
+  return pendingBefore !== null && pendingBefore === normalEntryName(entryName)
     ? 'That entry name is taken. Your first try may have gone through: check your email for the confirmation before you submit again under a new name.'
     : serverMessage
 }
