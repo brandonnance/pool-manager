@@ -26,6 +26,18 @@ for (const q of Object.keys(QUARTERS) as Quarter[]) {
   for (const s of [bye, ...r1]) QUARTER_OF_SEED[s] = q
 }
 
+/**
+ * How a pick list names a first-round game: `First Round · 5 vs 12`. The pairings are fixed by
+ * the bracket, so this is right before any team is known. The one place that text is made
+ * (the done screen, the my-entries page and the confirmation email all use it). null for a
+ * slot that is not a first-round game.
+ */
+export function firstRoundLabel(slot: Slot): string | null {
+  if (!slot.startsWith('R1')) return null
+  const [high, low] = QUARTERS[slot.slice(-1) as Quarter].r1
+  return `First Round · ${high} vs ${low}`
+}
+
 export function roundOf(slot: Slot): 'r1' | 'qf' | 'sf' | 'final' {
   if (slot === 'F') return 'final'
   if (slot.startsWith('SF')) return 'sf'

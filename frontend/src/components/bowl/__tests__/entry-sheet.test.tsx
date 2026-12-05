@@ -6,6 +6,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { buildSheet, reconcileDraft, type Draft, type Sheet } from '@/lib/bowl/entry-rules'
 import type { SlotPicks } from '@/lib/bowl/bracket'
 import { bowlDays } from '@/lib/bowl/sheet-view'
+import { SUBMIT_TIMEOUT_MS } from '@/lib/bowl/submit-view'
 import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import { EntrySheet } from '../entry-sheet'
 
@@ -433,6 +434,56 @@ describe('EntrySheet: Submit', () => {
     }
   })
 
+  it('moves focus to the banner after a failed, refused or stale reply, and to the field after a taken name', async () => {
+    save(full)
+    const stale = 'The sheet changed since you opened it. Reload to see the latest games.'
+    fetchMock()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(reply(409, { code: 'entries_closed', message: 'Entries are closed.' }))
+      .mockResolvedValueOnce(reply(400, { errors: [{ code: 'stale_sheet', message: stale }] }))
+      .mockResolvedValueOnce(reply(409, { code: 'entry_name_taken', message: TAKEN }))
+    renderSheet()
+
+    for (const message of [FAILED, 'Entries are closed.', stale]) {
+      await submit()
+      const banner = screen.getByRole('alert')
+      expect(banner).toHaveTextContent(message)
+      expect(banner.closest('[tabindex="-1"]')).not.toBeNull()
+      expect(document.activeElement).toBe(banner.closest('[tabindex="-1"]'))
+    }
+    await submit()
+    expect(document.activeElement).toBe(input('entryName'))
+  })
+
+  it('does not take focus when the entry goes through (the done screen focuses its heading)', async () => {
+    save(full)
+    fetchMock().mockResolvedValue(reply(200, { ok: true, entryName: 'Pat Picks', emailed: true }))
+    renderSheet()
+    await submit()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Entry in/ }))
+  })
+
+  it('clears the 30-second limit when it unmounts with a request out, and sets no state afterwards', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      save(full)
+      let answer: (r: Response) => void = () => {}
+      fetchMock().mockImplementation(() => new Promise<Response>(r => { answer = r }))
+      const { unmount } = renderSheet()
+      await submit()
+      const signal = fetchMock().mock.calls[0][1]!.signal!
+      unmount()
+      // The 30-second limit was cleared with the page: it never fires.
+      await act(async () => { vi.advanceTimersByTime(SUBMIT_TIMEOUT_MS + 1) })
+      expect(signal.aborted).toBe(false)
+      await act(async () => answer(reply(200, { ok: true, entryName: 'Pat Picks', emailed: true })))
+      expect(errors).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a stale sheet shows a banner with Reload and leaves the draft alone', async () => {
     save(full)
     const message = 'The sheet changed since you opened it. Reload to see the latest games. Your picks are saved on this device.'
@@ -476,5 +527,33 @@ describe('EntrySheet: Submit', () => {
     expect(alert).toHaveTextContent('Too many tries. Wait a bit and try again.')
     expect(screen.getByRole('region', { name: 'Entry progress' })).toContainElement(alert)
     expect(stored()).toEqual(full)
+  })
+})
+
+describe('EntrySheet: the way back to my entries', () => {
+  const entriesHref = `/bowls/${sheet.slug}/e/${'a'.repeat(48)}`
+
+  it('the done screen links to the entries page when the sheet was given one, next to Add another entry', async () => {
+    save(full)
+    fetchMock().mockResolvedValue(reply(200, { ok: true, entryName: 'Pat Picks', emailed: true }))
+    renderSheet({ entriesHref })
+    await submit()
+    const link = screen.getByRole('link', { name: 'See all your entries' })
+    expect(link).toHaveAttribute('href', entriesHref)
+    expect(link.className).toMatch(/\bh-11\b/) // 44px under md, like the Button beside it
+    expect(link.parentElement).toBe(screen.getByRole('button', { name: 'Add another entry' }).parentElement)
+    // Plain navigation, not a cached client transition: the entries page loads fresh from the server.
+    expect(link.tagName).toBe('A')
+    expect(JSON.stringify(fetchMock().mock.calls)).not.toContain('a'.repeat(48))
+    expect(localStorage.getItem(KEY)).not.toContain('a'.repeat(48))
+  })
+
+  it('the public sheet\'s done screen has no such link', async () => {
+    save(full)
+    fetchMock().mockResolvedValue(reply(200, { ok: true, entryName: 'Pat Picks', emailed: true }))
+    renderSheet()
+    await submit()
+    expect(screen.getByRole('button', { name: 'Add another entry' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'See all your entries' })).not.toBeInTheDocument()
   })
 })

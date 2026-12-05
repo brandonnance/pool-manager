@@ -138,17 +138,32 @@ describe('a try whose reply never came', () => {
   })
 })
 
+describe('normalEntryName', () => {
+  it('compares names the way the server stores them: hidden characters and tabs do not make a different name', () => {
+    expect(normalEntryName('Hail\tMary')).toBe('hail mary')
+    expect(normalEntryName('Pat\u200b PICKS')).toBe(normalEntryName('pat picks'))
+  })
+})
+
 describe('the done screen', () => {
   it('lists every bowl in display order, then the bracket, from the draft just sent', () => {
     const { picks, champion } = donePicks(sheet, full)
     expect(picks).toHaveLength(sheet.bowls.length + 11)
     expect(picks[0]).toEqual({ game: order[0].name, team: order[0].away!.name })
     expect(picks.slice(sheet.bowls.length, sheet.bowls.length + 2)).toEqual([
-      { game: 'First Round · Fri, Dec 19', team: 'Oklahoma' },
-      { game: 'First Round · Sat, Dec 20', team: 'Oregon' },
+      { game: 'First Round · 8 vs 9', team: 'Oklahoma' },
+      { game: 'First Round · 5 vs 12', team: 'Oregon' },
     ])
     expect(picks.at(-1)).toEqual({ game: 'National Championship · Mon, Jan 19', team: 'Indiana' })
     expect(champion).toBe('Indiana')
+  })
+
+  it('no two rows of a full bracket share a label, and each First Round row names its seeds', () => {
+    const labels = donePicks(sheet, full).picks.map(p => p.game)
+    expect(new Set(labels).size).toBe(labels.length)
+    expect(labels.filter(l => l.startsWith('First Round'))).toEqual([
+      'First Round · 8 vs 9', 'First Round · 5 vs 12', 'First Round · 7 vs 10', 'First Round · 6 vs 11',
+    ])
   })
 
   it('labelPicks is the same list with each row\'s round', () => {

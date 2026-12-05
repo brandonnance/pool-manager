@@ -65,7 +65,12 @@ export default async function BowlNewEntryPage({ params }: PageProps) {
         </>
       }
     >
-      <EntrySheet sheet={view.sheet} initial={{ name: view.entrant.name, email: view.entrant.email }} lockLabel={lockLabel} />
+      <EntrySheet
+        sheet={view.sheet}
+        initial={{ name: view.entrant.name, email: view.entrant.email }}
+        lockLabel={lockLabel}
+        entriesHref={`/bowls/${slug}/e/${token}`}
+      />
     </PublicShell>
   )
 }

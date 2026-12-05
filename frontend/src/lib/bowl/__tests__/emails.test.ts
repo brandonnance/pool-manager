@@ -64,7 +64,13 @@ const fullPicks = [
 describe('buildConfirmationInput', () => {
   it('lists bowls first, then the bracket in SLOTS order', () => {
     const out = buildConfirmationInput({ sheet, entryName: 'E', tiebreaker: 40, picks: fullPicks })
-    expect(out.picks.map(p => p.game)).toEqual(['Alpha Bowl', 'Beta Bowl', ...SLOTS.map(s => `Game ${s}`)])
+    const first = { R1A: '8 vs 9', R1B: '7 vs 10', R1C: '6 vs 11', R1D: '5 vs 12' } as const
+    expect(out.picks.map(p => p.game)).toEqual([
+      'Alpha Bowl', 'Beta Bowl',
+      ...SLOTS.map(s => (s in first ? `First Round · ${first[s as keyof typeof first]}` : `Game ${s}`)),
+    ])
+    const labels = out.picks.map(p => p.game)
+    expect(new Set(labels).size).toBe(labels.length)
     expect(out.picks.slice(0, 2).map(p => p.team)).toEqual(['Iowa', 'Utah'])
   })
   it('resolves later-round picks through the seeds when the game row has no teams', () => {

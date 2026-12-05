@@ -7,6 +7,9 @@ import { FROM } from '@/lib/desperation/emails'
 import { bowlEntryUrl, confirmationEmail, type ConfirmationEmailInput } from './emails'
 import { errorMessage, type Admin } from './server'
 
+/** Longest the confirmation waits for the email provider before it counts as a failed send. */
+export const EMAIL_SEND_TIMEOUT_MS = 8_000
+
 /**
  * Email the entrant their private link and picks, then stamp confirmation_sent_at (clearing
  * confirmation_error) or store confirmation_error. Never throws; never logs the token, link
@@ -39,8 +42,15 @@ export async function sendConfirmation(
     if (!key) return await fail('Email is not configured (no API key)')
 
     const { subject, html } = confirmationEmail({ ...input, url: bowlEntryUrl(slug, entrant.access_token) })
-    const { error: sendErr } = await new Resend(key).emails.send({ from: FROM, to: entrant.email, subject, html })
-    if (sendErr) return await fail(errorMessage(sendErr))
+    // Raced against a timer so a hung provider cannot hold up the submit. What the send does
+    // after the timeout is ignored (the entrant may still get the email; nothing is recorded).
+    const sending = new Resend(key).emails.send({ from: FROM, to: entrant.email, subject, html })
+    sending.catch(() => {})
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), EMAIL_SEND_TIMEOUT_MS) })
+    const outcome = await Promise.race([sending, timedOut]).finally(() => clearTimeout(timer))
+    if (outcome === 'timeout') return await fail(`The email provider did not answer in ${EMAIL_SEND_TIMEOUT_MS / 1000} seconds (timed out)`)
+    if (outcome.error) return await fail(errorMessage(outcome.error))
 
     const { error: stampErr } = await admin
       .from('bowl_entrants')

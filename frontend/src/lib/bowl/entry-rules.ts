@@ -132,6 +132,17 @@ const ROUND_LABEL: Record<Round, string> = {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/g
 const HAS_CONTROL_RE = new RegExp(CONTROL_RE.source)
+const LINE_BREAK_RE = /[\t\n\r]/g
+const FORMAT_RE = /\p{Cf}/gu // zero-width and bidirectional marks, joiners, the byte order mark
+
+/**
+ * An entry name as it is stored and compared: tabs and line breaks become spaces, other control
+ * characters and invisible format characters (Unicode Cf, including the zero-width joiner, so
+ * compound emoji lose their joins) are removed, then whitespace is collapsed and trimmed.
+ * The one normalizer: the server stores this, and the page compares names with it.
+ */
+export const normalizeEntryName = (raw: string): string =>
+  raw.replace(LINE_BREAK_RE, ' ').replace(CONTROL_RE, '').replace(FORMAT_RE, '').replace(/\s+/g, ' ').trim()
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -168,7 +179,7 @@ export function validateSubmission(
   if (rawEmail.length > 254 || HAS_CONTROL_RE.test(rawEmail) || !EMAIL_RE.test(email)) errors.push({ code: 'email', message: "That doesn't look like an email address." })
 
   const rawEntryName = str(o.entryName)
-  const entryName = rawEntryName.length > 200 ? '' : rawEntryName.replace(CONTROL_RE, '').replace(/\s+/g, ' ').trim()
+  const entryName = rawEntryName.length > 200 ? '' : normalizeEntryName(rawEntryName)
   if (entryName.length < 2 || entryName.length > 40) {
     errors.push({ code: 'entry_name', message: 'Entry name needs 2 to 40 characters.' })
   }

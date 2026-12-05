@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Stamp } from '@/components/brand/stamp'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
 
@@ -18,6 +18,7 @@ export function EntryDone({
   lockLabel,
   picks,
   onAnother,
+  entriesHref,
 }: {
   entryName: string
   email: string
@@ -27,6 +28,8 @@ export function EntryDone({
   lockLabel: string
   picks: Array<{ game: string; team: string }>
   onAnother: () => void
+  /** The entrant's own entries page, from the private link; the public page has none. */
+  entriesHref?: string
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -58,8 +61,14 @@ export function EntryDone({
         </p>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button type="button" onClick={onAnother}>Add another entry</Button>
+        {entriesHref && (
+          // A plain link, so the entries page is fetched from the server and shows this entry.
+          <a href={entriesHref} className={buttonVariants({ variant: 'outline' })}>
+            See all your entries
+          </a>
+        )}
       </div>
 
       <h3 className="sr-only">Your picks</h3>

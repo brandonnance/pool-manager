@@ -1,8 +1,8 @@
 // Bowl Buster entry sheet: sending an entry, and what the page shows for each reply.
 // Pure, client-safe. The components only render what these return.
 
-import { roundOf, type Round, type Slot } from './bracket'
-import type { Draft, Sheet, SubmissionInput } from './entry-rules'
+import { firstRoundLabel, roundOf, type Round, type Slot } from './bracket'
+import { normalizeEntryName, type Draft, type Sheet, type SubmissionInput } from './entry-rules'
 import {
   PLAYOFF_ORDER, bowlDays, championOf, fieldOfError, slotLabel,
   type FieldErrors, type SheetTarget,
@@ -127,8 +127,8 @@ export function firstErrorTarget(errors: PlacedErrors, sheet: Pick<Sheet, 'bowls
 /** Give up on a reply after this long: the request counts as failed and Submit comes back. */
 export const SUBMIT_TIMEOUT_MS = 30_000
 
-/** An entry name as the database compares it: spaces collapsed, ends trimmed, any case. */
-export const normalEntryName = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase()
+/** An entry name as the database compares it: the server's own normalization, in any case. */
+export const normalEntryName = (name: string) => normalizeEntryName(name).toLowerCase()
 
 /** Every reply but a failure is a definite answer about the entry, so it settles the pending marker. */
 export const settlesPending = (outcome: SubmitOutcome) => outcome.kind !== 'failed'
@@ -169,7 +169,7 @@ export function labelPicks(
   for (const slot of PLAYOFF_ORDER) {
     const id = draft.bracket[slot]
     const team = id ? seedTeam.get(id) : undefined
-    if (team) picks.push({ game: slotLabel(slot, sheet.playoff.find(g => g.slot === slot)), team, round: roundOf(slot) })
+    if (team) picks.push({ game: firstRoundLabel(slot) ?? slotLabel(slot, sheet.playoff.find(g => g.slot === slot)), team, round: roundOf(slot) })
   }
   return { picks, champion: championOf(sheet.seeds, draft.bracket)?.name ?? '' }
 }

@@ -43,6 +43,7 @@ function savedPicks(entryId: string, side: 'away' | 'home', bracket: SlotPicks):
 const bowlPicksOf = (side: 'away' | 'home') => Object.fromEntries(sheet.bowls.map(g => [g.id, g[side]!.id]))
 
 type Row = Record<string, unknown>
+const MAX_ROWS = 1000
 
 /**
  * An in-memory stand-in for the Supabase calls these functions make. Filters, ordering and
@@ -57,13 +58,21 @@ function memoryAdmin(seed: Record<string, Row[]>) {
       let columns = '*'
       let head = false
       let patch: Row | null = null
-      let order: { column: string; ascending: boolean } | null = null
+      const orders: Array<{ column: string; ascending: boolean }> = []
+      let window: [number, number] | null = null
 
       const matching = () => {
         const rows = (tables[table] ?? []).filter(r => filters.every(f => f(r)))
-        if (!order) return rows
-        const { column, ascending } = order
-        return [...rows].sort((a, b) => (String(a[column]) < String(b[column]) ? -1 : 1) * (ascending ? 1 : -1))
+        const sorted = orders.length === 0 ? rows : [...rows].sort((a, b) => {
+          for (const { column, ascending } of orders) {
+            if (a[column] === b[column]) continue
+            return (String(a[column]) < String(b[column]) ? -1 : 1) * (ascending ? 1 : -1)
+          }
+          return 0
+        })
+        // Like the API: at most 1,000 rows per request, however many match.
+        const [from, to] = window ?? [0, MAX_ROWS - 1]
+        return sorted.slice(from, Math.min(to, from + MAX_ROWS - 1) + 1)
       }
       const project = (r: Row): Row =>
         columns === '*' ? { ...r } : Object.fromEntries(columns.split(',').map(c => c.trim()).map(c => [c, r[c]]))
@@ -83,7 +92,8 @@ function memoryAdmin(seed: Record<string, Row[]>) {
         update(values: Row) { patch = values; return b },
         eq(column: string, value: unknown) { filters.push(r => r[column] === value); return b },
         in(column: string, values: unknown[]) { filters.push(r => values.includes(r[column])); return b },
-        order(column: string, opts?: { ascending?: boolean }) { order = { column, ascending: opts?.ascending !== false }; return b },
+        order(column: string, opts?: { ascending?: boolean }) { orders.push({ column, ascending: opts?.ascending !== false }); return b },
+        range(from: number, to: number) { window = [from, to]; return b },
         // Only the forms server.ts uses: `col.is.null` and `col.lt.<ISO time>`.
         or(expr: string) {
           const terms = expr.split(',').map(t => {
@@ -123,7 +133,7 @@ function entrant(over: Row): Row {
   }
 }
 
-function world(over: { poolA?: Partial<BowlPoolRow>; patLastSeen?: string | null; patEntries?: boolean } = {}) {
+function world(over: { poolA?: Partial<BowlPoolRow>; patLastSeen?: string | null; patEntries?: boolean; extraPicks?: Row[] } = {}) {
   const entries: Row[] = [
     // Inserted newest first: the page lists them oldest first.
     { id: 'ey-2', bowl_pool_id: poolA.id, entrant_id: 'en-pat', entry_name: 'Pat Two', tiebreaker: 61, submitted_at: '2026-12-07T10:00:00.000Z', updated_at: '2026-12-07T10:00:00.000Z' },
@@ -150,6 +160,7 @@ function world(over: { poolA?: Partial<BowlPoolRow>; patLastSeen?: string | null
       ...savedPicks('ey-2', 'home', bracketTwo),
       ...savedPicks('ey-sam', 'home', bracketOne),
       ...savedPicks('ey-b', 'away', bracketTwo),
+      ...(over.extraPicks ?? []),
     ],
   })
 }
@@ -237,6 +248,23 @@ describe('getEntrantByToken', () => {
     const view = await getEntrantByToken(admin, 'pool-a', TOKEN, NOW)
     expect(view!.entrant.name).toBe('Pat')
     expect(view!.entries).toEqual([])
+  })
+
+  it('reads every pick when there are more rows than one API page serves', async () => {
+    // 1,050 rows for ey-1 (46 real + 1,004 for games that are gone), then ey-2's 46 after them:
+    // a single unpaged request stops at 1,000 rows and loses ey-2's picks.
+    const filler = Array.from({ length: 1004 }, (_, i) => ({ entry_id: 'ey-1', game_id: `gone-${String(i).padStart(4, '0')}`, team_id: 'x' }))
+    const { admin } = world({ extraPicks: filler })
+    const view = await getEntrantByToken(admin, 'pool-a', TOKEN, NOW)
+    expect(view!.entries.map(e => e.picks.length)).toEqual([sheet.bowls.length + 11, sheet.bowls.length + 11])
+    expect(view!.entries[1].champion).toBe(s[11].name)
+  })
+
+  it('stops at a short page and asks for no more than it needs', async () => {
+    const { admin } = world()
+    const spy = vi.spyOn(admin, 'from')
+    await getEntrantByToken(admin, 'pool-a', TOKEN, NOW)
+    expect(spy.mock.calls.filter(([t]) => t === 'bowl_picks')).toHaveLength(1)
   })
 
   describe('last_seen_at', () => {

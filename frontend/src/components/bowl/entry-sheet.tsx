@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useRef, useState, useTransition } from 'react'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { flushSync } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
@@ -31,13 +31,15 @@ export interface EntrySheetProps {
   draftKey?: string
   /** When entries close, in Central ("Sat, Dec 12 at 11:00 AM Central"). */
   lockLabel: string
+  /** The entrant's own entries page. When set, the done screen links to it (the private-link flow). */
+  entriesHref?: string
 }
 
 const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p-6'
 
 /** The banner above the bar. `staleVersion`: the sheet version the server turned down (offers Reload). */
 type Notice = { id: number; message: string; staleVersion?: string }
-type DoneEntry = Omit<React.ComponentProps<typeof EntryDone>, 'lockLabel' | 'onAnother'>
+type DoneEntry = Omit<React.ComponentProps<typeof EntryDone>, 'lockLabel' | 'onAnother' | 'entriesHref'>
 
 /** Bring a target to the middle of the screen and focus it: the input itself, or a game's first live team. */
 function reveal(target: SheetTarget) {
@@ -50,7 +52,7 @@ function reveal(target: SheetTarget) {
 }
 
 /** The public entry sheet: who it's for, every bowl, the playoff, the progress bar, Submit, and the done screen. */
-export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetProps) {
+export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }: EntrySheetProps) {
   const { draft, saved, update } = useDraft(sheet, initial, draftKey ?? `bowl-draft:${sheet.slug}`)
   const [website, setWebsite] = useState('') // honeypot: real people never see it, and it is never saved
 
@@ -62,8 +64,20 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
 
   const inFlight = useRef(false) // one request per press, even before `submitting` re-renders the button
   const notices = useRef(0)
+  const noticeRef = useRef<HTMLDivElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined) // the request's 30-second limit
+  const mounted = useRef(false)
   const router = useRouter()
   const [reloading, startReload] = useTransition()
+
+  // A request can outlive the page. Its timer goes with it, and its reply sets no state.
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearTimeout(timer.current)
+    }
+  }, [])
 
   const progress = useMemo(() => sheetProgress(draft, sheet), [draft, sheet])
   const ownErrors = useMemo(() => fieldErrors(draft, sheet), [draft, sheet])
@@ -107,16 +121,18 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
     if (target) reveal(target)
   }
 
-  const showNotice = (message: string, staleVersion?: string) => {
+  /** Show the banner, and move focus to it unless something else (a field with an error) is taking it. */
+  const showNotice = (message: string, staleVersion?: string, focus = true) => {
     notices.current += 1
-    setNotice({ id: notices.current, message, staleVersion })
+    flushSync(() => setNotice({ id: notices.current, message, staleVersion }))
+    if (focus) noticeRef.current?.focus({ preventScroll: true })
   }
 
   const showErrors = (errors: PlacedErrors) => {
     // Render the messages before moving focus, so the focused field is announced with its error.
     flushSync(() => setPlaced(errors))
-    if (errors.other.length > 0) showNotice(errors.other.join(' '))
     const target = firstErrorTarget(errors, sheet)
+    if (errors.other.length > 0) showNotice(errors.other.join(' '), undefined, !target)
     if (target) reveal(target)
   }
 
@@ -163,7 +179,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
     const pendingBefore = readPending(sheet.slug)
     writePending(sheet.slug, normalEntryName(sent.entryName))
     const timeout = new AbortController()
-    const timer = setTimeout(() => timeout.abort(), SUBMIT_TIMEOUT_MS)
+    timer.current = setTimeout(() => timeout.abort(), SUBMIT_TIMEOUT_MS)
     let outcome: SubmitOutcome
     try {
       const res = await fetch(SUBMIT_URL, {
@@ -176,10 +192,11 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
     } catch {
       outcome = { kind: 'failed' } // no reply, or none within the timeout
     } finally {
-      clearTimeout(timer)
+      clearTimeout(timer.current)
     }
     if (settlesPending(outcome)) clearPending(sheet.slug)
     inFlight.current = false
+    if (!mounted.current) return
     setSubmitting(false)
     settle(outcome, sent, pendingBefore)
   }
@@ -190,7 +207,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
     document.getElementById('who-heading')?.focus({ preventScroll: true })
   }
 
-  if (done) return <EntryDone {...done} lockLabel={lockLabel} onAnother={another} />
+  if (done) return <EntryDone {...done} lockLabel={lockLabel} onAnother={another} entriesHref={entriesHref} />
 
   // A stale-sheet notice goes away once Reload brings a sheet with a new version.
   const shown = notice && (!notice.staleVersion || notice.staleVersion === sheet.version) ? notice : null
@@ -263,17 +280,19 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel }: EntrySheetPr
         submitting={submitting}
         banner={
           shown && (
-            <BarNotice
-              key={shown.id}
-              message={shown.message}
-              action={
-                shown.staleVersion ? (
-                  <Button type="button" variant="outline" disabled={reloading} onClick={() => startReload(() => router.refresh())}>
-                    {reloading ? 'Reloading…' : 'Reload'}
-                  </Button>
-                ) : undefined
-              }
-            />
+            // Focusable so a failed Submit can leave focus on the message that explains it.
+            <div key={shown.id} ref={noticeRef} tabIndex={-1} className="outline-none">
+              <BarNotice
+                message={shown.message}
+                action={
+                  shown.staleVersion ? (
+                    <Button type="button" variant="outline" disabled={reloading} onClick={() => startReload(() => router.refresh())}>
+                      {reloading ? 'Reloading…' : 'Reload'}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
           )
         }
         onNext={goToNext}

@@ -302,6 +302,9 @@ const ENTRANT_TOKEN_RE = /^[a-f0-9]{48}$/
 /** Whether a private-link token is well formed. Checked before any query sees it. */
 export const isEntrantToken = (token: string): boolean => ENTRANT_TOKEN_RE.test(token)
 
+/** Rows the database API returns per request. */
+const PICK_PAGE = 1000
+
 /** last_seen_at is stamped at most this often per entrant (as Desperation does). */
 const SEEN_STAMP_MS = 10 * 60_000
 
@@ -375,15 +378,22 @@ export async function getEntrantByToken(admin: Admin, slug: string, token: strin
     .order('submitted_at', { ascending: true })
   if (entriesErr) throw new Error(errorMessage(entriesErr))
 
-  let picks: SavedPickRow[] = []
+  const picks: SavedPickRow[] = []
   if (entries && entries.length > 0) {
-    // At most max_entries_per_email (default 10) × ~46 rows: well under the API's 1,000-row page.
-    const { data, error: picksErr } = await admin
-      .from('bowl_picks')
-      .select('entry_id, game_id, team_id')
-      .in('entry_id', entries.map(e => e.id))
-    if (picksErr) throw new Error(errorMessage(picksErr))
-    picks = data ?? []
+    // The API serves at most PICK_PAGE rows a request: read pages (in a fixed order, so none is
+    // skipped or repeated) until one comes back short.
+    for (let from = 0; ; from += PICK_PAGE) {
+      const { data, error: picksErr } = await admin
+        .from('bowl_picks')
+        .select('entry_id, game_id, team_id')
+        .in('entry_id', entries.map(e => e.id))
+        .order('entry_id')
+        .order('game_id')
+        .range(from, from + PICK_PAGE - 1)
+      if (picksErr) throw new Error(errorMessage(picksErr))
+      picks.push(...(data ?? []))
+      if ((data?.length ?? 0) < PICK_PAGE) break
+    }
   }
 
   // Presence stamp for the commissioner, throttled. Awaited: the query builder only runs when awaited.

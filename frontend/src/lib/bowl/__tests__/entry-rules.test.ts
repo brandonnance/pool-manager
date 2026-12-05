@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSheet, entryState, openEntriesBlockers, reconcileDraft, validateSubmission, type SubmissionInput } from '../entry-rules'
+import { buildSheet, entryState, normalizeEntryName, openEntriesBlockers, reconcileDraft, validateSubmission, type SubmissionInput } from '../entry-rules'
 import { SLOTS, type SlotPicks, type TeamSnap } from '../bracket'
 import { pool, pool25, rows2025, seeds25 } from './helpers'
 
@@ -86,6 +86,22 @@ describe('entry rules', () => {
       const r = validateSubmission({ ...good(), name: '  Pat Smith ', email: ' Pat@Example.COM ', entryName: '  Hail   Mary  Hank ', tiebreaker: '52' }, sheet)
       expect(r.ok).toBe(true)
       if (r.ok) { expect(r.value).toMatchObject({ name: 'Pat Smith', email: 'pat@example.com', entryName: 'Hail Mary Hank', tiebreaker: 52 }); expect(r.value.picks).toHaveLength(46) }
+    })
+    it('entry names: tabs and newlines are spaces, invisible format characters are dropped', () => {
+      const entryName = (name: string) => {
+        const r = validateSubmission({ ...good(), entryName: name }, sheet)
+        return r.ok ? r.value.entryName : null
+      }
+      expect(entryName('Hail\tMary')).toBe('Hail Mary')
+      expect(entryName('Hail\r\nMary\nHank')).toBe('Hail Mary Hank')
+      expect(entryName('Pat\u200b Picks')).toBe('Pat Picks')
+      expect(entryName('Pat\u202e Picks\u2066')).toBe('Pat Picks')
+      expect(entryName('Pat\u200b Picks')).toBe(entryName('Pat Picks'))
+      expect(entryName('Pat\u200d\ufeffPicks')).toBe('PatPicks')
+      // Only such characters: nothing is left, so the length rule fails.
+      expect(entryName('\u200b\u200b\u202e')).toBeNull()
+      expect(entryName('a\u200b')).toBeNull()
+      expect(normalizeEntryName(' Hail\u00a0 \tMary ')).toBe('Hail Mary')
     })
     it('field errors', () => {
       const codes = (over: Partial<SubmissionInput>) => { const r = validateSubmission({ ...good(), ...over }, sheet); return r.ok ? [] : r.errors.map(e => e.code) }
