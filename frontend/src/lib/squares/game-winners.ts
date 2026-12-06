@@ -1,0 +1,109 @@
+/**
+ * The winners a multi-game squares game should have recorded, worked out from
+ * its scores. One implementation for every path that saves them: manual score
+ * entry, the commissioner's ESPN sync and the server-side refresh.
+ */
+
+import { calculateWinningSquarePosition } from './winner-calculation'
+import type { WinnerInsert } from './winners'
+
+export interface WinnerSquare {
+  id: string | null
+  row_index: number
+  col_index: number
+  participant_name: string | null
+}
+
+export interface Score {
+  home: number
+  away: number
+}
+
+export interface GameWinnersInput {
+  squares: WinnerSquare[]
+  rowNumbers: number[]
+  colNumbers: number[]
+  reverseScoring: boolean
+  /** The halftime score, only when this game pays halftime and the half is over */
+  halftime: Score | null
+  /** The final score, only once the game is final */
+  final: Score | null
+}
+
+/**
+ * Halftime winners first, then final. With reverse scoring on, the reverse
+ * square always gets its own row, so a same-digit score (7-7, 20-10) is TWO
+ * wins for the one square: Brandon's ruling of 2026-12-05, every mode.
+ * A square nobody holds records no winner.
+ */
+export function computeGameWinners(input: GameWinnersInput): WinnerInsert[] {
+  const { squares, rowNumbers, colNumbers, reverseScoring } = input
+  const winners: WinnerInsert[] = []
+
+  const add = (score: Score, winType: string, isReverse: boolean) => {
+    const { rowIndex, colIndex } = calculateWinningSquarePosition(
+      score.home,
+      score.away,
+      rowNumbers,
+      colNumbers,
+      isReverse
+    )
+    const square = squares.find((s) => s.row_index === rowIndex && s.col_index === colIndex)
+    if (!square?.id) return
+    winners.push({
+      square_id: square.id,
+      win_type: winType,
+      winner_name: square.participant_name ?? 'Unclaimed',
+    })
+  }
+
+  if (input.halftime) {
+    add(input.halftime, 'halftime', false)
+    if (reverseScoring) add(input.halftime, 'halftime_reverse', true)
+  }
+  if (input.final) {
+    add(input.final, 'normal', false)
+    if (reverseScoring) add(input.final, 'reverse', true)
+  }
+  return winners
+}
+
+export interface ScoredGame {
+  status: string | null
+  home_score: number | null
+  away_score: number | null
+  halftime_home_score: number | null
+  halftime_away_score: number | null
+  pays_halftime: boolean | null
+  /** undefined on rows read before the column existed: treated as included */
+  included?: boolean | null
+}
+
+/** Which of a game's scores count toward winners right now. */
+export function countingScores(game: ScoredGame): { halftime: Score | null; final: Score | null } {
+  if (game.included === false) return { halftime: null, final: null }
+  const halftime =
+    game.pays_halftime && game.halftime_home_score !== null && game.halftime_away_score !== null
+      ? { home: game.halftime_home_score, away: game.halftime_away_score }
+      : null
+  const final =
+    game.status === 'final' && game.home_score !== null && game.away_score !== null
+      ? { home: game.home_score, away: game.away_score }
+      : null
+  return { halftime, final }
+}
+
+/**
+ * True when the recorded winners already match what the scores say: the same
+ * squares for the same kinds of win. Names are not compared, so a winner keeps
+ * the name the square carried when it won.
+ */
+export function sameWinners(
+  recorded: Array<{ square_id: string | null; win_type: string }>,
+  expected: Array<{ square_id: string | null; win_type: string }>
+): boolean {
+  if (recorded.length !== expected.length) return false
+  const key = (w: { square_id: string | null; win_type: string }) => `${w.win_type}|${w.square_id}`
+  const have = new Set(recorded.map(key))
+  return expected.every((w) => have.has(key(w)))
+}

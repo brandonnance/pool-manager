@@ -55,6 +55,17 @@ export const ROUND_HIERARCHY: Record<string, number> = {
 }
 
 /**
+ * The grid color a win belongs to. A win takes its game's round, except that a
+ * halftime win gets the round's own halftime color where one exists (today only
+ * the Super Bowl's). Bowl-season games pay halftime per game and keep one color.
+ */
+export function winningRoundFor(gameRound: string, winType: string): WinningRound {
+  const isHalftime = winType === 'halftime' || winType === 'halftime_reverse'
+  const halftimeRound = `${gameRound}_halftime`
+  return (isHalftime && halftimeRound in ROUND_HIERARCHY ? halftimeRound : gameRound) as WinningRound
+}
+
+/**
  * Calculate the winning square position based on scores.
  *
  * Uses "last digit" matching:
@@ -251,13 +262,7 @@ export function buildPlayoffWinningRoundsMap(
     const game = gameById.get(winner.sq_game_id)
     if (!game) continue
 
-    // Determine the round for this winner
-    const isHalftime =
-      winner.win_type === 'halftime' || winner.win_type === 'halftime_reverse'
-    const round: WinningRound =
-      game.round === 'super_bowl' && isHalftime
-        ? 'super_bowl_halftime'
-        : (game.round as WinningRound)
+    const round = winningRoundFor(game.round, winner.win_type)
 
     // Update map using hierarchy (higher rank wins)
     updateWinningRoundWithHierarchy(winningSquareRounds, winner.square_id, round)
@@ -334,6 +339,13 @@ export function buildWinningRoundsMap(
         round = alsoReverse ? 'score_change_both' : 'score_change_forward'
       }
     }
+    // Multi-game pools (playoffs, bowl season): a halftime win is colored by its game's round
+    else if (
+      (winner.win_type === 'halftime' || winner.win_type === 'halftime_reverse') &&
+      isMultiGameRound(gameById.get(winner.sq_game_id)?.round)
+    ) {
+      round = winningRoundFor(gameById.get(winner.sq_game_id)!.round, winner.win_type)
+    }
     // Quarter mode - q1, halftime, q3 (forward)
     // Note: Quarter mode final scores use score_change_final types (handled above) due to DB constraint
     else if (winner.win_type === 'q1' || winner.win_type === 'halftime' || winner.win_type === 'q3') {
@@ -372,6 +384,11 @@ export function buildWinningRoundsMap(
   }
 
   return winningSquareRounds
+}
+
+/** A game in a multi-game pool, as opposed to a single-game pool's one game. */
+function isMultiGameRound(round: string | undefined): round is string {
+  return round !== undefined && round !== 'single_game'
 }
 
 /**

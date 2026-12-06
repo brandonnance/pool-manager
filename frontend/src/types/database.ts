@@ -1897,6 +1897,7 @@ export type Database = {
           home_score: number | null
           home_team: string
           id: string
+          included: boolean
           normal_payout: number | null
           pays_halftime: boolean | null
           q1_away_score: number | null
@@ -1924,6 +1925,7 @@ export type Database = {
           home_score?: number | null
           home_team: string
           id?: string
+          included?: boolean
           normal_payout?: number | null
           pays_halftime?: boolean | null
           q1_away_score?: number | null
@@ -1951,6 +1953,7 @@ export type Database = {
           home_score?: number | null
           home_team?: string
           id?: string
+          included?: boolean
           normal_payout?: number | null
           pays_halftime?: boolean | null
           q1_away_score?: number | null
@@ -1990,6 +1993,7 @@ export type Database = {
           q3_payout: number | null
           reverse_scoring: boolean | null
           row_numbers: number[] | null
+          scores_synced_at: string | null
           scoring_mode: string | null
         }
         Insert: {
@@ -2009,6 +2013,7 @@ export type Database = {
           q3_payout?: number | null
           reverse_scoring?: boolean | null
           row_numbers?: number[] | null
+          scores_synced_at?: string | null
           scoring_mode?: string | null
         }
         Update: {
@@ -2028,6 +2033,7 @@ export type Database = {
           q3_payout?: number | null
           reverse_scoring?: boolean | null
           row_numbers?: number[] | null
+          scores_synced_at?: string | null
           scoring_mode?: string | null
         }
         Relationships: [
