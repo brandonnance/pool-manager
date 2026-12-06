@@ -312,7 +312,7 @@ it('does not wait on ESPN when nothing is in play', ...)
 - Test: `frontend/src/lib/bowl/__tests__/board-view.test.ts`
 
 **Interfaces:**
-- Consumes: `Board`, `BoardGame` (`./board`, type-only import); `scorePick`, `standings`, `PickTone`, `Standing`, `ScoreEntry`, `Hypo` (`./scoring`); `fmtKickoffTime`, `fmtShortDay`, `POOL_TIMEZONE` (`./format`); `firstRoundLabel`, `placeholderSlotLabel` (`./bracket`). No I/O; safe in the browser.
+- Consumes: `Board`, `BoardGame` (`./board`, type-only import); `scorePick`, `standings`, `PickTone`, `Standing`, `ScoreEntry`, `Hypo` (`./scoring`); `gamesInPlay` (`./sync`, which client code already imports through `entry-rules.ts`); `fmtKickoffTime`, `fmtShortDay`, `POOL_TIMEZONE` (`./format`); `firstRoundLabel`, `placeholderSlotLabel` (`./bracket`). No I/O; safe in the browser.
 - Produces:
 
 ```ts
@@ -340,7 +340,7 @@ export function focusLines(board: Board, rows: Standing[], game: BoardGame, mine
 export function matchEntries(entries: ScoreEntry[], q: string): Set<string>
 export function gameStatusText(game: BoardGame): string   // 'Void' | 'Final' | 'Q3 4:12' | 'Half' | 'Sat 2:30 PM' | 'Time TBD'
 export function gameTitle(game: BoardGame): string        // a bowl's name; a playoff row: its name, or its place in the bracket while unscheduled
-export function pollDelayMs(games: BoardGame[], now: Date): number     // 30_000 while a game is in play (same window as gamesInPlay), else 300_000
+export function pollDelayMs(games: BoardGame[], now: Date): number     // 30_000 while gamesInPlay (called with each board game as { included: true, voided, status, kickoff_at: kickoffAt }), else 300_000
 ```
 
   `ahead` = entries with a better place than this one; `against` = those among them whose pick on this game is not this entry's pick. `ifPickBy10` / `ifOtherBy10` = this entry's place from `standings` with a `Hypo` of 10–0 for that side. `chipFor` with no pick: `abbr` is `'—'`, `text` `''`. `gameStatusText` for a live game uses `period` and `clock` (`Q1`…`Q4`, `OT` from period 5, `Half` when ESPN's clock reads `0:00` at the end of period 2).
@@ -468,18 +468,18 @@ it('switches from the Leaderboard tab to The full sheet and back, keeping search
 ### Task 7: After the lock everywhere else, and the notes
 
 **Files:**
-- Modify: `frontend/src/app/bowls/[slug]/e/[token]/page.tsx`, `frontend/src/components/bowl/my-entries.tsx`, `frontend/src/lib/bowl/server.ts` (`EntrantView`), `frontend/src/app/bowls/[slug]/page.tsx` (`generateMetadata`), `frontend/src/app/bowls/[slug]/opengraph-image.tsx`, `frontend/src/components/bowl/bowl-settings-card.tsx`, `CLAUDE.md`, `docs/superpowers/specs/2026-12-04-bowl-buster-design.md`
+- Modify: `frontend/src/app/bowls/[slug]/e/[token]/page.tsx`, `frontend/src/components/bowl/my-entries.tsx`, `frontend/src/lib/bowl/board.ts` (`entryStandings`), `frontend/src/app/bowls/[slug]/page.tsx` (`generateMetadata`), `frontend/src/app/bowls/[slug]/opengraph-image.tsx`, `frontend/src/components/bowl/bowl-settings-card.tsx`, `CLAUDE.md`, `docs/superpowers/specs/2026-12-04-bowl-buster-design.md`
 - Create: `frontend/src/components/bowl/board/mark-mine.tsx`
-- Test: `frontend/src/components/bowl/__tests__/my-entries.test.tsx`, `frontend/src/lib/bowl/__tests__/entrant.test.ts`, `frontend/src/components/bowl/__tests__/commissioner-cards.test.tsx`
+- Test: `frontend/src/components/bowl/__tests__/my-entries.test.tsx`, `frontend/src/lib/bowl/__tests__/board.test.ts`, `frontend/src/components/bowl/__tests__/commissioner-cards.test.tsx`
 
 **Interfaces:**
 - Consumes: `loadBoard` (Task 3), `standings` (Task 1), `ordinal`, `plain` (Task 4), `myEntriesKey` (Task 5).
 - Produces:
-  - `EntrantView.entries[n].standing: { rank: number; total: number; of: number } | null`: set after the lock from `standings` over the board, `null` before it. `getEntrantByToken` calls `loadBoard` only when the pool is locked.
+  - In `board.ts`: `export interface EntryStanding { rank: number; total: number; of: number }` and `export function entryStandings(board: Board, entryIds: string[]): Record<string, EntryStanding>` (pure; `of` is the number of entries on the board; an id not on the board is left out). `lib/bowl/server.ts` and `EntrantView` do not change (`board.ts` imports from `server.ts`, so the reverse import is not added): the private page itself calls `loadBoard` when `view.state === 'locked'` and passes `entryStandings(board, view.entries.map(e => e.id))` to `MyEntries` as a new optional prop `standings?: Record<string, EntryStanding>`.
   - `export function MarkMine(props: { slug: string; entryIds: string[] }): null` (`'use client'`): on mount adds `entryIds` to `bowl-mine:<slug>` without removing ids already there; unreadable or unwritable storage is ignored.
 
 **What changes:**
-- **Private link after the lock:** each entry card shows `3rd of 116 · 42 points` (or `−18 points`); the top section says `Picks are locked.` with a button `See the leaderboard` to `/bowls/<slug>`; `MarkMine` is rendered with that person's entry ids. No edit, re-pick or add-entry control (already the case). Before the lock the page is exactly as it is today.
+- **Private link after the lock:** the page calls `loadBoard` only when the pool is locked (before the lock it reads nothing about anyone else, as today). Each entry card shows `3rd of 116 · 42 points` (or `−18 points`); the top section says `Picks are locked.` with a button `See the leaderboard` to `/bowls/<slug>`; `MarkMine` is rendered with that person's entry ids. No edit, re-pick or add-entry control (already the case). Before the lock the page is exactly as it is today.
 - **Link preview after the lock:** description `The leaderboard is up: every entry and every pick, scored live.`; the image's line reads as a leaderboard (pool name, `Leaderboard`, the entry count) instead of an invitation. Before the lock both are unchanged. Nothing from a token goes into either.
 - **Commissioner settings card after the lock:** the public link's heading reads `Leaderboard link`; before the lock it is unchanged.
 - **Notes:** in `CLAUDE.md` replace the "Bowl Buster Scoring (not built yet)" section with how scoring works and where it lives; add key-file rows for `scoring.ts`, `board.ts`, `board-view.ts`, `components/bowl/board/`, `app/api/bowl/board/route.ts`; add notes for: the lock never moving once passed; `loadBoard` being the only reader of other entries' picks; what the board payload may hold; the refresh rule (30 s in play, 5 min otherwise, one ESPN call per 30 s); plans 1–3 done, plan 4 left. In the spec, add a short "§11 What plan 3 decided" listing the ten calls at the top of this plan.
@@ -487,9 +487,9 @@ it('switches from the Leaderboard tab to The full sheet and back, keeping search
 - [ ] **Step 1: Write the failing tests.**
 
 ```tsx
-// entrant.test.ts
-it('gives each entry its place and points after the lock', ...)          // standing equals standings() over the same board
-it('gives no standing, and reads no other entry, before the lock', ...)
+// board.test.ts
+it('entryStandings gives each asked-for entry its place, points and the field size', ...)   // equals standings() over the same board
+it('entryStandings leaves out an id that is not on the board', ...)
 // my-entries.test.tsx
 it('shows place, field size and points on each entry after the lock, with a real minus sign', ...)
 it('links to the leaderboard after the lock and shows no edit or add control', ...)
