@@ -3,7 +3,7 @@
  *
  * - The commissioner check (`requireBowlCommissioner`) the commissioner routes run first.
  * - The ESPN sync: `syncBowlPool` for the commissioner's sync route, `lazySyncBowlPool` for the
- *   background refresh the public sheet page starts with `after()`.
+ *   background refresh pages start with `after()` (`refreshBowlPoolInBackground`, `background-sync.ts`).
  * - The public side: the sheet by slug (`getPublicPool`, `getSheet`), saving an entry
  *   (`submitEntry`, then its confirmation email), and the private link (`getEntrantByToken`).
  *
@@ -336,6 +336,8 @@ const SEEN_STAMP_MS = 10 * 60_000
 export interface EntrantView {
   entrant: { id: string; name: string; email: string }
   poolName: string; seasonYear: number
+  /** The pool's id and last ESPN sync, for `refreshBowlPoolInBackground`. */
+  pool: Pick<BowlPoolRow, 'id' | 'last_synced_at'>
   state: EntryState
   /** Before the lock, with the pool open: a re-pick can be saved, and a whole edit when allowEdits. */
   beforeLock: boolean
@@ -449,6 +451,7 @@ export async function getEntrantByToken(admin: Admin, slug: string, token: strin
     entrant: { id: entrant.id, name: entrant.name, email: entrant.email },
     poolName: found.poolName,
     seasonYear: found.bowlPool.season_year,
+    pool: { id: found.bowlPool.id, last_synced_at: found.bowlPool.last_synced_at },
     state: found.state,
     beforeLock: open,
     allowEdits: found.bowlPool.allow_edits,

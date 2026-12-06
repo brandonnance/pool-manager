@@ -9,11 +9,10 @@
  * reaches the browser except how many there are.
  */
 import type { Metadata } from 'next'
-import { after } from 'next/server'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getPublicPool, getSheet, lazySyncBowlPool } from '@/lib/bowl/server'
-import { shouldLazySync } from '@/lib/bowl/sync'
+import { getPublicPool, getSheet } from '@/lib/bowl/server'
+import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
 import { shareMetadata } from '@/lib/share-metadata'
@@ -57,9 +56,8 @@ export default async function BowlBusterPage({ params }: PageProps) {
   const kicker = `Bowl Buster · ${bowlPool.season_year} season`
 
   if (state === 'open' && sheet) {
-    // Keep matchups, times and lines fresh while entries are open. Runs after the response
-    // is sent: this visitor sees the last sync, the next one sees the refresh.
-    if (shouldLazySync(bowlPool, new Date())) after(() => lazySyncBowlPool(admin, bowlPool.id))
+    // Keep matchups, times and lines fresh while entries are open.
+    refreshBowlPoolInBackground(bowlPool)
 
     const lockLabel = fmtLockLabel(sheet.lockAt)
     return (

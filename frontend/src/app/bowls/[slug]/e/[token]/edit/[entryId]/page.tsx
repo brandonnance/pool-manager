@@ -13,6 +13,7 @@ import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getEntrantByToken, getPublicPool } from '@/lib/bowl/server'
+import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
 import { shareMetadata } from '@/lib/share-metadata'
@@ -51,6 +52,8 @@ export default async function BowlEditEntryPage({ params }: PageProps) {
 
   const view = await getEntrantByToken(createAdminClient(), slug, token)
   if (!view) notFound()
+  // Until the lock a team can still change under this person's picks: keep the games fresh.
+  if (view.beforeLock) refreshBowlPoolInBackground(view.pool)
   const entriesHref = `/bowls/${slug}/e/${token}`
   const entry = view.entries.find(e => e.id === entryId)
   if (!view.beforeLock || !view.allowEdits || !view.sheet || !entry) redirect(entriesHref)
