@@ -6,13 +6,15 @@
  * @description
  * The one link the commissioner shares. While entries are open it is the entry
  * sheet: anyone fills it in, no account. Before the lock nothing about any entry
- * reaches the browser except how many there are.
+ * reaches the browser except how many there are. Once picks lock it is the live
+ * leaderboard.
  */
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getPublicPool, getSheet } from '@/lib/bowl/server'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
+import { loadBoard } from '@/lib/bowl/board'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
 import { shareMetadata } from '@/lib/share-metadata'
@@ -20,6 +22,7 @@ import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
 import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
 import { EntrySheet } from '@/components/bowl/entry-sheet'
+import { BowlBoard } from '@/components/bowl/board/bowl-board'
 
 export const dynamic = 'force-dynamic'
 
@@ -76,6 +79,18 @@ export default async function BowlBusterPage({ params }: PageProps) {
         <EntrySheet sheet={sheet} lockLabel={lockLabel} />
       </PublicShell>
     )
+  }
+
+  if (state === 'locked') {
+    // loadBoard refreshes the scores itself (first, while a game is in play; else in the background).
+    const loaded = await loadBoard(admin, slug)
+    if (loaded?.state === 'locked') {
+      return (
+        <PublicShell kicker={kicker} title={poolName} width="xl" aside={<Stamp>Locked</Stamp>}>
+          <BowlBoard initial={loaded.board} />
+        </PublicShell>
+      )
+    }
   }
 
   return (
