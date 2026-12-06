@@ -67,7 +67,7 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
       </CardHeader>
       <CardContent className="divide-y divide-rule text-sm [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
         <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Public link</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">{state === 'locked' ? 'Leaderboard link' : 'Public link'}</p>
           <div className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 break-all font-semibold">{path}</span>
             <Button variant="outline" onClick={copy}>

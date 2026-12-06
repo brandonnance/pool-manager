@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
 import type { EntrantView } from '@/lib/bowl/server'
+import type { EntryStanding } from '@/lib/bowl/board'
+import { ordinal, plain } from '@/lib/bowl/board-view'
 import { PickList } from './entry-done'
 import { RepickForm } from './repick-form'
 
@@ -16,7 +18,7 @@ const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p
 
 /** The entrant's own entries, oldest first, each on its own sheet. */
 export function MyEntries({
-  entries, slug, token, version, lockLabel, beforeLock, allowEdits,
+  entries, slug, token, version, lockLabel, beforeLock, allowEdits, standings,
 }: {
   entries: Entry[]
   slug: string
@@ -28,13 +30,15 @@ export function MyEntries({
   beforeLock: boolean
   /** With beforeLock: each entry gets an Edit picks button. */
   allowEdits: boolean
+  /** After the lock: each entry's place and points, by entry id. An entry not in it shows none. */
+  standings?: Record<string, EntryStanding>
 }) {
   if (entries.length === 0) {
     return <p className={sheetClass}>You don&apos;t have any entries in this pool.</p>
   }
   return (
     <div className="space-y-6">
-      {entries.map(e => <SavedEntry key={e.id} entry={e} slug={slug} token={token} version={version} lockLabel={lockLabel} beforeLock={beforeLock} allowEdits={allowEdits} />)}
+      {entries.map(e => <SavedEntry key={e.id} entry={e} slug={slug} token={token} version={version} lockLabel={lockLabel} beforeLock={beforeLock} allowEdits={allowEdits} standing={standings?.[e.id]} />)}
     </div>
   )
 }
@@ -45,9 +49,9 @@ export function MyEntries({
  * from a state that starts closed, so the server and first render agree at every width.
  */
 function SavedEntry({
-  entry, slug, token, version, lockLabel, beforeLock, allowEdits,
+  entry, slug, token, version, lockLabel, beforeLock, allowEdits, standing,
 }: {
-  entry: Entry; slug: string; token: string; version: string; lockLabel: string; beforeLock: boolean; allowEdits: boolean
+  entry: Entry; slug: string; token: string; version: string; lockLabel: string; beforeLock: boolean; allowEdits: boolean; standing?: EntryStanding
 }) {
   const [open, setOpen] = useState(false)
   const headingId = `entry-${entry.id}`
@@ -57,6 +61,11 @@ function SavedEntry({
   return (
     <article id={`entry-card-${entry.id}`} aria-labelledby={headingId} className={sheetClass}>
       <h3 id={headingId} className={`${sheetHeadingClass} max-w-full break-words`}>{entry.entryName}</h3>
+      {!beforeLock && standing && (
+        <p className="mt-2 font-semibold tabular-nums">
+          {ordinal(standing.rank)} of {standing.of} · {plain(standing.total)} points
+        </p>
+      )}
       <p className="mt-3 max-w-[60ch] break-words">
         {entry.champion && <>Champion pick: <b>{entry.champion}</b>. </>}
         Tiebreaker: <b className="tabular-nums">{entry.tiebreaker}</b> total points.

@@ -17,6 +17,7 @@ import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { loadBoard } from '@/lib/bowl/board'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
+import { entryState } from '@/lib/bowl/entry-rules'
 import { shareMetadata } from '@/lib/share-metadata'
 import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
 import { Stamp } from '@/components/brand/stamp'
@@ -35,6 +36,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const slug = normalizeSubmitSlug((await params).slug)
   const found = slug ? await getPublicPool(createAdminClient(), slug) : null
   if (!found) return { title: BRAND_NAME }
+  // After the lock the link is the leaderboard; the preview says so. Nothing about an entry goes in.
+  if (entryState(found.bowlPool, found.pool.status, new Date()) === 'locked') {
+    return shareMetadata({
+      title: found.pool.name,
+      description: 'The leaderboard is up: every entry and every pick, scored live.',
+    })
+  }
   return shareMetadata({
     title: found.pool.name,
     description: 'Pick every bowl and fill out the playoff bracket. Margin of victory scores.',

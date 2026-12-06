@@ -10,6 +10,7 @@ import type { EntrantView } from '@/lib/bowl/server'
 import { SUBMIT_TIMEOUT_MS } from '@/lib/bowl/submit-view'
 import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import { MyEntries } from '../my-entries'
+import { MarkMine } from '../board/mark-mine'
 
 const mockRefresh = vi.fn()
 vi.mock('next/navigation', () => ({
@@ -279,5 +280,55 @@ describe('MyEntries: a game the entry owes', () => {
     // The page's line is rendered by MyEntries' caller; the entry carries the anchor.
     render(<MyEntries {...base} entries={owing()} />)
     expect(screen.getByRole('article', { name: 'Pat One' })).toHaveAttribute('id', 'entry-card-ey-1')
+  })
+})
+
+describe('MyEntries: after the lock', () => {
+  const locked = { ...base, beforeLock: false, allowEdits: true }
+  const standings = { 'ey-1': { rank: 3, total: 42, of: 116 }, 'ey-2': { rank: 40, total: -18, of: 116 } }
+
+  it('shows place, field size and points on each entry, with a real minus sign', () => {
+    render(<MyEntries {...locked} entries={entries} standings={standings} />)
+    expect(within(screen.getByRole('article', { name: 'Pat One' })).getByText('3rd of 116 · 42 points')).toBeInTheDocument()
+    expect(within(screen.getByRole('article', { name: 'Pat Two' })).getByText('40th of 116 · \u221218 points')).toBeInTheDocument()
+  })
+
+  it('shows no standing for an entry the board does not list', () => {
+    render(<MyEntries {...locked} entries={entries} standings={{ 'ey-1': standings['ey-1'] }} />)
+    expect(within(screen.getByRole('article', { name: 'Pat Two' })).queryByText(/ of 116/)).not.toBeInTheDocument()
+  })
+
+  it('shows no standing when none was passed, and nothing changes before the lock', () => {
+    render(<MyEntries {...base} entries={entries} standings={standings} />)
+    expect(screen.queryByText(/of 116/)).not.toBeInTheDocument()
+  })
+
+  it('shows no edit or add control', () => {
+    render(<MyEntries {...locked} entries={entries} standings={standings} />)
+    expect(screen.queryByRole('link', { name: 'Edit picks' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Add another entry/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('MarkMine', () => {
+  const key = `bowl-mine:${sheet.slug}`
+  beforeEach(() => window.localStorage.clear())
+  afterEach(() => vi.restoreAllMocks())
+
+  it('adds the ids to bowl-mine:<slug> and keeps ids already there', () => {
+    window.localStorage.setItem(key, JSON.stringify(['old-1', 'ey-1']))
+    render(<MarkMine slug={sheet.slug} entryIds={['ey-1', 'ey-2']} />)
+    expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual(['old-1', 'ey-1', 'ey-2'])
+  })
+
+  it('starts the list when nothing is stored', () => {
+    render(<MarkMine slug={sheet.slug} entryIds={['ey-1']} />)
+    expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual(['ey-1'])
+  })
+
+  it('does nothing when storage throws', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    expect(() => render(<MarkMine slug={sheet.slug} entryIds={['ey-1']} />)).not.toThrow()
   })
 })

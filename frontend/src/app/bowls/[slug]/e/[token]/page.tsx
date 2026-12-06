@@ -5,8 +5,9 @@
  *
  * @description
  * The private link from the confirmation email: every entry under that email, each with its
- * champion, tiebreaker and picks. While entries are open it offers another entry. Nothing
- * about anyone else's entries is read for this page.
+ * champion, tiebreaker and picks. While entries are open it offers another entry. Before the
+ * lock nothing about anyone else's entries is read for this page. After it, each entry shows its
+ * place and points, taken from the same board the public leaderboard is.
  */
 import type { Metadata } from 'next'
 import Link from 'next/link'
@@ -15,6 +16,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getEntrantByToken, getPublicPool } from '@/lib/bowl/server'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
+import { entryStandings, loadBoard, type EntryStanding } from '@/lib/bowl/board'
 import { fmtLockLabel } from '@/lib/bowl/format'
 import { shareMetadata } from '@/lib/share-metadata'
 import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
@@ -22,6 +24,7 @@ import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
 import { Button } from '@/components/ui/button'
 import { MyEntries } from '@/components/bowl/my-entries'
+import { MarkMine } from '@/components/bowl/board/mark-mine'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,6 +65,18 @@ export default async function BowlEntrantPage({ params }: PageProps) {
   // Until the lock a team can still change under this person's picks: keep the games fresh.
   if (view.beforeLock) refreshBowlPoolInBackground(view.pool)
   const { entrant, state, sheet, entries } = view
+
+  // After the lock: each entry's place and points. loadBoard refreshes the scores itself, so no
+  // second refresh starts here. If it fails the entries still show, without standings.
+  let standings: Record<string, EntryStanding> | undefined
+  if (state === 'locked') {
+    try {
+      const loaded = await loadBoard(createAdminClient(), slug)
+      if (loaded?.state === 'locked') standings = entryStandings(loaded.board, entries.map(e => e.id))
+    } catch (e) {
+      console.error('[bowl/entrant] board unavailable:', e instanceof Error ? e.message : 'unknown error')
+    }
+  }
   const owing = view.beforeLock ? entries.filter(e => e.needsPick.length > 0) : []
 
   return (
@@ -84,10 +99,15 @@ export default async function BowlEntrantPage({ params }: PageProps) {
               <Link href={`/bowls/${slug}/e/${token}/new`}>Add another entry</Link>
             </Button>
           </>
+        ) : state === 'locked' ? (
+          <>
+            <p className="mt-2 text-ink-muted">Picks are locked.</p>
+            <Button asChild className="mt-4">
+              <Link href={`/bowls/${slug}`}>See the leaderboard</Link>
+            </Button>
+          </>
         ) : (
-          <p className="mt-2 text-ink-muted">
-            {state === 'locked' ? 'Entries are closed.' : "Entries aren't open right now."}
-          </p>
+          <p className="mt-2 text-ink-muted">Entries aren&apos;t open right now.</p>
         )}
         {owing.length > 0 && (
           <p className="mt-4 font-semibold">
@@ -101,8 +121,9 @@ export default async function BowlEntrantPage({ params }: PageProps) {
       <MyEntries
         entries={entries} slug={slug} token={token}
         version={sheet?.version ?? ''} lockLabel={sheet ? fmtLockLabel(sheet.lockAt) : ''}
-        beforeLock={view.beforeLock} allowEdits={view.allowEdits}
+        beforeLock={view.beforeLock} allowEdits={view.allowEdits} standings={standings}
       />
+      {state === 'locked' && <MarkMine slug={slug} entryIds={entries.map(e => e.id)} />}
     </PublicShell>
   )
 }

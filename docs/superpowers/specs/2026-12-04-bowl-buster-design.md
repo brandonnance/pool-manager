@@ -361,3 +361,33 @@ Notes from watching the live feed, for the next season.
 - **Checked end to end on the test pool:** seeds confirmed, entries opened, one entry of 46 picks
   (35 bowls, 11 playoff games) submitted at 375px, the confirmation email accepted by the email
   service, the private link opened, a made-up link refused with a 404.
+
+## 11. What plan 3 decided
+
+Calls made in plan 3 (the lock, scoring and the public leaderboard) where this spec was silent or
+the plan differs from it.
+
+- **The lock never moves once it has passed.** Voiding the first game, or ESPN moving its kickoff,
+  cannot reopen the pool or hide the board again.
+- **The board shows entry names only.** No person's name, email, private link or internal person id
+  is sent to a browser by the board.
+- **A turned-off person's entries stay on the board.** Turning a person off only stops their
+  private link.
+- **A pick that is not one of the game's two teams:** in a bowl it is no pick and scores 0. In a
+  playoff game it is an eliminated team and loses that game's margin. A voided game scores 0 for
+  everyone and shows as void.
+- **Ties share a place** (1, 1, 3). The tiebreaker orders tied entries only once the championship
+  is final; the scoring code does this now, the winner banner is plan 4.
+- **The full sheet ends with a tiebreaker column.** After the lock everything about an entry is
+  public.
+- **Refresh:** the board asks for new data every 30 seconds while a game is in play (from 10
+  minutes before a kickoff until that game is final), every 5 minutes otherwise, and not at all
+  while the tab is hidden. ESPN is asked at most once per 30 seconds per pool however many people
+  are watching.
+- **"Out" shows before the game is played** (a playoff pick on a team already eliminated), since
+  scoring already knows it. §7 lists this display under a later date; it cost nothing extra here.
+- **No control for overriding the lock time.** The lock is the first counted kickoff.
+- **The private link after the lock** shows each entry's place and points and a button to the
+  board, and marks those entries as "yours" on that device.
+- **Decided during the build:** the board's page is 64rem wide and goes to the window's full width
+  only while the full sheet shows.

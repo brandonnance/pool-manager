@@ -74,3 +74,15 @@ export function useMyEntries(slug: string, known: string[]): { mine: string[]; t
 
   return { mine, toggle }
 }
+
+/**
+ * Adds `entryIds` to the entries marked as yours on this device, keeping every id already marked
+ * (in their order, new ones after). Storage that cannot be read or written is ignored, as above.
+ */
+export function markEntriesMine(slug: string, entryIds: string[]): void {
+  const key = myEntriesKey(slug)
+  const current = parseIds(read(key))
+  const next = [...current, ...entryIds.filter(id => !current.includes(id))]
+  if (next.length === current.length && read(key) !== null) return
+  write(key, JSON.stringify(next))
+}

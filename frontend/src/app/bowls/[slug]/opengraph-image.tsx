@@ -5,7 +5,8 @@ import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
 
 // The public page's card; the private entries pages point at it by URL (never with a token).
-// Only what the public page shows a signed-out visitor: name, season, open or locked, the lock.
+// Only what the public page shows a signed-out visitor: name, season, open or locked, the lock,
+// and once picks are locked the entry count (the leaderboard is public). Never a pick or a person.
 export const alt = 'Bowl Buster pool'
 export const size = OG_SIZE
 export const contentType = OG_CONTENT_TYPE
@@ -16,14 +17,17 @@ export default async function Image({ params }: { params: Promise<{ slug: string
   if (!found) return renderShareCard(BRAND_CARD)
 
   // The same test the page uses before it shows the sheet.
+  const locked = found.state === 'locked'
   const open = found.state === 'open' && found.sheet ? found.sheet : null
   return renderShareCard({
     kicker: `Bowl Buster · ${found.bowlPool.season_year} season`,
     title: found.poolName,
-    subtitle: 'Pick every bowl. Fill out the bracket.',
+    subtitle: locked ? 'Leaderboard' : 'Pick every bowl. Fill out the bracket.',
     tag: open ? 'Open to join' : undefined,
-    stamp: found.state === 'locked' ? 'Locked' : undefined,
-    detail: open ? `Entries close ${fmtLockLabel(open.lockAt)}` : undefined,
+    stamp: locked ? 'Locked' : undefined,
+    detail: locked
+      ? `${found.entryCount} ${found.entryCount === 1 ? 'entry' : 'entries'}`
+      : open ? `Entries close ${fmtLockLabel(open.lockAt)}` : undefined,
     motif: 'bracket',
   })
 }

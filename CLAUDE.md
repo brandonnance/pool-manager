@@ -10,7 +10,7 @@ A multi-tenant pool management application built with Next.js 16 and Supabase. P
 
 ## Current Status
 
-Pool-type code and specs (spec files at the repo root, `OVERHAUL.md`) describe each type. Bowl Buster was rebuilt in December 2026 as a public, no-account pick'em (details under "Bowl Buster" below); plans 1 and 2 of 4 (open entries; changes before the lock) are built. Plans 3-4 (lock + leaderboard + live scoring, playoff slot verification + winner) are not written yet: see §7 of `docs/superpowers/specs/2026-12-04-bowl-buster-design.md` for what remains.
+Pool-type code and specs (spec files at the repo root, `OVERHAUL.md`) describe each type. Bowl Buster was rebuilt in December 2026 as a public, no-account pick'em (details under "Bowl Buster" below); plans 1 to 3 of 4 (open entries; changes before the lock; the lock, scoring and the public leaderboard) are built. Plan 4 (playoff slot verification + winner) is left: see §7 of `docs/superpowers/specs/2026-12-04-bowl-buster-design.md` for what remains.
 
 ### Platform features (all pool types)
 - [x] Supabase auth (login, signup, logout, forgot/reset password), `is_super_admin` bypasses RLS
@@ -105,6 +105,11 @@ pool-manager/
 | `frontend/src/lib/bowl/entry-rules.ts` | Bowl Buster: entry state (`not_open`/`open`/`locked`), `openEntriesBlockers`, submission validation, `normalizeEntryName` |
 | `frontend/src/lib/bowl/send.ts` | Bowl Buster: `sendConfirmation` (emails the private link; `EMAIL_SEND_TIMEOUT_MS` = 8s), templates in `lib/bowl/emails.ts` |
 | `frontend/src/lib/bowl/submit-view.ts`, `sheet-view.ts` | Bowl Buster: pure client-safe view logic for the sheet and submit replies |
+| `frontend/src/lib/bowl/scoring.ts` | Bowl Buster: scoring (`scorePick`, `standings`, `eliminatedTeams`), the only place points and ranks are worked out |
+| `frontend/src/lib/bowl/board.ts` | Bowl Buster: `loadBoard` (the one reader of other entries' picks, only after the lock), `assembleBoard`, `entryStandings` (a person's place on the private page) |
+| `frontend/src/lib/bowl/board-view.ts` | Bowl Buster: pure display helpers for the board (`ordinal`, `plain` with the real minus sign, `pollDelayMs`) |
+| `frontend/src/components/bowl/board/` | Bowl Buster: the public leaderboard (`bowl-board.tsx`, `use-board.ts` refresh, `full-sheet.tsx`, `use-my-entries.ts` "yours" marks, `mark-mine.tsx`) |
+| `frontend/src/app/api/bowl/board/route.ts` | Bowl Buster: `GET ?slug=`, the board payload once locked (403 before), polled by `use-board.ts` |
 | `frontend/src/lib/data/bowl.ts` | Bowl Buster: `getBowlData` for the commissioner view (admin client) |
 | `frontend/src/app/bowls/[slug]/page.tsx` | Bowl Buster: public entry sheet page (`generateMetadata`; image in `opengraph-image.tsx` beside it) |
 | `frontend/src/app/bowls/[slug]/e/[token]/page.tsx` | Bowl Buster: private my-entries page (the emailed link); `.../new/page.tsx` adds another entry; `.../edit/[entryId]/page.tsx` edits one (the sheet in edit mode) |
@@ -157,9 +162,13 @@ const isPoolCommissioner = poolMembership?.role === 'commissioner' || isOrgAdmin
 - `is_org_admin(org_id)` - Check if user is org admin
 - `is_pool_commissioner(pool_id)` - Check if user is pool commissioner (direct OR via org admin)
 
-## Bowl Buster Scoring (not built yet)
+## Bowl Buster Scoring
 
-Pick the outright winner of every bowl and of the full 12-team playoff bracket. A correct pick scores +margin of victory, a wrong pick -margin, a tie scores 0. Tiebreaker: total points in the title game (`bowl_entries.tiebreaker`). A pick counts only through `missingPicks` / `owedPicks` (`lib/bowl/entry-rules.ts`, `lib/bowl/repick.ts`): a pick whose team is not one of the game's two current teams scores as no pick, and plan 3's scoring must use them. The scoring code is plan 3 and does not exist yet; spec: `docs/superpowers/specs/2026-12-04-bowl-buster-design.md`.
+Pick the outright winner of every bowl and of the full 12-team playoff bracket. A correct pick scores +margin of victory, a wrong pick -margin, a tie scores 0, a voided game scores 0 for everyone. Tiebreaker: total points in the title game (`bowl_entries.tiebreaker`).
+
+`frontend/src/lib/bowl/scoring.ts` is the one place a point value, a total, a rank or an eliminated team is worked out (pure, no I/O); the server, the browser and the tests all import it, and no component re-derives a point. `standings(games, entries, hypo?)` returns one row per entry; entries level on points share a place (1, 1, 3), and the tiebreaker orders them only once the title game is final.
+
+A pick counts only while its team is one of the game's two current teams (`missingPicks` / `owedPicks` in `lib/bowl/entry-rules.ts` and `lib/bowl/repick.ts` state the rule; `scorePick` applies it). In a bowl a pick that does not count is no pick and scores 0; in a playoff game it is an eliminated team and loses that game's margin. Spec: `docs/superpowers/specs/2026-12-04-bowl-buster-design.md`.
 
 ## Running the Project
 
@@ -222,4 +231,11 @@ The MCP server is configured in `.mcp.json`. Use these tools:
 - Bowl Buster line (`bowl_games.odds_details`, ESPN's text, display only, never used in scoring): shown under each bowl (`bowl-picks.tsx`) and under a bracket game only when the two teams on screen are that game row's two teams (`lineFor` in `lib/bowl/sheet-view.ts`), which before the lock means the four First Round games. Sync keeps the last line seen when ESPN stops sending one
 - Bowl Buster pool page header tag shows the entry state (`bowlStatusTag`, `ENTRY_STATE_LABEL` in `lib/bowl/entry-rules.ts`, the settings card's words), not the generic `pools.status`, which stays `open` from creation
 - Bowl Buster link preview: `app/bowls/[slug]/opengraph-image.tsx` plus `generateMetadata`; token pages pass the public image
-- Bowl Buster is built in four plans; plans 1 (open entries) and 2 (changes before the lock) are done. Still to come (lock, leaderboard, scoring, playoff slot verification, winner): spec §7. All displayed times are Central (`POOL_TIMEZONE`)
+- Bowl Buster is built in four plans; plans 1 (open entries), 2 (changes before the lock) and 3 (the lock, scoring, the public leaderboard) are done. Still to come (playoff slot verification, winner): spec §7. All displayed times are Central (`POOL_TIMEZONE`)
+- Bowl Buster lock never moves once it has passed: `entryState` checks `lock_at` first, sync leaves `lock_at` alone once it has passed (`lockPassed` in `lib/bowl/sync.ts`), and nothing can be dropped after it. Voiding the first game or ESPN moving a kickoff cannot reopen the pool or hide the board
+- Bowl Buster `loadBoard` (`lib/bowl/board.ts`) is the only reader of other entries' picks. It reads no entry and no pick until the pool is locked, and `GET /api/bowl/board` answers 403 before the lock. The private-link page calls it only when the pool is locked
+- Bowl Buster board payload: per entry exactly `id`, `name` (the entry name), `tiebreaker`, `picks`. Never `entrant_id`, a person's name, an email or a token, in the payload, a log line or an image. A turned-off person's entries stay on the board
+- Bowl Buster board refresh (`use-board.ts`, `pollDelayMs`): every 30 seconds while a game is in play, every 5 minutes otherwise, none while the tab is hidden. In play (`gamesInPlay`, `lib/bowl/sync.ts`) means in progress, or not final with kickoff from 10 minutes ahead (`LIVE_WINDOW_BEFORE_MS`) back to 8 hours ago (`LIVE_WINDOW_AFTER_MS`). `loadBoard` syncs ESPN first only when a game is in play and the last sync is over 30 seconds old (`LIVE_SYNC_STALE_MS`), holding a 25-second claim (`claimTtlMs`), so ESPN is asked about once per 30 seconds per pool however many people watch; otherwise it starts the background refresh. A failed sync serves the stored rows
+- Bowl Buster after the lock, private link (`/bowls/<slug>/e/<token>`): each entry shows `3rd of 116 · 42 points` (`entryStandings`, `components/bowl/my-entries.tsx`), a `See the leaderboard` button goes to `/bowls/<slug>`, and `MarkMine` adds that person's entry ids to `bowl-mine:<slug>` on the device so the board marks them "yours". If `loadBoard` fails the entries still show, without standings. No edit, re-pick or add-entry control
+- Bowl Buster after the lock, link preview and commissioner card: the public page's description becomes `The leaderboard is up: every entry and every pick, scored live.`, the image reads Leaderboard with the entry count (from `getSheet`, never `loadBoard`), and the settings card calls the public link `Leaderboard link`
+- Bowl Buster board page width: `PublicShell` `fluid` is 64rem and goes to the window's full width only while an element with `data-shell-wide` is inside, which the board sets only while the full sheet tab shows (`components/brand/public-shell.tsx`, `bowl-board.tsx`)

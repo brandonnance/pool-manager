@@ -3,7 +3,7 @@
 import { SLOTS, type Slot, type TeamSnap } from './bracket'
 import { entryState, type EntryState } from './entry-rules'
 import { refreshBowlPoolInBackground } from './background-sync'
-import type { ScoreEntry, ScoreGame } from './scoring'
+import { standings, type ScoreEntry, type ScoreGame } from './scoring'
 import { errorMessage, getPublicPool, lazySyncBowlPool, type Admin } from './server'
 import { asSeeds, asTeam, liveSyncDue, type BowlGameRow, type BowlPoolRow } from './sync'
 
@@ -110,6 +110,17 @@ export function assembleBoard(args: { pool: BowlPoolRow; poolName: string; games
     teams,
     entries: out,
   }
+}
+
+export interface EntryStanding { rank: number; total: number; of: number }
+
+/** The place and points of each asked-for entry, read from `standings`; an id not on the board is left out. */
+export function entryStandings(board: Board, entryIds: string[]): Record<string, EntryStanding> {
+  const wanted = new Set(entryIds)
+  const rows = standings(board.games, board.entries)
+  const out: Record<string, EntryStanding> = {}
+  for (const r of rows) if (wanted.has(r.entryId)) out[r.entryId] = { rank: r.rank, total: r.total, of: rows.length }
+  return out
 }
 
 export type BoardLoad = { state: 'locked'; board: Board } | { state: 'not_locked'; entryState: EntryState }

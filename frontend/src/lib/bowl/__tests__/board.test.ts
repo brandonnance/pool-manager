@@ -8,7 +8,8 @@ vi.mock('../background-sync', () => ({ refreshBowlPoolInBackground: vi.fn() }))
 
 import { lazySyncBowlPool } from '../server'
 import { refreshBowlPoolInBackground } from '../background-sync'
-import { assembleBoard, loadBoard, type BoardEntryRow } from '../board'
+import { assembleBoard, entryStandings, loadBoard, type BoardEntryRow } from '../board'
+import { standings } from '../scoring'
 
 const sync = vi.mocked(lazySyncBowlPool)
 const refresh = vi.mocked(refreshBowlPoolInBackground)
@@ -200,3 +201,31 @@ describe('loadBoard', () => {
   })
 })
 
+
+describe('entryStandings', () => {
+  const games = [
+    game({ id: 'g1', status: 'final', home_score: 30, away_score: 20 }),
+    game({ id: 'g2', status: 'final', home_score: 10, away_score: 17 }),
+  ]
+  const board = assembleBoard({
+    pool: lockedPool, poolName: 'Office Pool', games,
+    entries: [
+      entry('e1', 'Alpha', [['g1', 'a'], ['g2', 'b']]),
+      entry('e2', 'Beta', [['g1', 'b'], ['g2', 'a']]),
+      entry('e3', 'Gamma', [['g1', 'a'], ['g2', 'a']]),
+    ],
+  })
+
+  it('gives each asked-for entry its place, points and the field size', () => {
+    const got = entryStandings(board, ['e1', 'e2', 'e3'])
+    const all = standings(board.games, board.entries)
+    for (const s of all) expect(got[s.entryId]).toEqual({ rank: s.rank, total: s.total, of: 3 })
+    expect(got.e1).toEqual({ rank: 1, total: 17, of: 3 })
+    expect(got.e2.total).toBe(-17)
+  })
+
+  it('leaves out an id that is not on the board', () => {
+    const got = entryStandings(board, ['e1', 'someone-else'])
+    expect(Object.keys(got)).toEqual(['e1'])
+  })
+})
