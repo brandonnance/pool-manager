@@ -6,7 +6,11 @@
  * @request_body
  * - bowlPoolId: string
  * - action: 'set_included'
- *     gameId: string, included: boolean  (bowl rows only; refused once any entry exists or while entries are open)
+ *     gameId: string, included: boolean  (bowl rows only; allowed with entries in, refused after the lock; a drop deletes the
+ *     game's picks, an add reopens it for everyone)
+ * - action: 'confirm_change'  gameId, seen: what the commissioner saw ({ kind, home, away }); 409 if it changed
+ * - action: 'void_game'       gameId, reason (after the lock only)
+ * - action: 'unvoid_game'     gameId (after the lock only)
  * - action: 'set_seeds'       seeds: { '1'..'12': team id }  (refused once any entry exists)
  * - action: 'confirm_seeds'   seeds: { '1'..'12': team id } as the commissioner saw them (409 if they differ)
  * - action: 'open_entries'    (409 with blockers when it can't open yet)
@@ -16,6 +20,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { errorMessage, requireBowlCommissioner } from '@/lib/bowl/server'
+import { planConfirmChange, planUnvoid, planVoid, type GameActionPlan } from '@/lib/bowl/game-actions'
 import { SEEDS_CHANGED_WHILE_CONFIRMING_ERROR, entryCountOrSome, planConfirmSeeds, planOpenEntries, planSetIncluded, planSetSeeds } from '@/lib/bowl/settings'
 import type { Database } from '@/types/database'
 
@@ -43,9 +48,80 @@ export async function POST(request: NextRequest) {
       admin.from('bowl_entries').select('id', { count: 'exact', head: true }).eq('bowl_pool_id', bowlPoolId)
     const loadGames = () => admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId)
 
+    const fail = (error: unknown) => NextResponse.json({ error: errorMessage(error) }, { status: 500 })
+    const deletePicks = async (gameId: string, clear: 'none' | 'all' | { teamIds: string[] }) => {
+      if (clear === 'none') return null
+      if (clear === 'all') {
+        const { error } = await admin.from('bowl_picks').delete().eq('game_id', gameId)
+        return error
+      }
+      for (const teamId of clear.teamIds) {
+        const { error } = await admin.from('bowl_picks').delete().eq('game_id', gameId).eq('team_id', teamId)
+        if (error) return error
+      }
+      return null
+    }
+    /**
+     * Write a game plan in its order. A swap deletes the departed picks first and patches the row
+     * second (a failed patch leaves the held change to confirm again); a drop patches first, and a
+     * failed pick delete is only logged (a pick on a dropped game counts for nothing).
+     */
+    const applyGamePlan = async (gameId: string, plan: Extract<GameActionPlan, { ok: true }>) => {
+      if (plan.clearFirst) {
+        const delErr = await deletePicks(gameId, plan.clearPicks)
+        if (delErr) return fail(delErr)
+      }
+      const { error: gameErr } = await admin.from('bowl_games').update(plan.patch).eq('id', gameId).eq('bowl_pool_id', bowlPoolId)
+      if (gameErr) return fail(gameErr)
+      if (!plan.clearFirst) {
+        const delErr = await deletePicks(gameId, plan.clearPicks)
+        if (delErr) console.error('[bowl/settings] picks left on a dropped game', errorMessage(delErr))
+      }
+      if (plan.lockAt !== undefined) {
+        const { error: lockErr } = await admin.from('bowl_pools').update({ lock_at: plan.lockAt }).eq('id', bowlPoolId)
+        if (lockErr) return fail(lockErr)
+      }
+      return NextResponse.json(plan.lockAt === undefined ? { success: true } : { success: true, lockAt: plan.lockAt })
+    }
+
     switch (body.action) {
-      case 'set_included':
-        break
+      case 'set_included': {
+        const gameId = typeof body.gameId === 'string' ? body.gameId : ''
+        if (!gameId || typeof body.included !== 'boolean') {
+          return NextResponse.json({ error: 'gameId and included required' }, { status: 400 })
+        }
+        const now = new Date()
+        const [gamesRes, entriesRes] = await Promise.all([loadGames(), countEntries()])
+        if (gamesRes.error) return fail(gamesRes.error)
+        if (entriesRes.error) return fail(entriesRes.error)
+        const plan = planSetIncluded({
+          pool: auth.bowlPool, games: gamesRes.data ?? [], gameId, included: body.included, entryCount: entryCountOrSome(entriesRes.count), now,
+        })
+        if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
+        return applyGamePlan(gameId, {
+          ok: true,
+          patch: body.included ? (plan.reopens ? { included: true, reopened_at: now.toISOString() } : { included: true }) : { included: false },
+          clearPicks: !body.included && plan.clearsPicks ? 'all' : 'none',
+          clearFirst: false,
+          lockAt: plan.lockAt,
+        })
+      }
+      case 'confirm_change':
+      case 'void_game':
+      case 'unvoid_game': {
+        const gameId = typeof body.gameId === 'string' ? body.gameId : ''
+        if (!gameId) return NextResponse.json({ error: 'gameId required' }, { status: 400 })
+        const gamesRes = await loadGames()
+        if (gamesRes.error) return fail(gamesRes.error)
+        const games = gamesRes.data ?? []
+        const now = new Date()
+        const plan =
+          body.action === 'confirm_change' ? planConfirmChange({ pool: auth.bowlPool, games, gameId, seen: body.seen, now })
+          : body.action === 'void_game' ? planVoid({ pool: auth.bowlPool, games, gameId, reason: body.reason, now })
+          : planUnvoid({ pool: auth.bowlPool, games, gameId, now })
+        if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
+        return applyGamePlan(gameId, plan)
+      }
       case 'set_seeds': {
         const [gamesRes, entriesRes] = await Promise.all([loadGames(), countEntries()])
         if (gamesRes.error) return NextResponse.json({ error: errorMessage(gamesRes.error) }, { status: 500 })
@@ -88,35 +164,6 @@ export async function POST(request: NextRequest) {
       default:
         return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
     }
-
-    const gameId = typeof body.gameId === 'string' ? body.gameId : ''
-    if (!gameId || typeof body.included !== 'boolean') {
-      return NextResponse.json({ error: 'gameId and included required' }, { status: 400 })
-    }
-
-    const [gamesRes, entriesRes] = await Promise.all([
-      admin.from('bowl_games').select('id, round, included, voided, kickoff_at').eq('bowl_pool_id', bowlPoolId),
-      admin.from('bowl_entries').select('id', { count: 'exact', head: true }).eq('bowl_pool_id', bowlPoolId),
-    ])
-    if (gamesRes.error) return NextResponse.json({ error: errorMessage(gamesRes.error) }, { status: 500 })
-    if (entriesRes.error) return NextResponse.json({ error: errorMessage(entriesRes.error) }, { status: 500 })
-
-    const plan = planSetIncluded({
-      pool: auth.bowlPool,
-      games: gamesRes.data ?? [],
-      gameId,
-      included: body.included,
-      entryCount: entryCountOrSome(entriesRes.count),
-    })
-    if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
-
-    const { error: gameErr } = await admin.from('bowl_games').update({ included: body.included }).eq('id', gameId).eq('bowl_pool_id', bowlPoolId)
-    if (gameErr) return NextResponse.json({ error: errorMessage(gameErr) }, { status: 500 })
-    if (plan.lockAt !== undefined) {
-      const { error: lockErr } = await admin.from('bowl_pools').update({ lock_at: plan.lockAt }).eq('id', bowlPoolId)
-      if (lockErr) return NextResponse.json({ error: errorMessage(lockErr) }, { status: 500 })
-    }
-    return NextResponse.json({ success: true, lockAt: plan.lockAt })
   } catch (error) {
     console.error('[bowl/settings]', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

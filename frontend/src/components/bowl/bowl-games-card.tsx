@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
-import { includeLockReason } from '@/lib/bowl/settings'
+import { includeChange } from '@/lib/bowl/settings'
 import { SLOTS } from '@/lib/bowl/bracket'
 import { asTeam, type BowlGameRow, type BowlPoolRow } from '@/lib/bowl/sync'
 
@@ -49,14 +49,14 @@ function PendingChange() {
 interface IncludeProps {
   game: BowlGameRow
   canToggle: boolean
-  locked: boolean
+  /** Why this box can't be changed right now, or null. */
   lockReason: string | null
   pending: boolean
   onToggle: (game: BowlGameRow, included: boolean) => void
 }
 
 /** The Include checkbox (44x44 tap area) for a bowl, or the "In" badge for a playoff row. */
-function IncludeControl({ game, canToggle, locked, lockReason, pending, onToggle }: IncludeProps) {
+function IncludeControl({ game, canToggle, lockReason, pending, onToggle }: IncludeProps) {
   if (!canToggle) return <span className="block px-2 text-center text-ink-muted">In</span>
   return (
     <label
@@ -65,7 +65,7 @@ function IncludeControl({ game, canToggle, locked, lockReason, pending, onToggle
     >
       <Checkbox
         checked={game.included}
-        disabled={locked || pending}
+        disabled={lockReason !== null || pending}
         onCheckedChange={v => onToggle(game, v === true)}
         aria-label={`Include ${game.name}`}
       />
@@ -95,9 +95,15 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     return i === -1 ? SLOTS.length : i
   }
   const playoff = games.filter(g => g.round !== 'bowl').sort((a, b) => slotOrder(a) - slotOrder(b))
-  // Same rule the settings route enforces: no adding or dropping once entries exist or while they're open.
-  const lockReason = includeLockReason(bowlPool, entryCount)
-  const locked = lockReason !== null
+  // Same rule the settings route enforces, per row: what a click on this box would do, and whether it may.
+  const now = new Date()
+  const reasonFor = (g: BowlGameRow): string | null => {
+    const change = includeChange({ pool: bowlPool, game: g, included: !g.included, entryCount, now })
+    return change.allowed ? null : change.reason
+  }
+  // One line under the schedule when every bowl is stuck for the same reason (the lock).
+  const bowlReasons = bowls.map(reasonFor)
+  const lockReason = bowlReasons.length > 0 && bowlReasons.every(r => r !== null && r === bowlReasons[0]) ? bowlReasons[0] : null
 
   const sync = async () => {
     setSyncing(true)
@@ -134,8 +140,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     <IncludeControl
       game={g}
       canToggle={canToggle}
-      locked={locked}
-      lockReason={lockReason}
+      lockReason={canToggle ? reasonFor(g) : null}
       pending={togglingId === g.id}
       onToggle={toggle}
     />

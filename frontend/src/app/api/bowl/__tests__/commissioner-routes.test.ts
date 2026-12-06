@@ -47,6 +47,9 @@ beforeEach(() => {
 const requests: Array<[string, (r: NextRequest) => Promise<Response>, string, Record<string, unknown>]> = [
   ['sync', syncPOST, '/api/bowl/sync', {}],
   ['settings set_included', settingsPOST, '/api/bowl/settings', { action: 'set_included', gameId: 'g-1', included: false }],
+  ['settings confirm_change', settingsPOST, '/api/bowl/settings', { action: 'confirm_change', gameId: 'g-1', seen: { kind: 'canceled' } }],
+  ['settings void_game', settingsPOST, '/api/bowl/settings', { action: 'void_game', gameId: 'g-1', reason: 'Lightning' }],
+  ['settings unvoid_game', settingsPOST, '/api/bowl/settings', { action: 'unvoid_game', gameId: 'g-1' }],
   ['settings set_seeds', settingsPOST, '/api/bowl/settings', { action: 'set_seeds', seeds: {} }],
   ['settings confirm_seeds', settingsPOST, '/api/bowl/settings', { action: 'confirm_seeds', seeds: {} }],
   ['settings open_entries', settingsPOST, '/api/bowl/settings', { action: 'open_entries' }],
@@ -178,15 +181,14 @@ describe('POST /api/bowl/settings: an unknown entry count is treated as having e
     expect(await res.json()).toEqual({ error: 'Seeds are locked once entries are in.' })
     expect(fake.writes).toEqual([])
   })
-  it('set_included is refused as locked', async () => {
+  it('set_included drop deletes the game\'s picks, as if entries existed', async () => {
     const bowl = rows2025.find(r => r.round === 'bowl')!
-    const fake = settingsAdmin({ games: [bowl], entryCount: null })
+    const fake = gameAdmin({ games: [bowl], entryCount: null })
     vi.mocked(createAdminClient).mockReturnValue(fake as never)
-    check.mockResolvedValueOnce({ ...allowed, bowlPool: { ...pool25, entries_open: false } })
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: { ...pool25, entries_open: false, lock_at: null } })
     const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'set_included', gameId: bowl.id, included: false }))
-    expect(res.status).toBe(409)
-    expect(await res.json()).toEqual({ error: "Games can't be added or dropped once entries are in." })
-    expect(fake.writes).toEqual([])
+    expect(res.status).toBe(200)
+    expect(fake.calls.map(c => c.op + ' ' + c.table)).toEqual(['update bowl_games', 'delete bowl_picks', 'update bowl_pools'])
   })
 })
 
@@ -211,5 +213,150 @@ describe('POST /api/bowl/settings confirm_seeds', () => {
     const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'confirm_seeds', seeds: shown }))
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'The seeds changed while you were confirming. Check them and confirm again.' })
+  })
+})
+
+/** A fake that records every write and delete in order. `failOn` makes that call return an error. */
+type Call = { op: 'update' | 'delete'; table: string; values?: unknown; where: Record<string, unknown> }
+function gameAdmin(opts: { games?: unknown[]; entryCount: number | null; failOn?: Array<'update bowl_games' | 'delete bowl_picks'> }) {
+  const calls: Call[] = []
+  return {
+    calls,
+    from(table: string) {
+      let op: 'select' | 'update' | 'delete' = 'select'
+      let values: unknown
+      const where: Record<string, unknown> = {}
+      const b = {
+        select() { return b },
+        update(v: unknown) { op = 'update'; values = v; return b },
+        delete() { op = 'delete'; return b },
+        eq(col: string, val: unknown) { where[col] = val; return b },
+        then(resolve: (v: unknown) => unknown) {
+          if (op === 'select') {
+            return Promise.resolve(table === 'bowl_entries' ? { count: opts.entryCount, error: null } : { data: opts.games ?? [], error: null }).then(resolve)
+          }
+          calls.push({ op, table, ...(op === 'update' ? { values } : {}), where })
+          const failed = opts.failOn?.includes(`${op} ${table}` as never)
+          return Promise.resolve({ error: failed ? { message: 'db down' } : null }).then(resolve)
+        },
+      }
+      return b
+    },
+  }
+}
+
+describe('POST /api/bowl/settings: games with entries in', () => {
+  const T = (id: string) => ({ id, abbr: id, name: `Team ${id}`, rank: null, logo: null })
+  const bowl = (over: Record<string, unknown> = {}) => ({ ...rows2025.find(r => r.round === 'bowl')!, id: 'g-1', included: true, voided: false, ...over })
+  const swapped = bowl({
+    home_team: T('10'), away_team: T('20'), kickoff_at: '2026-12-12T17:00:00+00:00',
+    pending_change: { kind: 'team_change', home_team: T('10'), away_team: T('30'), detected_at: '2026-12-07T00:00:00.000Z' },
+  })
+  const seenSwap = { kind: 'team_change', home: '10', away: '30' }
+  const unlocked = { ...pool25, lock_at: '2099-01-01T00:00:00.000Z' }
+  const run = async (fake: ReturnType<typeof gameAdmin>, body: Record<string, unknown>, bowlPool: unknown = unlocked) => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: bowlPool as never })
+    return settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', ...body }))
+  }
+
+  it('confirm_change on a swap deletes the departed team\'s picks first, then patches the row', async () => {
+    const fake = gameAdmin({ games: [swapped], entryCount: 5 })
+    const res = await run(fake, { action: 'confirm_change', gameId: 'g-1', seen: seenSwap })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true })
+    expect(fake.calls).toEqual([
+      { op: 'delete', table: 'bowl_picks', where: { game_id: 'g-1', team_id: '20' } },
+      { op: 'update', table: 'bowl_games', values: expect.objectContaining({ pending_change: null, home_team: T('10'), away_team: T('30'), reopened_at: expect.any(String) }), where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
+    ])
+  })
+  it('confirm_change answers an error when the row patch fails, after the picks went', async () => {
+    const fake = gameAdmin({ games: [swapped], entryCount: 5, failOn: ['update bowl_games'] })
+    const res = await run(fake, { action: 'confirm_change', gameId: 'g-1', seen: seenSwap })
+    expect(res.status).toBe(500)
+    expect(await res.json()).toHaveProperty('error')
+    expect(fake.calls.map(c => c.op)).toEqual(['delete', 'update'])
+  })
+  it('confirm_change answers an error and patches nothing when the pick delete fails', async () => {
+    const fake = gameAdmin({ games: [swapped], entryCount: 5, failOn: ['delete bowl_picks'] })
+    const res = await run(fake, { action: 'confirm_change', gameId: 'g-1', seen: seenSwap })
+    expect(res.status).toBe(500)
+    expect(fake.calls.map(c => c.op)).toEqual(['delete'])
+  })
+  it('confirm_change with a stale seen is 409 and writes nothing', async () => {
+    const fake = gameAdmin({ games: [swapped], entryCount: 5 })
+    const res = await run(fake, { action: 'confirm_change', gameId: 'g-1', seen: { kind: 'team_change', home: '10', away: '31' } })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'This changed again. Look at it and confirm again.' })
+    expect(fake.calls).toEqual([])
+  })
+  it('a canceled bowl before the lock is dropped, then its picks deleted, then the pool lock written', async () => {
+    const canceled = bowl({ pending_change: { kind: 'canceled', detected_at: '2026-12-07T00:00:00.000Z' }, kickoff_at: '2026-12-12T17:00:00+00:00' })
+    const next = bowl({ id: 'g-2', kickoff_at: '2026-12-15T22:30:00+00:00' })
+    const fake = gameAdmin({ games: [canceled, next], entryCount: 5 })
+    const res = await run(fake, { action: 'confirm_change', gameId: 'g-1', seen: { kind: 'canceled' } })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, lockAt: '2026-12-15T22:30:00+00:00' })
+    expect(fake.calls).toEqual([
+      { op: 'update', table: 'bowl_games', values: { included: false, pending_change: null }, where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
+      { op: 'delete', table: 'bowl_picks', where: { game_id: 'g-1' } },
+      { op: 'update', table: 'bowl_pools', values: { lock_at: '2026-12-15T22:30:00+00:00' }, where: { id: 'bp-1' } },
+    ])
+  })
+  it('a failed pick delete after a drop still answers success', async () => {
+    const canceled = bowl({ pending_change: { kind: 'canceled', detected_at: '2026-12-07T00:00:00.000Z' } })
+    const fake = gameAdmin({ games: [canceled], entryCount: 5, failOn: ['delete bowl_picks'] })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await run(fake, { action: 'set_included', gameId: 'g-1', included: false })
+    spy.mockRestore()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ success: true })
+  })
+  it('void_game before the lock is 409 and writes nothing', async () => {
+    const fake = gameAdmin({ games: [bowl()], entryCount: 5 })
+    const res = await run(fake, { action: 'void_game', gameId: 'g-1', reason: 'Lightning' })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'Before the lock, drop the game instead.' })
+    expect(fake.calls).toEqual([])
+  })
+  it('void_game after the lock patches the row and nothing else', async () => {
+    const fake = gameAdmin({ games: [bowl()], entryCount: 5 })
+    const res = await run(fake, { action: 'void_game', gameId: 'g-1', reason: ' Lightning ' }, { ...pool25, lock_at: '2020-01-01T00:00:00.000Z' })
+    expect(res.status).toBe(200)
+    expect(fake.calls).toEqual([
+      { op: 'update', table: 'bowl_games', values: { voided: true, void_reason: 'Lightning', pending_change: null }, where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
+    ])
+  })
+  it('unvoid_game after the lock clears the void', async () => {
+    const fake = gameAdmin({ games: [bowl({ voided: true, void_reason: 'Canceled' })], entryCount: 5 })
+    const res = await run(fake, { action: 'unvoid_game', gameId: 'g-1' }, { ...pool25, lock_at: '2020-01-01T00:00:00.000Z' })
+    expect(res.status).toBe(200)
+    expect(fake.calls).toEqual([
+      { op: 'update', table: 'bowl_games', values: { voided: false, void_reason: null }, where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
+    ])
+  })
+  it('set_included true with entries writes reopened_at', async () => {
+    const fake = gameAdmin({ games: [bowl({ included: false, kickoff_at: '2099-01-01T00:00:00+00:00' })], entryCount: 116 })
+    const res = await run(fake, { action: 'set_included', gameId: 'g-1', included: true }, { ...unlocked, lock_at_override: true, entries_open: true })
+    expect(res.status).toBe(200)
+    expect(fake.calls).toEqual([
+      { op: 'update', table: 'bowl_games', values: { included: true, reopened_at: expect.any(String) }, where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
+    ])
+  })
+  it('set_included false with entries deletes the game\'s picks after patching the row', async () => {
+    const fake = gameAdmin({ games: [bowl()], entryCount: 116 })
+    const res = await run(fake, { action: 'set_included', gameId: 'g-1', included: false }, { ...unlocked, lock_at_override: true, entries_open: true })
+    expect(res.status).toBe(200)
+    expect(fake.calls).toEqual([
+      { op: 'update', table: 'bowl_games', values: { included: false }, where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
+      { op: 'delete', table: 'bowl_picks', where: { game_id: 'g-1' } },
+    ])
+  })
+  it('set_included is refused after the lock', async () => {
+    const fake = gameAdmin({ games: [bowl()], entryCount: 116 })
+    const res = await run(fake, { action: 'set_included', gameId: 'g-1', included: false }, { ...pool25, lock_at: '2020-01-01T00:00:00.000Z' })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'The pool is locked. Void the game instead.' })
+    expect(fake.calls).toEqual([])
   })
 })

@@ -19,45 +19,64 @@ export function entryCountOrSome(count: number | null): number {
   return count ?? 1
 }
 
-export const ENTRIES_LOCKED_ERROR = "Games can't be added or dropped once entries are in."
-export const ENTRIES_OPEN_ERROR = 'Close entries first to change which games count.'
+export const GAMES_LOCKED_ERROR = 'The pool is locked. Void the game instead.'
+export const KICKED_OFF_ERROR = 'That game has already kicked off.'
+export const NO_TEAMS_ERROR = "That game doesn't have both teams yet."
+
+export type IncludeChange =
+  | { allowed: false; reason: string }
+  // reopens: every entry will owe a pick; clearsPicks: the game's picks are deleted
+  | { allowed: true; reopens: boolean; clearsPicks: boolean }
 
 /**
- * Why the games that count can't be changed right now, or null when they can: not once any
- * entry exists, and not while entries are open (a sheet in use must not change under people).
- * The one rule behind the settings route's refusal and the schedule card's disabled Include boxes.
+ * Whether a bowl may be added to or dropped from the games that count right now. Allowed with
+ * entries in (adding reopens the sheet for everyone, dropping deletes the game's picks), but not
+ * after the lock, not for a game that has kicked off, and not for one with no teams while people
+ * can be entering. The one rule behind the settings route and the schedule card's Include boxes.
  */
-export function includeLockReason(pool: Pick<BowlPoolRow, 'entries_open'>, entryCount: number): string | null {
-  if (entryCount > 0) return ENTRIES_LOCKED_ERROR
-  if (pool.entries_open) return ENTRIES_OPEN_ERROR
-  return null
+export function includeChange(args: {
+  pool: Pick<BowlPoolRow, 'entries_open' | 'lock_at'>
+  game: Pick<BowlGameRow, 'round' | 'home_team' | 'away_team' | 'kickoff_at'>
+  included: boolean
+  entryCount: number
+  now: Date
+}): IncludeChange {
+  const { pool, game, included, entryCount, now } = args
+  if (game.round !== 'bowl') return { allowed: false, reason: 'Only bowl games can be included or dropped' }
+  if (pool.lock_at && now.getTime() >= Date.parse(pool.lock_at)) return { allowed: false, reason: GAMES_LOCKED_ERROR }
+  if (included) {
+    if (game.kickoff_at && Date.parse(game.kickoff_at) <= now.getTime()) return { allowed: false, reason: KICKED_OFF_ERROR }
+    const bothTeams = !!asTeam(game.home_team) && !!asTeam(game.away_team)
+    if (!bothTeams && (pool.entries_open || entryCount > 0)) return { allowed: false, reason: NO_TEAMS_ERROR }
+  }
+  return { allowed: true, reopens: included && entryCount > 0, clearsPicks: !included && entryCount > 0 }
 }
 
 export type SetIncludedPlan =
   | { ok: false; status: number; error: string }
   // lockAt: undefined = leave lock_at alone (commissioner override); null = no included kickoff left
-  | { ok: true; lockAt: string | null | undefined }
+  | { ok: true; lockAt: string | null | undefined; reopens: boolean; clearsPicks: boolean }
 
 /**
- * Decide a commissioner's include/exclude toggle. Bowl rows only (playoff rows are always in),
- * refused once any entry exists or while entries are open, and the lock time follows the
- * earliest included kickoff unless the commissioner has overridden it.
+ * Decide a commissioner's include/exclude toggle: `includeChange` decides whether it is allowed,
+ * and the lock time follows the earliest included kickoff unless the commissioner has overridden it.
  */
 export function planSetIncluded(args: {
-  pool: Pick<BowlPoolRow, 'lock_at_override' | 'entries_open'>
-  games: Array<Pick<BowlGameRow, 'id' | 'round' | 'included' | 'voided' | 'kickoff_at'>>
+  pool: Pick<BowlPoolRow, 'lock_at' | 'lock_at_override' | 'entries_open'>
+  games: BowlGameRow[]
   gameId: string
   included: boolean
   entryCount: number
+  now: Date
 }): SetIncludedPlan {
   const game = args.games.find(g => g.id === args.gameId)
   if (!game) return { ok: false, status: 404, error: 'Game not found' }
-  if (game.round !== 'bowl') return { ok: false, status: 400, error: 'Only bowl games can be included or dropped' }
-  const locked = includeLockReason(args.pool, args.entryCount)
-  if (locked) return { ok: false, status: 409, error: locked }
-  if (args.pool.lock_at_override) return { ok: true, lockAt: undefined }
+  const change = includeChange({ pool: args.pool, game, included: args.included, entryCount: args.entryCount, now: args.now })
+  if (!change.allowed) return { ok: false, status: game.round !== 'bowl' ? 400 : 409, error: change.reason }
+  const { reopens, clearsPicks } = change
+  if (args.pool.lock_at_override) return { ok: true, lockAt: undefined, reopens, clearsPicks }
   const after = args.games.map(g => (g.id === args.gameId ? { ...g, included: args.included } : g))
-  return { ok: true, lockAt: earliestIncludedKickoff(after) }
+  return { ok: true, lockAt: earliestIncludedKickoff(after), reopens, clearsPicks }
 }
 
 export const SEEDS_LOCKED_ERROR = 'Seeds are locked once entries are in.'

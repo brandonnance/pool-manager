@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import { BowlGamesCard } from '../bowl-games-card'
@@ -8,32 +8,43 @@ import { BowlSettingsCard } from '../bowl-settings-card'
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
-const OPEN_REASON = 'Close entries first to change which games count.'
-const ENTRIES_REASON = "Games can't be added or dropped once entries are in."
+const LOCKED_REASON = 'The pool is locked. Void the game instead.'
 
 describe('BowlGamesCard: the Include boxes', () => {
   const boxes = () => screen.getAllByRole('checkbox')
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-08T12:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
 
   it('are live, with no reason shown, while entries are closed and there are none', () => {
     render(<BowlGamesCard bowlPool={{ ...pool25, entries_open: false }} games={rows2025} entryCount={0} />)
     expect(boxes().length).toBeGreaterThan(0)
     for (const b of boxes()) expect(b).toBeEnabled()
-    expect(screen.queryByText(OPEN_REASON)).not.toBeInTheDocument()
-    expect(screen.queryByText(ENTRIES_REASON)).not.toBeInTheDocument()
+    expect(screen.queryByText(LOCKED_REASON)).not.toBeInTheDocument()
   })
 
-  it('are disabled, with the reason shown like the entries-in reason, while entries are open', () => {
-    render(<BowlGamesCard bowlPool={{ ...pool25, entries_open: true }} games={rows2025} entryCount={0} />)
-    for (const b of boxes()) expect(b).toBeDisabled()
-    expect(screen.getByText(OPEN_REASON)).toHaveClass('text-ink-muted')
-    expect(boxes()[0].closest('label')).toHaveAttribute('title', OPEN_REASON)
+  it('stay live with entries in and entries open: a drop is allowed', () => {
+    render(<BowlGamesCard bowlPool={{ ...pool25, entries_open: true }} games={rows2025} entryCount={116} />)
+    for (const b of boxes()) expect(b).toBeEnabled()
+    expect(screen.queryByText(LOCKED_REASON)).not.toBeInTheDocument()
   })
 
-  it('still give the entries-in reason once entries exist', () => {
-    render(<BowlGamesCard bowlPool={{ ...pool25, entries_open: true }} games={rows2025} entryCount={2} />)
+  it('are disabled after the lock, with the reason shown like the lock reason is today', () => {
+    vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
+    render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={2} />)
     for (const b of boxes()) expect(b).toBeDisabled()
-    expect(screen.getByText(ENTRIES_REASON)).toHaveClass('text-ink-muted')
-    expect(screen.queryByText(OPEN_REASON)).not.toBeInTheDocument()
+    expect(screen.getByText(LOCKED_REASON)).toHaveClass('text-ink-muted')
+    expect(boxes()[0].closest('label')).toHaveAttribute('title', LOCKED_REASON)
+  })
+
+  it('disable only the dropped bowl that cannot be added, with its reason in the title', () => {
+    const bowl = rows2025.find(r => r.round === 'bowl')!
+    const tbd = { ...bowl, included: false, away_team: null, kickoff_at: '2026-12-20T17:00:00Z' }
+    const games = rows2025.map(r => (r.id === bowl.id ? tbd : r))
+    render(<BowlGamesCard bowlPool={{ ...pool25, entries_open: true }} games={games} entryCount={3} />)
+    const box = screen.getAllByRole('checkbox', { name: `Include ${bowl.name}` })[0]
+    expect(box).toBeDisabled()
+    expect(box.closest('label')).toHaveAttribute('title', "That game doesn't have both teams yet.")
+    expect(boxes().filter(b => b.hasAttribute('disabled') || b.getAttribute('aria-disabled') === 'true').length).toBeLessThan(boxes().length)
   })
 })
 

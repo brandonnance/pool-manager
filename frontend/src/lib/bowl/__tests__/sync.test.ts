@@ -55,6 +55,27 @@ describe('planSync', () => {
     expect(u.pending_change).toMatchObject({ kind: 'canceled' })
     expect('odds_details' in u).toBe(false)
   })
+  it('a dropped row takes ESPN\'s changed teams directly and gets no pending change, even with 116 entries and entries open', () => {
+    const rows = withPop({ included: false, away_team: OTHER as never })
+    const u = popUpdate(planSync(pool({ entries_open: true }), rows, y25, NOW, 116))
+    expect(u.away_team).toMatchObject({ abbr: 'GT' })
+    expect(u.home_team).toMatchObject({ abbr: 'BYU' })
+    expect(u.pending_change).toBeNull()
+  })
+  it('a dropped row ESPN marks canceled gets no pending change', () => {
+    const canceled = y25.map(g => g.espn_event_id === POP_TARTS ? { ...g, canceled: true } : g)
+    const u = popUpdate(planSync(pool({ entries_open: true }), withPop({ included: false }), canceled, NOW, 116))
+    expect(u.pending_change).toBeNull()
+  })
+  it('a voided row keeps its stored teams and gets no pending change, for a swap or a cancellation', () => {
+    const rows = withPop({ voided: true, away_team: OTHER as never })
+    const u = popUpdate(planSync(pool(), rows, y25, NOW, 116))
+    expect(u.away_team).toBeUndefined(); expect(u.home_team).toBeUndefined()
+    expect(u.pending_change).toBeNull()
+    expect(u.home_score).toBe(25) // scores still sync
+    const canceled = y25.map(g => g.espn_event_id === POP_TARTS ? { ...g, canceled: true } : g)
+    expect(popUpdate(planSync(pool(), rows, canceled, NOW, 116)).pending_change).toBeNull()
+  })
   it('lock ignores excluded games and respects the override', () => {
     const rows = apply(planSync(pool({ season_year: 2026 }), [], y26, NOW, 0), [])
     const dropped = rows.map(r => r.espn_event_id === '401874421' ? { ...r, included: false } : r) // Celebration Bowl

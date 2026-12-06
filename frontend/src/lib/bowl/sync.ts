@@ -7,6 +7,7 @@
 // the sheet is in use, so it is held). TBD -> known team is normal filling, and a home/away flip of the
 // same two teams is always applied (picks name teams, not sides). A cancellation is always held.
 // A bowl ESPN adds later joins the sheet only while entries are closed and there are none.
+// A dropped row takes ESPN's teams directly and is never held; a voided row keeps its teams and is never held.
 
 import type { Database, Json } from '@/types/database'
 import { SLOTS, roundOf, slotForEvent, type Seeds, type Slot, type TeamSnap } from './bracket'
@@ -73,12 +74,16 @@ interface Stored {
   home: TeamSnap | null
   away: TeamSnap | null
   pending: PendingChange | null
+  included: boolean
+  voided: boolean
 }
-const NOTHING_STORED: Stored = { home: null, away: null, pending: null }
+const NOTHING_STORED: Stored = { home: null, away: null, pending: null, included: true, voided: false }
 const storedOf = (r: BowlGameRow): Stored => ({
   home: asTeam(r.home_team),
   away: asTeam(r.away_team),
   pending: asPending(r.pending_change),
+  included: r.included,
+  voided: r.voided,
 })
 
 interface SyncedFields {
@@ -130,7 +135,9 @@ function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, applyCh
   const conflict = conflicts(stored.home, g.home_team) || conflicts(stored.away, g.away_team)
   // Applied as ESPN has it: a flip (no pick changes meaning), or any change while no entry exists.
   // A cancellation is never applied here, so a canceled game's teams follow the old rule.
-  const applyTeams = conflict && !g.canceled && (isFlip(stored, g) || applyChanges)
+  // A dropped row has no picks that count, so it takes ESPN's teams too.
+  const dropped = !stored.included
+  const applyTeams = conflict && !g.canceled && (isFlip(stored, g) || applyChanges || dropped)
   const teamsChanged = conflict && !applyTeams
 
   if (applyTeams) {
@@ -147,6 +154,13 @@ function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, applyCh
   } else if (kind === 'team_change') {
     const detected_at = stored.pending?.kind === 'team_change' ? stored.pending.detected_at : nowIso
     out.pending_change = toJson({ kind, home_team: g.home_team, away_team: g.away_team, detected_at })
+  }
+  // Nothing waits on a dropped game (no pick counts, a cancellation needs no decision), and a voided
+  // game is settled: its teams stay as stored and nothing is held.
+  if (dropped || stored.voided) out.pending_change = null
+  if (stored.voided) {
+    delete out.home_team
+    delete out.away_team
   }
   return out
 }
