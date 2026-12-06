@@ -22,6 +22,7 @@ const TOTAL = sheet.bowls.length + 11
 
 const entry = (id: string, entryName: string): EntrantView['entries'][number] => ({
   id, entryName, tiebreaker: 52, submittedAt: '2026-12-06T10:00:00.000Z', ...listed,
+  saved: { bowlPicks: {}, bracket: {} }, needsPick: [],
 })
 const entries = [entry('ey-1', 'Pat One'), entry('ey-2', 'Pat Two')]
 

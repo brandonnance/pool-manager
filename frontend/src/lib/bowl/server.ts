@@ -23,8 +23,8 @@ import { SLOTS, seedsComplete, type Slot, type SlotPicks } from './bracket'
 import { buildConfirmationInput } from './emails'
 import { sendConfirmation } from './send'
 import {
-  buildSheet, entryState, validateSubmission,
-  type EntryState, type NormalizedEntry, type Sheet, type SubmissionError, type SubmissionInput,
+  beforeLock, buildSheet, entryState, missingPicks, validateSubmission,
+  type EntryState, type NormalizedEntry, type Sheet, type SheetGame, type SubmissionError, type SubmissionInput,
 } from './entry-rules'
 import { entryCountOrSome } from './settings'
 import { labelPicks, type LabelledPick } from './submit-view'
@@ -213,7 +213,7 @@ export async function getSheet(
   admin: Admin,
   slug: string,
   now: Date = new Date(),
-): Promise<{ state: EntryState; bowlPool: BowlPoolRow; poolName: string; entryCount: number; sheet: Sheet | null } | null> {
+): Promise<{ state: EntryState; bowlPool: BowlPoolRow; poolName: string; entryCount: number; sheet: Sheet | null; poolStatus: string } | null> {
   const found = await getPublicPool(admin, slug)
   if (!found) return null
   const { bowlPool, pool } = found
@@ -231,7 +231,7 @@ export async function getSheet(
   const slotsPresent = SLOTS.every(slot => (games ?? []).some(g => g.bracket_slot === slot))
   const ready = seedsComplete(asSeeds(bowlPool.playoff_seeds)) && !!bowlPool.lock_at && slotsPresent
   const sheet = ready ? buildSheet(bowlPool, pool.name, games ?? [], entryCount) : null
-  return { state, bowlPool, poolName: pool.name, entryCount, sheet }
+  return { state, bowlPool, poolName: pool.name, entryCount, sheet, poolStatus: pool.status }
 }
 
 export type SubmitErrorCode = 'not_found' | 'not_open' | 'locked' | 'entry_name_taken' | 'entry_cap' | 'entrant_disabled'
@@ -336,10 +336,20 @@ const SEEN_STAMP_MS = 10 * 60_000
 export interface EntrantView {
   entrant: { id: string; name: string; email: string }
   poolName: string; seasonYear: number
-  /** `sheet` is null unless `state` is 'open'. The entries are listed in every state. */
-  state: EntryState; sheet: Sheet | null
-  entries: Array<{ id: string; entryName: string; tiebreaker: number; submittedAt: string
-                   picks: LabelledPick[]; champion: string }>
+  state: EntryState
+  /** Before the lock, with the pool open: a re-pick can be saved, and a whole edit when allowEdits. */
+  beforeLock: boolean
+  allowEdits: boolean
+  /** The sheet whenever it can be built and beforeLock is true (also while entries are closed); else null. The entries are listed in every state. */
+  sheet: Sheet | null
+  entries: Array<{
+    id: string; entryName: string; tiebreaker: number; submittedAt: string
+    picks: LabelledPick[]; champion: string
+    /** The entry's picks as stored, split by kind. */
+    saved: { bowlPicks: Record<string, string>; bracket: SlotPicks }
+    /** Games the entry owes a pick (`missingPicks`); [] when beforeLock is false. */
+    needsPick: SheetGame[]
+  }>
 }
 
 export type SavedEntryRow = Pick<Tables['bowl_entries']['Row'], 'id' | 'entry_name' | 'tiebreaker' | 'submitted_at'>
@@ -350,7 +360,7 @@ export type SavedPickRow = Pick<Tables['bowl_picks']['Row'], 'entry_id' | 'game_
  * done screen's labeller. A pick for a game no longer on the sheet is left out; with no sheet
  * (the pool's games or seeds aren't set), entries are listed without picks. Pure.
  */
-export function entrantEntries(entries: SavedEntryRow[], picks: SavedPickRow[], sheet: Sheet | null): EntrantView['entries'] {
+export function entrantEntries(entries: SavedEntryRow[], picks: SavedPickRow[], sheet: Sheet | null, beforeLock: boolean): EntrantView['entries'] {
   const byEntry = new Map<string, SavedPickRow[]>()
   for (const p of picks) {
     const own = byEntry.get(p.entry_id)
@@ -361,9 +371,9 @@ export function entrantEntries(entries: SavedEntryRow[], picks: SavedPickRow[], 
 
   return entries.map(e => {
     let listed: { picks: LabelledPick[]; champion: string } = { picks: [], champion: '' }
+    const bowlPicks: Record<string, string> = {}
+    const bracket: SlotPicks = {}
     if (sheet) {
-      const bowlPicks: Record<string, string> = {}
-      const bracket: SlotPicks = {}
       for (const p of byEntry.get(e.id) ?? []) {
         const slot = slotOf.get(p.game_id)
         if (slot) bracket[slot] = p.team_id
@@ -371,7 +381,11 @@ export function entrantEntries(entries: SavedEntryRow[], picks: SavedPickRow[], 
       }
       listed = labelPicks(sheet, { bowlPicks, bracket })
     }
-    return { id: e.id, entryName: e.entry_name, tiebreaker: e.tiebreaker, submittedAt: e.submitted_at, ...listed }
+    return {
+      id: e.id, entryName: e.entry_name, tiebreaker: e.tiebreaker, submittedAt: e.submitted_at, ...listed,
+      saved: { bowlPicks, bracket },
+      needsPick: sheet && beforeLock ? missingPicks(sheet, bowlPicks) : [],
+    }
   })
 }
 
@@ -430,12 +444,15 @@ export async function getEntrantByToken(admin: Admin, slug: string, token: strin
     .or(`last_seen_at.is.null,last_seen_at.lt.${staleBefore}`)
   if (seenErr) console.error('[bowl/entrant]', entrant.id, 'could not stamp last_seen_at:', errorMessage(seenErr))
 
+  const open = beforeLock(found.bowlPool, found.poolStatus, now)
   return {
     entrant: { id: entrant.id, name: entrant.name, email: entrant.email },
     poolName: found.poolName,
     seasonYear: found.bowlPool.season_year,
     state: found.state,
-    sheet: found.state === 'open' ? found.sheet : null,
-    entries: entrantEntries(entries ?? [], picks, found.sheet),
+    beforeLock: open,
+    allowEdits: found.bowlPool.allow_edits,
+    sheet: open ? found.sheet : null,
+    entries: entrantEntries(entries ?? [], picks, found.sheet, open),
   }
 }

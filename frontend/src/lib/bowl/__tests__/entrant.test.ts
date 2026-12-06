@@ -229,6 +229,7 @@ describe('getEntrantByToken', () => {
     const { admin } = world()
     const view = await getEntrantByToken(admin, 'pool-a', TOKEN, new Date(pool25.lock_at!))
     expect(view!.state).toBe('locked')
+    expect(view!.beforeLock).toBe(false)
     expect(view!.sheet).toBeNull()
     expect(view!.entries.map(e => e.entryName)).toEqual(['Pat One', 'Pat Two'])
     expect(view!.entries[0].picks).toHaveLength(sheet.bowls.length + 11)
@@ -239,8 +240,16 @@ describe('getEntrantByToken', () => {
     const { admin } = world({ poolA: { entries_open: false } })
     const view = await getEntrantByToken(admin, 'pool-a', TOKEN, NOW)
     expect(view!.state).toBe('not_open')
-    expect(view!.sheet).toBeNull()
+    expect(view!.beforeLock).toBe(true)
+    expect(view!.sheet).toEqual(buildSheet({ ...poolA, entries_open: false }, 'Pool A', gamesA, 4))
     expect(view!.entries).toHaveLength(2)
+  })
+
+  it('says whether picks can still change and whether whole edits are allowed', async () => {
+    const before = await getEntrantByToken(world({ poolA: { allow_edits: true } }).admin, 'pool-a', TOKEN, NOW)
+    expect([before!.beforeLock, before!.allowEdits]).toEqual([true, true])
+    const after = await getEntrantByToken(world().admin, 'pool-a', TOKEN, new Date(pool25.lock_at!))
+    expect(after!.beforeLock).toBe(false)
   })
 
   it('returns an entrant with no entries left as an empty list', async () => {
@@ -303,7 +312,7 @@ describe('entrantEntries', () => {
   const picks = [...savedPicks('ey-1', 'away', bracketOne), ...savedPicks('ey-2', 'home', bracketTwo)]
 
   it("labels each entry's picks exactly as the done screen does, with each game's round", () => {
-    const [one, two] = entrantEntries(rows, picks, sheet)
+    const [one, two] = entrantEntries(rows, picks, sheet, true)
     const doneOne = donePicks(sheet, { bowlPicks: bowlPicksOf('away'), bracket: bracketOne })
     const doneTwo = donePicks(sheet, { bowlPicks: bowlPicksOf('home'), bracket: bracketTwo })
 
@@ -315,7 +324,7 @@ describe('entrantEntries', () => {
   })
 
   it('keeps the entry fields', () => {
-    expect(entrantEntries(rows, picks, sheet).map(({ id, entryName, tiebreaker, submittedAt }) => ({ id, entryName, tiebreaker, submittedAt }))).toEqual([
+    expect(entrantEntries(rows, picks, sheet, true).map(({ id, entryName, tiebreaker, submittedAt }) => ({ id, entryName, tiebreaker, submittedAt }))).toEqual([
       { id: 'ey-1', entryName: 'Pat One', tiebreaker: 52, submittedAt: '2026-12-06T10:00:00.000Z' },
       { id: 'ey-2', entryName: 'Pat Two', tiebreaker: 61, submittedAt: '2026-12-07T10:00:00.000Z' },
     ])
@@ -324,16 +333,30 @@ describe('entrantEntries', () => {
   it('leaves out a pick for a game that is no longer on the sheet', () => {
     const dropped = sheet.bowls[0]
     const smaller: Sheet = { ...sheet, bowls: sheet.bowls.slice(1) }
-    const [one] = entrantEntries(rows, picks, smaller)
+    const [one] = entrantEntries(rows, picks, smaller, true)
     expect(one.picks).toHaveLength(sheet.bowls.length - 1 + 11)
     expect(one.picks.some(p => p.game === dropped.name)).toBe(false)
   })
 
   it('lists an entry with no picks found as an empty list, and every entry without picks when there is no sheet', () => {
-    expect(entrantEntries(rows, savedPicks('ey-1', 'away', bracketOne), sheet)[1]).toMatchObject({ id: 'ey-2', picks: [], champion: '' })
-    expect(entrantEntries(rows, picks, null).map(e => [e.entryName, e.picks, e.champion])).toEqual([
+    expect(entrantEntries(rows, savedPicks('ey-1', 'away', bracketOne), sheet, true)[1]).toMatchObject({ id: 'ey-2', picks: [], champion: '' })
+    expect(entrantEntries(rows, picks, null, true).map(e => [e.entryName, e.picks, e.champion])).toEqual([
       ['Pat One', [], ''],
       ['Pat Two', [], ''],
     ])
+  })
+
+  it('returns the saved picks split into bowl picks and bracket', () => {
+    const [one] = entrantEntries(rows, picks, sheet, true)
+    expect(one.saved).toEqual({ bowlPicks: bowlPicksOf('away'), bracket: bracketOne })
+    expect(one.needsPick).toEqual([])
+  })
+
+  it('lists the game whose saved pick is on a team that left, only before the lock', () => {
+    const game = sheet.bowls[0]
+    const gone = picks.map(p => (p.entry_id === 'ey-1' && p.game_id === game.id ? { ...p, team_id: 'left-team' } : p))
+    expect(entrantEntries(rows, gone, sheet, true)[0].needsPick.map(g => g.id)).toEqual([game.id])
+    expect(entrantEntries(rows, gone, sheet, true)[1].needsPick).toEqual([])
+    expect(entrantEntries(rows, gone, sheet, false)[0].needsPick).toEqual([])
   })
 })

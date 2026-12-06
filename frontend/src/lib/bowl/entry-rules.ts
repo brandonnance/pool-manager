@@ -152,7 +152,7 @@ export type SubmissionError =
   | { code: 'missing_pick' | 'invalid_pick'; message: string; gameId: string }
   | { code: 'bracket'; message: string; slot: Slot }
 
-const STALE_SHEET_MESSAGE = 'The sheet changed since you opened it. Reload to see the latest games. Your picks are saved on this device.'
+export const STALE_SHEET_MESSAGE = 'The sheet changed since you opened it. Reload to see the latest games. Your picks are saved on this device.'
 
 const ROUND_LABEL: Record<Round, string> = {
   bowl: 'Bowl games', r1: 'First round', qf: 'Quarterfinals', sf: 'Semifinals', final: 'Championship',
