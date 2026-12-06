@@ -85,7 +85,11 @@ export interface BracketSide {
   seed: number | null
   placeholder: string     // shown when team is null
 }
-export interface BracketGameView { slot: Slot; label: string; sides: [BracketSide, BracketSide]; pick: string | null }
+export interface BracketGameView {
+  slot: Slot; label: string; sides: [BracketSide, BracketSide]; pick: string | null
+  /** ESPN's line for this game (display only), or null: see `lineFor`. */
+  line: string | null
+}
 export interface BracketRoundView { title: string; games: BracketGameView[] }
 
 function seedTeams(seeds: Seeds) {
@@ -98,7 +102,20 @@ function seedTeams(seeds: Seeds) {
   return { team, seed }
 }
 
-/** The bracket as laid out: each round's games with their label, both sides (seeded) and the pick. */
+/**
+ * ESPN's line for a bracket game, shown only when the two teams on screen are the two teams
+ * the line is for. A First Round game always qualifies once ESPN has it (its teams are the
+ * seeds); a later game's sides come from this person's own picks, so its line would describe
+ * a matchup they may not be looking at.
+ */
+function lineFor(game: SheetGame | undefined, ids: [string | null, string | null]): string | null {
+  const line = game?.odds_details?.trim()
+  if (!line || !game?.home || !game.away || !ids[0] || !ids[1]) return null
+  const same = (ids[0] === game.away.id && ids[1] === game.home.id) || (ids[0] === game.home.id && ids[1] === game.away.id)
+  return same ? line : null
+}
+
+/** The bracket as laid out: each round's games with their label, both sides (seeded), the pick and the line. */
 export function bracketView(seeds: Seeds, playoff: SheetGame[], picks: SlotPicks): BracketRoundView[] {
   const known = seedTeams(seeds)
   return BRACKET_ROUNDS.map(({ title, slots }) => ({
@@ -112,11 +129,13 @@ export function bracketView(seeds: Seeds, playoff: SheetGame[], picks: SlotPicks
         placeholder,
       })
       const pick = picks[slot]
+      const game = playoff.find(g => g.slot === slot)
       return {
         slot,
-        label: slotLabel(slot, playoff.find(g => g.slot === slot)),
+        label: slotLabel(slot, game),
         sides: [side(ids[0]), side(ids[1])],
         pick: pick && ids.includes(pick) ? pick : null,
+        line: lineFor(game, ids),
       }
     }),
   }))

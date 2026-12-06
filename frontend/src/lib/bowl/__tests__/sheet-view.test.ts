@@ -208,6 +208,33 @@ describe('the bracket', () => {
     expect(game({ R1A: s[9].id }, 'R1A').pick).toBe(s[9].id)
   })
 
+  it("carries ESPN's line only when the two teams shown are the two teams the line is for", () => {
+    const withLine = (slot: string, line: string | null) =>
+      sheet.playoff.map(g => (g.slot === slot ? { ...g, odds_details: line } : g))
+    const lineOf = (playoff: SheetGame[], picks: SlotPicks, slot: string) =>
+      bracketView(s, playoff, picks).flatMap(r => r.games).find(g => g.slot === slot)!.line
+
+    // A First Round game: both teams are the seeds, so the line shows whatever is picked.
+    expect(lineOf(withLine('R1A', 'OU -1.5'), {}, 'R1A')).toBe('OU -1.5')
+    expect(lineOf(withLine('R1A', 'OU -1.5'), { R1A: s[9].id }, 'R1A')).toBe('OU -1.5')
+    expect(lineOf(sheet.playoff, {}, 'R1A')).toBeNull() // ESPN has no line yet
+    expect(lineOf(withLine('R1A', '  '), {}, 'R1A')).toBeNull()
+
+    // Home and away the other way round is still the same game.
+    const flipped = withLine('R1A', 'OU -1.5').map(g => (g.slot === 'R1A' ? { ...g, home: g.away, away: g.home } : g))
+    expect(lineOf(flipped, {}, 'R1A')).toBe('OU -1.5')
+
+    // A later game: the line belongs to the real matchup, not to the one this person's picks made.
+    const qf = withLine('QFA', 'IU -7.5').map(g => (g.slot === 'QFA' ? { ...g, home: s[1], away: s[9] } : g))
+    expect(lineOf(qf, {}, 'QFA')).toBeNull()                 // one side still waits on a pick
+    expect(lineOf(qf, { R1A: s[8].id }, 'QFA')).toBeNull()   // picked the team that is not in the real game
+    expect(lineOf(qf, { R1A: s[9].id }, 'QFA')).toBe('IU -7.5')
+
+    // A row ESPN has not filled (no teams) never shows a line.
+    const empty = withLine('R1A', 'OU -1.5').map(g => (g.slot === 'R1A' ? { ...g, home: null, away: null } : g))
+    expect(lineOf(empty, {}, 'R1A')).toBeNull()
+  })
+
   it('changing a Round 1 pick clears only the later picks that relied on the old team', () => {
     const picks: SlotPicks = { ...fullBracket, QFA: s[8].id, SFA: s[8].id, F: s[8].id }
     const next = pickSlot(s, picks, 'R1A', s[9].id)

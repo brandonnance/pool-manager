@@ -86,6 +86,7 @@ function BracketGame({ game, error, onPick }: { game: BracketGameView; error?: s
           />
         ))}
       </div>
+      {game.line && <p className="mt-1.5 text-xs text-ink-muted">Line: {game.line}</p>}
       {error && <p id={errorId} className="mt-1.5 text-sm text-stamp">{error}</p>}
     </div>
   )
