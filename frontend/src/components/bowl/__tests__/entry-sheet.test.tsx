@@ -11,8 +11,9 @@ import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import { EntrySheet } from '../entry-sheet'
 
 const mockRefresh = vi.fn()
+const mockPush = vi.fn()
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: mockRefresh }),
+  useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
 }))
 
 const sheet = buildSheet(pool25, 'Bowl Buster', rows2025, 0)
@@ -39,6 +40,7 @@ const full: Draft = {
 }
 
 const save = (d: Partial<Draft>) => localStorage.setItem(KEY, JSON.stringify(d))
+const save_ = Object.assign((d: Partial<Draft>) => { save_.last = d; save(d) }, { last: null as Partial<Draft> | null })
 const stored = () => JSON.parse(localStorage.getItem(KEY) ?? 'null') as Draft | null
 const fetchMock = () => vi.mocked(globalThis.fetch)
 const reply = (status: number, body: unknown) =>
@@ -62,6 +64,7 @@ async function submit() {
 beforeEach(() => {
   localStorage.clear()
   mockRefresh.mockReset()
+  mockPush.mockReset()
   vi.stubGlobal('fetch', vi.fn())
   Element.prototype.scrollIntoView = vi.fn()
   window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
@@ -615,5 +618,66 @@ describe('EntrySheet: the way back to my entries', () => {
     await submit()
     expect(screen.getByRole('button', { name: 'Add another entry' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'See all your entries' })).not.toBeInTheDocument()
+  })
+})
+
+describe('EntrySheet: edit mode', () => {
+  const ENTRIES = '/bowls/bowl-buster-test/e/tok-secret'
+  const initial = { ...full, name: 'Pat Sample', email: 'pat@example.com' }
+  const editProps = { edit: { entryId: 'ey-1', token: 'tok-secret' }, entriesHref: ENTRIES, initial }
+  const save = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    })
+  }
+
+  it('shows who the entry is for as text, with no name, email or honeypot input', () => {
+    renderSheet(editProps)
+    expect(screen.getByText('Entry for Pat Sample')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Your name/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument()
+    expect(document.getElementById('bowl-trap')).toBeNull()
+    expect(input('entryName').value).toBe('Pat Picks')
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Submit entry' })).not.toBeInTheDocument()
+  })
+
+  it('posts the edit to the entry route, and writes nothing to this device', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    save_(full)
+    setItem.mockClear()
+    fetchMock().mockResolvedValue(reply(200, { ok: true }))
+    renderSheet(editProps)
+    fireEvent.change(input('tiebreaker'), { target: { value: '48' } })
+    await save()
+
+    expect(fetchMock()).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock().mock.calls[0]
+    expect(url).toBe('/api/bowl/entry')
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      slug: sheet.slug, token: 'tok-secret', entryId: 'ey-1', action: 'edit',
+      entryName: 'Pat Picks', tiebreaker: '48', bowlPicks: full.bowlPicks, bracket: fullBracket, version: sheet.version,
+    })
+    expect(setItem).not.toHaveBeenCalled()
+    expect(localStorage.getItem(PENDING)).toBeNull()
+    expect(stored()).toEqual(save_.last) // the public draft is untouched
+  })
+
+  it('goes back to the entries and refreshes on success, with no done screen', async () => {
+    fetchMock().mockResolvedValue(reply(200, { ok: true }))
+    renderSheet(editProps)
+    await save()
+    expect(mockPush).toHaveBeenCalledWith(ENTRIES)
+    expect(mockRefresh).toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: /Entry in/ })).not.toBeInTheDocument()
+  })
+
+  it('puts a taken entry name on the entry-name field', async () => {
+    fetchMock().mockResolvedValue(reply(409, { code: 'entry_name_taken', message: TAKEN }))
+    renderSheet(editProps)
+    await save()
+    expect(screen.getByText(TAKEN)).toBeInTheDocument()
+    expect(input('entryName')).toHaveAccessibleDescription(TAKEN)
+    expect(mockPush).not.toHaveBeenCalled()
   })
 })

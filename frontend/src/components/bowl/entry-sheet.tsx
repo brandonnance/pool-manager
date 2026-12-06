@@ -11,7 +11,7 @@ import {
   type SheetField, type SheetTarget,
 } from '@/lib/bowl/sheet-view'
 import {
-  NO_ERRORS, SUBMIT_FAILED_MESSAGE, SUBMIT_TIMEOUT_MS, SUBMIT_URL, donePicks, firstErrorTarget, nextEntryDraft,
+  NO_ERRORS, SUBMIT_FAILED_MESSAGE, SUBMIT_TIMEOUT_MS, SUBMIT_URL, donePicks, editBody, firstErrorTarget, nextEntryDraft,
   normalEntryName, readSubmitResponse, settlesPending, submissionBody, takenMessage, type PlacedErrors, type SubmitOutcome,
 } from '@/lib/bowl/submit-view'
 import { BowlPicks } from './bowl-picks'
@@ -33,7 +33,15 @@ export interface EntrySheetProps {
   lockLabel: string
   /** The entrant's own entries page. When set, the done screen links to it (the private-link flow). */
   entriesHref?: string
+  /**
+   * Editing a saved entry instead of making a new one: nothing is kept on this device, who it is for
+   * can't change, Save changes posts to the entry route, and a save goes back to `entriesHref`.
+   * The token is the private link's own; it is only ever sent in the request body.
+   */
+  edit?: { entryId: string; token: string }
 }
+
+const EDIT_URL = '/api/bowl/entry'
 
 const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p-6'
 
@@ -52,8 +60,8 @@ function reveal(target: SheetTarget) {
 }
 
 /** The public entry sheet: who it's for, every bowl, the playoff, the progress bar, Submit, and the done screen. */
-export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }: EntrySheetProps) {
-  const { draft, saved, update } = useDraft(sheet, initial, draftKey ?? `bowl-draft:${sheet.slug}`)
+export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref, edit }: EntrySheetProps) {
+  const { draft, saved, update } = useDraft(sheet, initial, draftKey ?? `bowl-draft:${sheet.slug}`, !edit)
   const [trap, setTrap] = useState('') // honeypot: real people never see it, and it is never saved
 
   const [visited, setVisited] = useState<Partial<Record<SheetField, true>>>({}) // fields the person has left
@@ -140,6 +148,11 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }:
   const settle = (outcome: SubmitOutcome, sent: Draft, pendingBefore: string | null) => {
     switch (outcome.kind) {
       case 'done': {
+        if (edit) {
+          router.push(entriesHref ?? '/')
+          router.refresh()
+          return
+        }
         const { picks, champion } = donePicks(sheet, sent)
         update(() => nextEntryDraft(sent))
         setVisited({})
@@ -176,16 +189,17 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }:
     setPlaced(NO_ERRORS)
     const sent = draft
     // Stored, not held in memory, so a try cut off by a reload or a dropped tab still counts.
-    const pendingBefore = readPending(sheet.slug)
-    writePending(sheet.slug, normalEntryName(sent.entryName))
+    // An edit has no marker: the entry already exists, and a lost reply is just tried again.
+    const pendingBefore = edit ? null : readPending(sheet.slug)
+    if (!edit) writePending(sheet.slug, normalEntryName(sent.entryName))
     const timeout = new AbortController()
     timer.current = setTimeout(() => timeout.abort(), SUBMIT_TIMEOUT_MS)
     let outcome: SubmitOutcome
     try {
-      const res = await fetch(SUBMIT_URL, {
+      const res = await fetch(edit ? EDIT_URL : SUBMIT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(submissionBody(sent, sheet, trap)),
+        body: JSON.stringify(edit ? editBody(sent, sheet, edit) : submissionBody(sent, sheet, trap)),
         signal: timeout.signal,
       })
       outcome = readSubmitResponse(res.status, await res.json().catch(() => null), sheet)
@@ -194,12 +208,12 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }:
     } finally {
       clearTimeout(timer.current)
     }
-    if (settlesPending(outcome)) clearPending(sheet.slug)
+    if (!edit && settlesPending(outcome)) clearPending(sheet.slug)
     inFlight.current = false
     if (!mounted.current) {
       // Gone from the page: what the reply means for this device's storage still holds (an entry
       // that was saved must not come back looking unsent). State, focus and scrolling are skipped.
-      if (outcome.kind === 'done') update(() => nextEntryDraft(sent))
+      if (outcome.kind === 'done' && !edit) update(() => nextEntryDraft(sent))
       return
     }
     setSubmitting(false)
@@ -229,6 +243,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }:
           onBlur={leaveField}
           trap={trap}
           onTrap={setTrap}
+          lockedWho={edit ? { name: draft.name } : undefined}
         />
 
         <section aria-labelledby="bowls-heading" className={sheetClass}>
@@ -283,6 +298,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref }:
         progress={progress}
         saved={saved}
         submitting={submitting}
+        submitLabel={edit ? { idle: 'Save changes', busy: 'Saving…' } : undefined}
         banner={
           shown && (
             // Focusable so a failed Submit can leave focus on the message that explains it.

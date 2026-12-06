@@ -3,7 +3,7 @@ import { buildSheet, reconcileDraft, type Draft } from '../entry-rules'
 import type { SlotPicks } from '../bracket'
 import { bowlDays } from '../sheet-view'
 import {
-  BLOCKED_MESSAGE, NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, firstErrorTarget, labelPicks, nextEntryDraft, normalEntryName, placeErrors,
+  BLOCKED_MESSAGE, NO_ERRORS, SUBMIT_FAILED_MESSAGE, donePicks, editBody, firstErrorTarget, labelPicks, nextEntryDraft, normalEntryName, placeErrors,
   readSubmitResponse, settlesPending, submissionBody, takenMessage, type SubmitOutcome,
 } from '../submit-view'
 import { pool25, rows2025, rowsPlaceholders } from './helpers'
@@ -22,6 +22,18 @@ const full: Draft = {
   bowlPicks: Object.fromEntries(sheet.bowls.map(g => [g.id, g.away!.id])),
   bracket: fullBracket,
 }
+
+describe('editBody', () => {
+  it('is the nine keys the entry route reads, and never name, email or the honeypot', () => {
+    const body = editBody(full, sheet, { entryId: 'ey-1', token: 'tok-secret' })
+    expect(body).toEqual({
+      slug: sheet.slug, token: 'tok-secret', entryId: 'ey-1', action: 'edit',
+      entryName: 'Pat Picks', tiebreaker: '52', bowlPicks: full.bowlPicks, bracket: fullBracket, version: sheet.version,
+    })
+    expect(Object.keys(body)).toHaveLength(9)
+    for (const k of ['name', 'email', 'trap']) expect(body).not.toHaveProperty(k)
+  })
+})
 
 describe('submissionBody', () => {
   it('is the draft plus the sheet version, the slug and the honeypot', () => {

@@ -106,7 +106,12 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
         </div>
 
         <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
-          <span>Let people edit until the lock (arrives Wednesday)</span>
+          <span>
+            Let people change their picks until the lock
+            <span className="mt-0.5 block text-sm font-normal text-ink-muted">
+              Off: an entry is final once submitted. A game whose teams change can always be re-picked.
+            </span>
+          </span>
           <Switch
             checked={bowlPool.allow_edits}
             disabled={busy}

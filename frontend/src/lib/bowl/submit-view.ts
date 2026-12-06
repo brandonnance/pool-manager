@@ -38,6 +38,28 @@ export function submissionBody(
   }
 }
 
+/**
+ * The request body `POST /api/bowl/entry` expects to save a changed entry (`action: 'edit'`).
+ * No name, email or honeypot: the server takes who it is for from the token.
+ */
+export function editBody(
+  draft: Draft,
+  sheet: Pick<Sheet, 'slug' | 'version'>,
+  edit: { entryId: string; token: string },
+): Record<string, unknown> {
+  return {
+    slug: sheet.slug,
+    token: edit.token,
+    entryId: edit.entryId,
+    action: 'edit',
+    entryName: draft.entryName,
+    tiebreaker: draft.tiebreaker,
+    bowlPicks: draft.bowlPicks,
+    bracket: draft.bracket,
+    version: sheet.version,
+  }
+}
+
 // ---- Reading the reply ----
 
 /** The server's field errors, each at the place on the page it belongs to. */

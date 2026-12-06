@@ -13,6 +13,7 @@ export function EntryProgressBar({
   progress,
   saved,
   submitting = false,
+  submitLabel = { idle: 'Submit entry', busy: 'Submitting…' },
   banner,
   onNext,
   onSubmit,
@@ -22,6 +23,8 @@ export function EntryProgressBar({
   saved: boolean
   /** An entry is on its way: Submit reads "Submitting…" and can't be pressed again. */
   submitting?: boolean
+  /** The button's words while idle and while the request is out. */
+  submitLabel?: { idle: string; busy: string }
   banner?: React.ReactNode
   onNext: () => void
   onSubmit: () => void
@@ -77,7 +80,7 @@ export function EntryProgressBar({
         </div>
         {complete ? (
           <Button type="button" onClick={onSubmit} disabled={submitting}>
-            {submitting ? 'Submitting…' : 'Submit entry'}
+            {submitting ? submitLabel.busy : submitLabel.idle}
           </Button>
         ) : (
           <Button type="button" variant="outline" onClick={onNext}>Next unpicked</Button>

@@ -33,6 +33,30 @@ const entry = (id: string, entryName: string): EntrantView['entries'][number] =>
 const entries = [entry('ey-1', 'Pat One'), entry('ey-2', 'Pat Two')]
 const base = { slug: sheet.slug, token: 'tok-secret', version: sheet.version, lockLabel: 'Sat, Dec 12 at 11:00 AM Central', beforeLock: true, allowEdits: false }
 
+describe('MyEntries: Edit picks', () => {
+  const edit = (props: Partial<typeof base>) => {
+    render(<MyEntries {...base} {...props} entries={entries} />)
+    return screen.queryAllByRole('link', { name: 'Edit picks' })
+  }
+
+  it('links each entry to its edit page under the same token when edits are allowed before the lock', () => {
+    const links = edit({ allowEdits: true })
+    expect(links.map(l => l.getAttribute('href'))).toEqual([
+      `/bowls/${sheet.slug}/e/tok-secret/edit/ey-1`,
+      `/bowls/${sheet.slug}/e/tok-secret/edit/ey-2`,
+    ])
+    expect(links[0]).toHaveClass('h-11')
+  })
+
+  it('is absent when edits are off', () => {
+    expect(edit({ allowEdits: false })).toHaveLength(0)
+  })
+
+  it('is absent once the lock has passed', () => {
+    expect(edit({ allowEdits: true, beforeLock: false })).toHaveLength(0)
+  })
+})
+
 describe('MyEntries', () => {
   it('shows each entry with its name, champion and tiebreaker', () => {
     render(<MyEntries {...base} entries={entries} />)

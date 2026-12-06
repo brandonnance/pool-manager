@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
@@ -15,7 +16,7 @@ const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p
 
 /** The entrant's own entries, oldest first, each on its own sheet. */
 export function MyEntries({
-  entries, slug, token, version, lockLabel, beforeLock,
+  entries, slug, token, version, lockLabel, beforeLock, allowEdits,
 }: {
   entries: Entry[]
   slug: string
@@ -25,7 +26,7 @@ export function MyEntries({
   /** The lock as a label, `''` when there is no sheet. */
   lockLabel: string
   beforeLock: boolean
-  /** Used by the edit button (a later task). */
+  /** With beforeLock: each entry gets an Edit picks button. */
   allowEdits: boolean
 }) {
   if (entries.length === 0) {
@@ -33,7 +34,7 @@ export function MyEntries({
   }
   return (
     <div className="space-y-6">
-      {entries.map(e => <SavedEntry key={e.id} entry={e} slug={slug} token={token} version={version} lockLabel={lockLabel} beforeLock={beforeLock} />)}
+      {entries.map(e => <SavedEntry key={e.id} entry={e} slug={slug} token={token} version={version} lockLabel={lockLabel} beforeLock={beforeLock} allowEdits={allowEdits} />)}
     </div>
   )
 }
@@ -44,9 +45,9 @@ export function MyEntries({
  * from a state that starts closed, so the server and first render agree at every width.
  */
 function SavedEntry({
-  entry, slug, token, version, lockLabel, beforeLock,
+  entry, slug, token, version, lockLabel, beforeLock, allowEdits,
 }: {
-  entry: Entry; slug: string; token: string; version: string; lockLabel: string; beforeLock: boolean
+  entry: Entry; slug: string; token: string; version: string; lockLabel: string; beforeLock: boolean; allowEdits: boolean
 }) {
   const [open, setOpen] = useState(false)
   const headingId = `entry-${entry.id}`
@@ -66,6 +67,12 @@ function SavedEntry({
           slug={slug} token={token} entryId={entry.id} version={version}
           games={entry.needsPick} lockLabel={lockLabel}
         />
+      )}
+
+      {beforeLock && allowEdits && (
+        <Button asChild variant="outline" className="mt-4 w-full md:w-auto">
+          <Link href={`/bowls/${slug}/e/${token}/edit/${entry.id}`}>Edit picks</Link>
+        </Button>
       )}
 
       {count > 0 && (
