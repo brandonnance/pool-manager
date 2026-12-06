@@ -263,7 +263,7 @@ describe('BowlGamesCard: held changes, the Include dialogs and voids', () => {
 
 describe('BowlEntrantsCard: why an email was not sent', () => {
   const entrant = {
-    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1,
+    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
     confirmation_sent_at: null, confirmation_error: 'Mailbox unavailable', created_at: '2026-12-06T10:00:00.000Z',
   }
 
@@ -289,5 +289,93 @@ describe('BowlSettingsCard: the edit switch', () => {
       screen.getByText('Off: an entry is final once submitted. A game whose teams change can always be re-picked.'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/Wednesday/)).not.toBeInTheDocument()
+  })
+})
+
+describe('BowlEntrantsCard: fixing people and entries', () => {
+  const pat = {
+    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
+    confirmation_sent_at: '2026-12-06T10:00:00.000Z', confirmation_error: null, created_at: '2026-12-06T10:00:00.000Z',
+  }
+  const two = { ...pat, id: 'en-2', name: 'Sam', email: 'sam@example.com', entryCount: 2, entries: [{ id: 'ey-2', entryName: 'Sam A' }, { id: 'ey-3', entryName: 'Sam B' }] }
+  const off = { ...pat, id: 'en-3', name: 'Lee', email: 'lee@example.com', active: false }
+  const card = (entrants = [pat, two, off]) => render(<BowlEntrantsCard bowlPoolId="bp-1" entryCount={4} entrants={entrants} />)
+  const dlg = () => screen.getByRole('dialog')
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('has no line about Wednesday', () => {
+    const { container } = card()
+    expect(container.textContent).not.toMatch(/Wednesday/)
+  })
+
+  it('Manage opens a dialog with the name, email and entries', () => {
+    card([pat])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Manage' })[0])
+    expect(within(dlg()).getByLabelText('Name')).toHaveValue('Pat')
+    expect(within(dlg()).getByLabelText('Email')).toHaveValue('pat@example.com')
+    expect(within(dlg()).getByText('Pat Picks')).toBeInTheDocument()
+    expect(within(dlg()).getByText('Changing the email makes a new private link and sends it to the new address. The old link stops working.')).toBeInTheDocument()
+  })
+
+  it('Save posts only what changed', async () => {
+    const fetchMock = mockFetch({ ok: true, body: { success: true, emailed: true } })
+    card([pat])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Manage' })[0])
+    fireEvent.change(within(dlg()).getByLabelText('Email'), { target: { value: 'new@example.com' } })
+    fireEvent.click(within(dlg()).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(lastBody(fetchMock)).toEqual({ bowlPoolId: 'bp-1', action: 'update_entrant', entrantId: 'en-1', email: 'new@example.com' })
+  })
+
+  it('shows an error from the server inside the dialog', async () => {
+    mockFetch({ ok: false, body: { error: 'Someone else in this pool already uses that email.' } })
+    card([pat])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Manage' })[0])
+    fireEvent.change(within(dlg()).getByLabelText('Email'), { target: { value: 'new@example.com' } })
+    fireEvent.click(within(dlg()).getByRole('button', { name: 'Save' }))
+    expect(await within(dlg()).findByText('Someone else in this pool already uses that email.')).toBeInTheDocument()
+  })
+
+  it('removing an only entry says the person leaves too, and posts nothing until confirmed', async () => {
+    const fetchMock = mockFetch({ ok: true, body: { success: true, removedPerson: true } })
+    card([pat])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Manage' })[0])
+    fireEvent.click(within(dlg()).getByRole('button', { name: 'Remove' }))
+    expect(within(dlg()).getByText(/Remove “Pat Picks”\? Its picks are deleted\. This can't be undone\./)).toBeInTheDocument()
+    expect(within(dlg()).getByText("It is Pat's only entry, so Pat leaves the pool too.")).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(within(dlg()).getByRole('button', { name: 'Remove entry' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(lastBody(fetchMock)).toEqual({ bowlPoolId: 'bp-1', action: 'remove_entry', entryId: 'ey-1' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('removing one of two entries has no only-entry sentence', () => {
+    card([two])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Manage' })[0])
+    fireEvent.click(within(dlg()).getAllByRole('button', { name: 'Remove' })[1])
+    expect(within(dlg()).getByText(/Remove “Sam B”\?/)).toBeInTheDocument()
+    expect(within(dlg()).queryByText(/only entry/)).not.toBeInTheDocument()
+  })
+
+  it('a disabled person has a Disabled tag and Enable link', async () => {
+    const fetchMock = mockFetch()
+    card([off])
+    expect(screen.getAllByText('Disabled').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Manage' })[0])
+    expect(within(dlg()).getByText("Disabled: the private link stops working and this email can't add entries. The entries stay in the pool.")).toBeInTheDocument()
+    fireEvent.click(within(dlg()).getByRole('button', { name: 'Enable link' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(lastBody(fetchMock)).toEqual({ bowlPoolId: 'bp-1', action: 'set_active', entrantId: 'en-3', active: true })
+  })
+
+  it('an active person offers Disable link', async () => {
+    const fetchMock = mockFetch()
+    card([pat])
+    expect(screen.queryByText('Disabled')).not.toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Manage' })[0])
+    fireEvent.click(within(dlg()).getByRole('button', { name: 'Disable link' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(lastBody(fetchMock)).toMatchObject({ action: 'set_active', active: false })
   })
 })

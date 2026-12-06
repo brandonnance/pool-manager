@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { confirmationStatus } from '@/lib/bowl/emails'
+import { EntrantManageDialog } from './entrant-manage-dialog'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
 import type { BowlDashboardData } from '@/lib/data/bowl'
 
@@ -78,11 +79,17 @@ function ResendButton({ busyId, id, onResend }: { busyId: string | null; id: str
   )
 }
 
-/** Who has entered, whether their confirmation email went out, and a Resend button. */
+function DisabledTag() {
+  return <span className="ml-2 rounded-sm border border-rule px-1.5 py-0.5 text-xs font-semibold text-ink-muted">Disabled</span>
+}
+
+/** Who has entered, whether their confirmation email went out, Resend, and Manage for repairs. */
 export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [unsentOnly, setUnsentOnly] = useState(false)
+  const [managingId, setManagingId] = useState<string | null>(null)
+  const managing = entrants.find(e => e.id === managingId) ?? null
 
   const shown = unsentOnly ? entrants.filter(e => confirmationStatus(e) !== 'sent') : entrants
 
@@ -143,12 +150,13 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
                     <TableBody>
                       {shown.map(e => (
                         <TableRow key={e.id}>
-                          <TableCell className="font-semibold">{e.name}</TableCell>
+                          <TableCell className="font-semibold">{e.name}{!e.active && <DisabledTag />}</TableCell>
                           <TableCell>{e.email}</TableCell>
                           <TableCell className="text-right">{e.entryCount}</TableCell>
                           <TableCell><Confirmation entrant={e} /></TableCell>
-                          <TableCell className="text-right">
+                          <TableCell className="space-x-2 text-right whitespace-nowrap">
                             <ResendButton busyId={busyId} id={e.id} onResend={resend} />
+                            <Button variant="outline" onClick={() => setManagingId(e.id)}>Manage</Button>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -159,12 +167,15 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
                   {shown.map(e => (
                     <li key={e.id} className="space-y-1 py-3">
                       <div className="flex items-baseline justify-between gap-3">
-                        <p className="min-w-0 font-semibold">{e.name}</p>
+                        <p className="min-w-0 font-semibold">{e.name}{!e.active && <DisabledTag />}</p>
                         <p className="shrink-0 text-ink-muted">{e.entryCount} {e.entryCount === 1 ? 'entry' : 'entries'}</p>
                       </div>
                       <p className="break-all">{e.email}</p>
                       <div><Confirmation entrant={e} /></div>
-                      <div className="pt-1"><ResendButton busyId={busyId} id={e.id} onResend={resend} /></div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <ResendButton busyId={busyId} id={e.id} onResend={resend} />
+                        <Button variant="outline" onClick={() => setManagingId(e.id)}>Manage</Button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -173,7 +184,9 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
           </>
         )}
 
-        <p className="text-xs text-ink-muted">Fixing an email, removing an entry and disabling a person arrive Wednesday.</p>
+        {managing && (
+          <EntrantManageDialog key={managing.id} bowlPoolId={bowlPoolId} entrant={managing} onClose={() => setManagingId(null)} />
+        )}
       </CardContent>
     </Card>
   )

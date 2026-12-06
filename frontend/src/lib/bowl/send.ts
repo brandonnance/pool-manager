@@ -2,10 +2,16 @@
  * Sends the Bowl Buster confirmation. Server-only. The entrant's email and private token are
  * read here and nowhere else: callers pass the entrant id, never the token.
  */
+import { randomBytes } from 'node:crypto'
 import { Resend } from 'resend'
 import { FROM } from '@/lib/desperation/emails'
 import { bowlEntryUrl, confirmationEmail, type ConfirmationEmailInput } from './emails'
 import { errorMessage, type Admin } from './server'
+
+/** A new private-link token, in the format the database default makes (48 hex characters). */
+export function newAccessToken(): string {
+  return randomBytes(24).toString('hex')
+}
 
 /** Longest the confirmation waits for the email provider before it counts as a failed send. */
 export const EMAIL_SEND_TIMEOUT_MS = 8_000

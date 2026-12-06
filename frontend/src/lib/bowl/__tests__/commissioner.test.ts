@@ -4,6 +4,7 @@ import { requireBowlCommissioner, type Admin } from '../server'
 import { pool } from './helpers'
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }))
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }))
 
 type Row = Record<string, unknown>
 
@@ -105,5 +106,45 @@ describe('requireBowlCommissioner', () => {
   it('allows a super admin with no membership at all', async () => {
     signIn(ME, { profile: { is_super_admin: true } })
     expect(await check()).toMatchObject({ ok: true, userId: ME })
+  })
+})
+
+describe('getBowlData entrants', () => {
+  it('returns each person\'s entries oldest first', async () => {
+    const { createAdminClient } = await import('@/lib/supabase/admin')
+    const { getBowlData } = await import('@/lib/data/bowl')
+    const rows: Record<string, unknown> = {
+      bowl_pools: { id: 'bp-1' },
+      pools: { status: 'open' },
+      bowl_games: [],
+      bowl_entrants: [
+        { id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, confirmation_sent_at: null, confirmation_error: null, created_at: 'x' },
+        { id: 'en-2', name: 'Sam', email: 'sam@example.com', active: false, confirmation_sent_at: null, confirmation_error: null, created_at: 'y' },
+      ],
+      bowl_entries: [
+        { id: 'e3', entrant_id: 'en-1', entry_name: 'Third', submitted_at: '2026-12-03T00:00:00Z' },
+        { id: 'e1', entrant_id: 'en-1', entry_name: 'First', submitted_at: '2026-12-01T00:00:00Z' },
+        { id: 'e2', entrant_id: 'en-1', entry_name: 'Second', submitted_at: '2026-12-02T00:00:00Z' },
+        { id: 'e4', entrant_id: 'en-2', entry_name: 'Sam One', submitted_at: '2026-12-02T00:00:00Z' },
+      ],
+    }
+    vi.mocked(createAdminClient).mockReturnValue({
+      from: (table: string) => {
+        const b: Record<string, unknown> = {
+          select: () => b, eq: () => b, order: () => b,
+          single: async () => ({ data: rows[table], error: null }),
+          maybeSingle: async () => ({ data: rows[table], error: null }),
+          then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows[table], error: null }).then(resolve),
+        }
+        return b
+      },
+    } as never)
+    const data = await getBowlData('pool-1')
+    expect(data!.entryCount).toBe(4)
+    expect(data!.entrants[0].entries).toEqual([
+      { id: 'e1', entryName: 'First' }, { id: 'e2', entryName: 'Second' }, { id: 'e3', entryName: 'Third' },
+    ])
+    expect(data!.entrants[0].entryCount).toBe(3)
+    expect(data!.entrants[1].entries).toEqual([{ id: 'e4', entryName: 'Sam One' }])
   })
 })

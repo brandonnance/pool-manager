@@ -12,6 +12,7 @@ export interface BowlDashboardData {
   entryCount: number
   entrants: Array<{
     id: string; name: string; email: string; active: boolean; entryCount: number
+    entries: Array<{ id: string; entryName: string }> // oldest first
     confirmation_sent_at: string | null; confirmation_error: string | null; created_at: string
   }>
 }
@@ -33,21 +34,29 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
       .select('id, name, email, active, confirmation_sent_at, confirmation_error, created_at')
       .eq('bowl_pool_id', bowlPool.id)
       .order('created_at'),
-    admin.from('bowl_entries').select('entrant_id').eq('bowl_pool_id', bowlPool.id),
+    admin.from('bowl_entries').select('id, entrant_id, entry_name, submitted_at').eq('bowl_pool_id', bowlPool.id).order('submitted_at'),
   ])
   if (poolRes.error) fail('pool status', poolRes.error)
   if (gamesRes.error) fail('games', gamesRes.error)
   if (entrantsRes.error) fail('entrants', entrantsRes.error)
   if (entriesRes.error) fail('entries', entriesRes.error)
 
-  const perEntrant = new Map<string, number>()
-  for (const e of entriesRes.data ?? []) perEntrant.set(e.entrant_id, (perEntrant.get(e.entrant_id) ?? 0) + 1)
+  const perEntrant = new Map<string, Array<{ id: string; entryName: string }>>()
+  const oldestFirst = [...(entriesRes.data ?? [])].sort((a, b) => (a.submitted_at < b.submitted_at ? -1 : a.submitted_at > b.submitted_at ? 1 : 0))
+  for (const e of oldestFirst) {
+    const list = perEntrant.get(e.entrant_id) ?? []
+    list.push({ id: e.id, entryName: e.entry_name })
+    perEntrant.set(e.entrant_id, list)
+  }
 
   return {
     bowlPool,
     poolStatus: poolRes.data.status,
     games: gamesRes.data ?? [],
     entryCount: entriesRes.data?.length ?? 0,
-    entrants: (entrantsRes.data ?? []).map(e => ({ ...e, entryCount: perEntrant.get(e.id) ?? 0 })),
+    entrants: (entrantsRes.data ?? []).map(e => {
+      const entries = perEntrant.get(e.id) ?? []
+      return { ...e, entryCount: entries.length, entries }
+    }),
   }
 }

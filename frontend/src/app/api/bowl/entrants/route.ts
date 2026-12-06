@@ -5,17 +5,60 @@
  *
  * @request_body
  * - bowlPoolId: string
- * - action: 'resend'   entrantId: string  (re-sends the confirmation for their most recent entry;
- *                      429 if one went out under a minute ago)
+ * - action: 'resend'          entrantId  (re-sends the confirmation for their most recent entry;
+ *                             429 if one went out under a minute ago)
+ * - action: 'update_entrant'  entrantId, name?, email?  (an email change makes a new private link and
+ *                             emails it to the new address; 409 if another person here has that email)
+ * - action: 'remove_entry'    entryId  (the person goes too when it was their only entry)
+ * - action: 'set_active'      entrantId, active: boolean  (turns a person's private link off or on)
  *
  * The private link is only ever emailed: this response says whether the send worked and nothing else.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { errorMessage, requireBowlCommissioner } from '@/lib/bowl/server'
+import { errorMessage, requireBowlCommissioner, type Admin, type BowlCommissionerCheck } from '@/lib/bowl/server'
 import { buildConfirmationInput, canResendNow } from '@/lib/bowl/emails'
-import { sendConfirmation } from '@/lib/bowl/send'
+import { newAccessToken, sendConfirmation } from '@/lib/bowl/send'
+import { EMAIL_IN_USE_ERROR, planEntrantUpdate } from '@/lib/bowl/entrant-admin'
 import { buildSheet } from '@/lib/bowl/entry-rules'
+
+type Commissioner = Extract<BowlCommissionerCheck, { ok: true }>
+type SendResult = { ok: true; emailed: boolean } | { ok: false; status: number; error: string }
+
+/**
+ * Email the confirmation for a person's most recent entry and record the outcome (sendConfirmation
+ * stamps or stores the error). The person has already been checked to belong to this pool.
+ */
+async function sendLatestConfirmation(admin: Admin, auth: Commissioner, bowlPoolId: string, entrantId: string): Promise<SendResult> {
+  const { data: entry, error: entryErr } = await admin
+    .from('bowl_entries')
+    .select('id, entry_name, tiebreaker')
+    .eq('entrant_id', entrantId)
+    .order('submitted_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (entryErr) return { ok: false, status: 500, error: errorMessage(entryErr) }
+  if (!entry) return { ok: false, status: 404, error: 'This person has no entries.' }
+
+  const [picksRes, gamesRes] = await Promise.all([
+    admin.from('bowl_picks').select('game_id, team_id').eq('entry_id', entry.id),
+    admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId),
+  ])
+  if (picksRes.error) return { ok: false, status: 500, error: errorMessage(picksRes.error) }
+  if (gamesRes.error) return { ok: false, status: 500, error: errorMessage(gamesRes.error) }
+
+  const sheet = buildSheet(auth.bowlPool, auth.pool.name, gamesRes.data ?? [], 0)
+  const input = buildConfirmationInput({
+    sheet,
+    entryName: entry.entry_name,
+    tiebreaker: entry.tiebreaker,
+    picks: (picksRes.data ?? []).map(p => ({ gameId: p.game_id, teamId: p.team_id })),
+  })
+  const emailed = await sendConfirmation(admin, entrantId, input, auth.bowlPool.public_slug)
+  return { ok: true, emailed }
+}
+
+const fail = (status: number, error: string) => NextResponse.json({ error }, { status })
 
 /** The email alone may wait 8 seconds; a sent email must not turn into a timeout. */
 export const maxDuration = 30
@@ -26,7 +69,7 @@ export async function POST(request: NextRequest) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
     }
-    const { bowlPoolId: rawPool, action, entrantId: rawEntrant } = body as Record<string, unknown>
+    const { bowlPoolId: rawPool, action, entrantId: rawEntrant, entryId: rawEntry } = body as Record<string, unknown>
     const bowlPoolId = typeof rawPool === 'string' ? rawPool : ''
     if (!bowlPoolId) return NextResponse.json({ error: 'bowlPoolId required' }, { status: 400 })
 
@@ -34,50 +77,81 @@ export async function POST(request: NextRequest) {
     const auth = await requireBowlCommissioner(admin, bowlPoolId)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
-    if (action !== 'resend') return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
     const entrantId = typeof rawEntrant === 'string' ? rawEntrant : ''
-    if (!entrantId) return NextResponse.json({ error: 'entrantId required' }, { status: 400 })
 
-    // The token and address are not selected here: sendConfirmation alone reads them.
+    if (action === 'remove_entry') {
+      const entryId = typeof rawEntry === 'string' ? rawEntry : ''
+      if (!entryId) return fail(400, 'entryId required')
+      const { data: entry, error: findErr } = await admin
+        .from('bowl_entries').select('id, entrant_id').eq('id', entryId).eq('bowl_pool_id', bowlPoolId).maybeSingle()
+      if (findErr) return fail(500, errorMessage(findErr))
+      if (!entry) return fail(404, 'Entry not found.')
+
+      // The picks go with the entry by cascade.
+      const { error: delErr } = await admin.from('bowl_entries').delete().eq('id', entry.id).eq('bowl_pool_id', bowlPoolId)
+      if (delErr) return fail(500, errorMessage(delErr))
+
+      const { count, error: countErr } = await admin
+        .from('bowl_entries').select('id', { count: 'exact', head: true }).eq('entrant_id', entry.entrant_id).eq('bowl_pool_id', bowlPoolId)
+      // Only a count of exactly 0 removes the person; an unknown count keeps them.
+      if (countErr || count !== 0) return NextResponse.json({ success: true, removedPerson: false })
+      const { error: personErr } = await admin.from('bowl_entrants').delete().eq('id', entry.entrant_id).eq('bowl_pool_id', bowlPoolId)
+      if (personErr) return fail(500, errorMessage(personErr))
+      return NextResponse.json({ success: true, removedPerson: true })
+    }
+
+    if (action !== 'resend' && action !== 'update_entrant' && action !== 'set_active') return fail(400, 'Unknown action')
+    if (!entrantId) return fail(400, 'entrantId required')
+    const rawActive = (body as Record<string, unknown>).active
+    const active = typeof rawActive === 'boolean' ? rawActive : null
+    if (action === 'set_active' && active === null) return fail(400, 'active must be true or false')
+
+    // The token is not selected here: sendConfirmation alone reads it.
     const { data: entrant, error: entrantErr } = await admin
       .from('bowl_entrants')
-      .select('id, confirmation_sent_at')
+      .select('id, name, email, confirmation_sent_at')
       .eq('id', entrantId)
       .eq('bowl_pool_id', bowlPoolId)
       .maybeSingle()
-    if (entrantErr) return NextResponse.json({ error: errorMessage(entrantErr) }, { status: 500 })
-    if (!entrant) return NextResponse.json({ error: 'Entrant not found.' }, { status: 404 })
+    if (entrantErr) return fail(500, errorMessage(entrantErr))
+    if (!entrant) return fail(404, 'Entrant not found.')
 
-    if (!canResendNow(entrant.confirmation_sent_at, new Date())) {
-      return NextResponse.json({ error: 'Just sent. Wait a minute before sending again.' }, { status: 429 })
+    if (action === 'set_active' && active !== null) {
+      const { error } = await admin.from('bowl_entrants').update({ active }).eq('id', entrantId).eq('bowl_pool_id', bowlPoolId)
+      if (error) return fail(500, errorMessage(error))
+      return NextResponse.json({ success: true })
     }
 
-    const { data: entry, error: entryErr } = await admin
-      .from('bowl_entries')
-      .select('id, entry_name, tiebreaker')
-      .eq('entrant_id', entrantId)
-      .order('submitted_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    if (entryErr) return NextResponse.json({ error: errorMessage(entryErr) }, { status: 500 })
-    if (!entry) return NextResponse.json({ error: 'This person has no entries.' }, { status: 404 })
+    if (action === 'update_entrant') {
+      const { name, email } = body as Record<string, unknown>
+      const plan = planEntrantUpdate(entrant, { name, email })
+      if (!plan.ok) return fail(plan.status, plan.error)
+      if (Object.keys(plan.patch).length === 0) return NextResponse.json({ success: true, emailed: null })
 
-    const [picksRes, gamesRes] = await Promise.all([
-      admin.from('bowl_picks').select('game_id, team_id').eq('entry_id', entry.id),
-      admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId),
-    ])
-    if (picksRes.error) return NextResponse.json({ error: errorMessage(picksRes.error) }, { status: 500 })
-    if (gamesRes.error) return NextResponse.json({ error: errorMessage(gamesRes.error) }, { status: 500 })
+      const { error } = await admin
+        .from('bowl_entrants')
+        .update(plan.emailChanged
+          ? { ...plan.patch, access_token: newAccessToken(), confirmation_sent_at: null, confirmation_error: null }
+          : plan.patch)
+        .eq('id', entrantId)
+        .eq('bowl_pool_id', bowlPoolId)
+      if (error) {
+        if (error.code === '23505') return fail(409, EMAIL_IN_USE_ERROR)
+        return fail(500, errorMessage(error))
+      }
+      if (!plan.emailChanged) return NextResponse.json({ success: true, emailed: null })
 
-    const sheet = buildSheet(auth.bowlPool, auth.pool.name, gamesRes.data ?? [], 0)
-    const input = buildConfirmationInput({
-      sheet,
-      entryName: entry.entry_name,
-      tiebreaker: entry.tiebreaker,
-      picks: (picksRes.data ?? []).map(p => ({ gameId: p.game_id, teamId: p.team_id })),
-    })
-    const emailed = await sendConfirmation(admin, entrantId, input, auth.bowlPool.public_slug)
-    return NextResponse.json({ success: true, emailed })
+      // The change is saved; a failed send is reported as emailed: false (the commissioner can press Resend).
+      const sent = await sendLatestConfirmation(admin, auth, bowlPoolId, entrantId)
+      return NextResponse.json({ success: true, emailed: sent.ok ? sent.emailed : false })
+    }
+
+    if (!canResendNow(entrant.confirmation_sent_at, new Date())) {
+      return fail(429, 'Just sent. Wait a minute before sending again.')
+    }
+    const sent = await sendLatestConfirmation(admin, auth, bowlPoolId, entrantId)
+    if (!sent.ok) return fail(sent.status, sent.error)
+    return NextResponse.json({ success: true, emailed: sent.emailed })
   } catch (error) {
     console.error('[bowl/entrants]', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

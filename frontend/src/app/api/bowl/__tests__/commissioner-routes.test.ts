@@ -6,6 +6,7 @@ import { sendConfirmation } from '@/lib/bowl/send'
 import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import { POST as syncPOST, maxDuration as syncMaxDuration } from '../sync/route'
 import { POST as settingsPOST } from '../settings/route'
+import { EMAIL_IN_USE_ERROR } from '@/lib/bowl/entrant-admin'
 import { POST as entrantsPOST, maxDuration as entrantsMaxDuration } from '../entrants/route'
 
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }))
@@ -14,7 +15,10 @@ vi.mock('@/lib/bowl/server', async importOriginal => ({
   requireBowlCommissioner: vi.fn(),
   syncBowlPool: vi.fn(),
 }))
-vi.mock('@/lib/bowl/send', () => ({ sendConfirmation: vi.fn() }))
+vi.mock('@/lib/bowl/send', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/bowl/send')>()),
+  sendConfirmation: vi.fn(),
+}))
 
 const check = vi.mocked(requireBowlCommissioner)
 const sync = vi.mocked(syncBowlPool)
@@ -56,6 +60,9 @@ const requests: Array<[string, (r: NextRequest) => Promise<Response>, string, Re
   ['settings close_entries', settingsPOST, '/api/bowl/settings', { action: 'close_entries' }],
   ['settings set_allow_edits', settingsPOST, '/api/bowl/settings', { action: 'set_allow_edits', value: true }],
   ['entrants resend', entrantsPOST, '/api/bowl/entrants', { action: 'resend', entrantId: 'en-1' }],
+  ['entrants update_entrant', entrantsPOST, '/api/bowl/entrants', { action: 'update_entrant', entrantId: 'en-1', email: 'new@example.com' }],
+  ['entrants remove_entry', entrantsPOST, '/api/bowl/entrants', { action: 'remove_entry', entryId: 'ey-1' }],
+  ['entrants set_active', entrantsPOST, '/api/bowl/entrants', { action: 'set_active', entrantId: 'en-1', active: false }],
 ]
 
 describe('commissioner routes check first and write nothing when refused', () => {
@@ -357,6 +364,219 @@ describe('POST /api/bowl/settings: games with entries in', () => {
     const res = await run(fake, { action: 'set_included', gameId: 'g-1', included: false }, { ...pool25, lock_at: '2020-01-01T00:00:00.000Z' })
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'The pool is locked. Void the game instead.' })
+    expect(fake.calls).toEqual([])
+  })
+})
+
+/** Records every query on the entrant tables in order, with its filters. */
+type ECall = { op: 'select' | 'update' | 'delete'; table: string; values?: unknown; where: Record<string, unknown> }
+function entrantAdmin(opts: {
+  entrant?: Record<string, unknown> | null
+  entry?: Record<string, unknown> | null
+  latestEntry?: Record<string, unknown> | null
+  remaining?: number | null
+  updateError?: { code?: string; message: string } | null
+} = {}) {
+  const calls: ECall[] = []
+  const has = <K extends keyof typeof opts>(k: K, dflt: unknown) => (k in opts ? opts[k] : dflt)
+  return {
+    calls,
+    from(table: string) {
+      let op: ECall['op'] = 'select'
+      let values: unknown
+      let head = false
+      const where: Record<string, unknown> = {}
+      const b = {
+        select(_cols?: string, o?: { head?: boolean }) { head = !!o?.head; return b },
+        update(v: unknown) { op = 'update'; values = v; return b },
+        delete() { op = 'delete'; return b },
+        eq(col: string, val: unknown) { where[col] = val; return b },
+        order() { return b },
+        limit() { return b },
+        maybeSingle: async () => {
+          calls.push({ op, table, where })
+          if (table === 'bowl_entrants') return { data: has('entrant', { id: 'en-1', name: 'Pat', email: 'pat@example.com', confirmation_sent_at: null }), error: null }
+          if (where.entrant_id) return { data: has('latestEntry', { id: 'ey-9', entry_name: 'Pat Picks', tiebreaker: 52 }), error: null }
+          return { data: has('entry', { id: 'ey-1', entrant_id: 'en-1' }), error: null }
+        },
+        then(resolve: (v: unknown) => unknown) {
+          let res: Record<string, unknown>
+          if (op === 'select') {
+            calls.push({ op, table, where })
+            if (table === 'bowl_entries' && head) res = { count: has('remaining', 1), error: null }
+            else res = { data: table === 'bowl_games' ? rows2025 : [], error: null }
+          } else {
+            calls.push({ op, table, ...(op === 'update' ? { values } : {}), where })
+            res = { error: op === 'update' && table === 'bowl_entrants' ? has('updateError', null) : null }
+          }
+          return Promise.resolve(res).then(resolve)
+        },
+      }
+      return b
+    },
+  }
+}
+
+describe('POST /api/bowl/entrants update_entrant', () => {
+  const run = async (fake: ReturnType<typeof entrantAdmin>, body: Record<string, unknown>) => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce(allowed)
+    return entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', action: 'update_entrant', entrantId: 'en-1', ...body }))
+  }
+  const updates = (fake: ReturnType<typeof entrantAdmin>) => fake.calls.filter(c => c.op === 'update')
+
+  it('an email change writes one update with the email, a new token and cleared confirmation, then sends once', async () => {
+    const fake = entrantAdmin()
+    send.mockResolvedValueOnce(true)
+    const res = await run(fake, { email: ' New@Example.com ' })
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    expect(JSON.parse(text)).toEqual({ success: true, emailed: true })
+    const ups = updates(fake)
+    expect(ups).toHaveLength(1)
+    expect(ups[0]).toEqual({
+      op: 'update', table: 'bowl_entrants',
+      values: { email: 'new@example.com', access_token: expect.stringMatching(/^[a-f0-9]{48}$/), confirmation_sent_at: null, confirmation_error: null },
+      where: { id: 'en-1', bowl_pool_id: 'bp-1' },
+    })
+    const token = (ups[0].values as { access_token: string }).access_token
+    expect(text).not.toContain(token)
+    expect(token).not.toBe('f'.repeat(48))
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith(fake, 'en-1', expect.objectContaining({ entryName: 'Pat Picks' }), pool25.public_slug)
+    // the send came after the update
+    const order = fake.calls.map(c => `${c.op} ${c.table}`)
+    expect(order.indexOf('update bowl_entrants')).toBeLessThan(order.lastIndexOf('select bowl_games'))
+  })
+  it('a new name and email go in the same single update', async () => {
+    const fake = entrantAdmin()
+    send.mockResolvedValueOnce(true)
+    await run(fake, { name: ' Patricia ', email: 'new@example.com' })
+    expect(updates(fake)).toHaveLength(1)
+    expect(updates(fake)[0].values).toEqual({
+      name: 'Patricia', email: 'new@example.com', access_token: expect.any(String), confirmation_sent_at: null, confirmation_error: null,
+    })
+  })
+  it('a name-only change writes only the name and sends nothing', async () => {
+    const fake = entrantAdmin()
+    const res = await run(fake, { name: 'Patricia' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, emailed: null })
+    expect(updates(fake)).toEqual([{ op: 'update', table: 'bowl_entrants', values: { name: 'Patricia' }, where: { id: 'en-1', bowl_pool_id: 'bp-1' } }])
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('an unchanged email and name is a no-op', async () => {
+    const fake = entrantAdmin()
+    const res = await run(fake, { name: 'Pat', email: 'PAT@example.com' })
+    expect(await res.json()).toEqual({ success: true, emailed: null })
+    expect(updates(fake)).toEqual([])
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('an email another person in the pool has is 409 with nothing sent', async () => {
+    const fake = entrantAdmin({ updateError: { code: '23505', message: 'duplicate key' } })
+    const res = await run(fake, { email: 'taken@example.com' })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: EMAIL_IN_USE_ERROR })
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('a bad email or name is 400 with nothing written', async () => {
+    const fake = entrantAdmin()
+    const a = await run(fake, { email: 'nope' })
+    expect(a.status).toBe(400)
+    expect(await a.json()).toEqual({ error: "That doesn't look like an email address." })
+    const b = await run(fake, { name: '' })
+    expect(b.status).toBe(400)
+    expect(updates(fake)).toEqual([])
+  })
+  it('a person not in this pool is 404 with nothing written', async () => {
+    const fake = entrantAdmin({ entrant: null })
+    const res = await run(fake, { email: 'new@example.com' })
+    expect(res.status).toBe(404)
+    expect(updates(fake)).toEqual([])
+    expect(fake.calls[0].where).toEqual({ id: 'en-1', bowl_pool_id: 'bp-1' })
+  })
+  it('a failed send after the change still answers 200 with emailed false', async () => {
+    const fake = entrantAdmin()
+    send.mockResolvedValueOnce(false)
+    const res = await run(fake, { email: 'new@example.com' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, emailed: false })
+  })
+  it('sends even when the last confirmation went out seconds ago (no cooldown)', async () => {
+    const fake = entrantAdmin({ entrant: { id: 'en-1', name: 'Pat', email: 'pat@example.com', confirmation_sent_at: new Date().toISOString() } })
+    send.mockResolvedValueOnce(true)
+    const res = await run(fake, { email: 'new@example.com' })
+    expect(await res.json()).toEqual({ success: true, emailed: true })
+  })
+})
+
+describe('POST /api/bowl/entrants remove_entry', () => {
+  const run = async (fake: ReturnType<typeof entrantAdmin>, entryId = 'ey-1') => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce(allowed)
+    return entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', action: 'remove_entry', entryId }))
+  }
+  const deletes = (fake: ReturnType<typeof entrantAdmin>) => fake.calls.filter(c => c.op === 'delete')
+
+  it('keeps the person when they have another entry', async () => {
+    const fake = entrantAdmin({ remaining: 1 })
+    const res = await run(fake)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, removedPerson: false })
+    expect(deletes(fake)).toEqual([{ op: 'delete', table: 'bowl_entries', where: { id: 'ey-1', bowl_pool_id: 'bp-1' } }])
+  })
+  it('deletes the person after their only entry, entry first', async () => {
+    const fake = entrantAdmin({ remaining: 0 })
+    const res = await run(fake)
+    expect(await res.json()).toEqual({ success: true, removedPerson: true })
+    expect(deletes(fake)).toEqual([
+      { op: 'delete', table: 'bowl_entries', where: { id: 'ey-1', bowl_pool_id: 'bp-1' } },
+      { op: 'delete', table: 'bowl_entrants', where: { id: 'en-1', bowl_pool_id: 'bp-1' } },
+    ])
+    const count = fake.calls.find(c => c.op === 'select' && c.table === 'bowl_entries' && c.where.entrant_id)
+    expect(count?.where).toEqual({ entrant_id: 'en-1', bowl_pool_id: 'bp-1' })
+  })
+  it('does not delete the person when the count is unknown', async () => {
+    const fake = entrantAdmin({ remaining: null })
+    const res = await run(fake)
+    expect(await res.json()).toEqual({ success: true, removedPerson: false })
+    expect(deletes(fake).map(c => c.table)).toEqual(['bowl_entries'])
+  })
+  it('an entry not in this pool is 404 and deletes nothing', async () => {
+    const fake = entrantAdmin({ entry: null })
+    const res = await run(fake, 'ey-other')
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'Entry not found.' })
+    expect(deletes(fake)).toEqual([])
+    expect(fake.calls[0].where).toEqual({ id: 'ey-other', bowl_pool_id: 'bp-1' })
+  })
+})
+
+describe('POST /api/bowl/entrants set_active', () => {
+  const run = async (fake: ReturnType<typeof entrantAdmin>, body: Record<string, unknown> = { active: false }) => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce(allowed)
+    return entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', action: 'set_active', entrantId: 'en-1', ...body }))
+  }
+  it('updates only active, filtered on the person and the pool', async () => {
+    const fake = entrantAdmin()
+    const res = await run(fake)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true })
+    expect(fake.calls.filter(c => c.op === 'update')).toEqual([
+      { op: 'update', table: 'bowl_entrants', values: { active: false }, where: { id: 'en-1', bowl_pool_id: 'bp-1' } },
+    ])
+  })
+  it('is 404 for a person not in this pool, with no update', async () => {
+    const fake = entrantAdmin({ entrant: null })
+    const res = await run(fake)
+    expect(res.status).toBe(404)
+    expect(fake.calls.filter(c => c.op === 'update')).toEqual([])
+  })
+  it('is 400 when active is not a boolean', async () => {
+    const fake = entrantAdmin()
+    const res = await run(fake, { active: 'no' })
+    expect(res.status).toBe(400)
     expect(fake.calls).toEqual([])
   })
 })
