@@ -1,12 +1,16 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Loader2, Send } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { confirmationStatus } from '@/lib/bowl/emails'
@@ -20,7 +24,12 @@ interface Props {
   bowlPoolId: string
   entryCount: number
   entrants: Entrant[]
+  owed: BowlDashboardData['owed']
 }
+
+type NoticeMode = 'new' | 'all'
+interface NoticeReply { error?: string; sent?: number; failed?: number; remaining?: number; skipped?: number; quota?: boolean; last?: string | null }
+interface RunResult { failed: number; skipped: number; quota: boolean; error: string | null }
 
 /** "Sat, Dec 12, 11:00 AM CT" */
 function fmtCT(iso: string): string {
@@ -35,9 +44,9 @@ function fmtCT(iso: string): string {
  * No hover handlers: a phone sends a mouse-enter just before the tap's click, so the tap would
  * open it and then toggle it straight shut.
  */
-function NotSent({ error }: { error: string | null }) {
+function NotSent({ error, text = 'Email not sent' }: { error: string | null; text?: string }) {
   const [open, setOpen] = useState(false)
-  const label = <span className="font-semibold text-stamp">Email not sent</span>
+  const label = <span className="font-semibold text-stamp">{text}</span>
   if (!error) return label
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -45,7 +54,7 @@ function NotSent({ error }: { error: string | null }) {
         <button
           type="button"
           className="-mx-2 inline-flex min-h-11 items-center rounded-sm px-2 underline decoration-dotted underline-offset-4 md:min-h-9"
-          aria-label="Email not sent. Show why"
+          aria-label={`${text}. Show why`}
         >
           {label}
         </button>
@@ -70,6 +79,17 @@ function Confirmation({ entrant: e }: { entrant: Entrant }) {
   )
 }
 
+/** What a person still owes, and a failed notice while they do. */
+function Owes({ entrant: e }: { entrant: Entrant }) {
+  if (e.owes === 0) return null
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 text-xs font-semibold">
+      <span>Owes {e.owes}</span>
+      {e.repick_notice_error && <NotSent error={e.repick_notice_error} text="Notice not sent" />}
+    </p>
+  )
+}
+
 function ResendButton({ busyId, id, onResend }: { busyId: string | null; id: string; onResend: (id: string) => void }) {
   return (
     <Button variant="outline" disabled={busyId !== null} onClick={() => onResend(id)}>
@@ -84,14 +104,63 @@ function DisabledTag() {
 }
 
 /** Who has entered, whether their confirmation email went out, Resend, and Manage for repairs. */
-export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
+export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Props) {
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [unsentOnly, setUnsentOnly] = useState(false)
+  const [owesOnly, setOwesOnly] = useState(false)
   const [managingId, setManagingId] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<NoticeMode | null>(null)
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const [result, setResult] = useState<RunResult | null>(null)
+  const running = useRef(false)
   const managing = entrants.find(e => e.id === managingId) ?? null
 
-  const shown = unsentOnly ? entrants.filter(e => confirmationStatus(e) !== 'sent') : entrants
+  const anyOwes = entrants.some(e => e.owes > 0)
+  const shown = entrants.filter(e => (!unsentOnly || confirmationStatus(e) !== 'sent') && (!owesOnly || e.owes > 0))
+  const reminderCount = owed.people - owed.skipped
+  const totalFor = (mode: NoticeMode) => (mode === 'new' ? owed.notEmailed : reminderCount)
+
+  /** Send the notices a batch at a time, each call carrying on after the last person the one before reached. */
+  const sendNotices = async (mode: NoticeMode) => {
+    if (running.current) return
+    running.current = true
+    const total = totalFor(mode)
+    let done = 0
+    let failed = 0
+    let skipped = 0
+    let quota = false
+    let error: string | null = null
+    setResult(null)
+    setProgress({ done: 0, total })
+    try {
+      let after: string | null = null
+      for (;;) {
+        const res: Response = await fetch('/api/bowl/entrants', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bowlPoolId, action: 'notify_repick', mode, ...(after === null ? {} : { after }) }),
+        })
+        const data: NoticeReply = await res.json().catch(() => ({}))
+        if (!res.ok) { error = data.error ?? 'Could not send the emails'; break }
+        const sent = data.sent ?? 0
+        done += sent + (data.failed ?? 0)
+        failed += data.failed ?? 0
+        skipped = data.skipped ?? 0
+        quota = data.quota === true
+        setProgress({ done, total })
+        if (!((data.remaining ?? 0) > 0 && sent > 0 && !quota) || typeof data.last !== 'string') break
+        after = data.last
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Could not send the emails'
+    } finally {
+      running.current = false
+      setProgress(null)
+      setResult({ failed, skipped, quota, error })
+      router.refresh()
+    }
+  }
 
   const resend = async (entrantId: string) => {
     setBusyId(entrantId)
@@ -124,6 +193,37 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
           <span className="text-ink-muted"> from {entrants.length} {entrants.length === 1 ? 'person' : 'people'}</span>
         </p>
 
+        {owed.people > 0 && (
+          <div className="space-y-2">
+            <p className="font-semibold">
+              {owed.people} {owed.people === 1 ? 'person owes' : 'people owe'} a pick ({owed.entries} {owed.entries === 1 ? 'entry' : 'entries'}).
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {owed.notEmailed > 0 && (
+                <Button disabled={progress !== null} onClick={() => setConfirming('new')}>Email them ({owed.notEmailed})</Button>
+              )}
+              {reminderCount > 0 && (
+                <Button variant="outline" disabled={progress !== null} onClick={() => setConfirming('all')}>
+                  Remind everyone who still owes ({owed.people})
+                </Button>
+              )}
+            </div>
+            {progress && (
+              <p role="status" className="flex items-center gap-2 text-ink-muted">
+                <Loader2 className="size-4 animate-spin" />Emailed {progress.done} of {progress.total}…
+              </p>
+            )}
+            {result && (
+              <div role="status" className="space-y-1">
+                {result.error && <p className="text-stamp">{result.error}</p>}
+                {result.quota && <p>The email service&apos;s daily limit is used up. The rest can go tomorrow.</p>}
+                {result.failed > 0 && <p>{result.failed} could not be sent. See “Notice not sent” on their rows.</p>}
+                {result.skipped > 0 && <p>{result.skipped} skipped: their confirmation email never went out. Fix the email first.</p>}
+              </div>
+            )}
+          </div>
+        )}
+
         {entrants.length === 0 ? (
           <p className="text-ink-muted">No entries yet.</p>
         ) : (
@@ -132,8 +232,14 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
               <span>Email not sent only</span>
               <Switch checked={unsentOnly} onCheckedChange={setUnsentOnly} />
             </label>
+            {(anyOwes || owesOnly) && (
+              <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
+                <span>Owes a pick</span>
+                <Switch checked={owesOnly} onCheckedChange={setOwesOnly} />
+              </label>
+            )}
             {shown.length === 0 ? (
-              <p className="text-ink-muted">Every confirmation email has gone out.</p>
+              <p className="text-ink-muted">{owesOnly ? 'Nobody owes a pick.' : 'Every confirmation email has gone out.'}</p>
             ) : (
               <>
                 <div className="hidden md:block">
@@ -150,7 +256,10 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
                     <TableBody>
                       {shown.map(e => (
                         <TableRow key={e.id}>
-                          <TableCell className="font-semibold">{e.name}{!e.active && <DisabledTag />}</TableCell>
+                          <TableCell>
+                            <p className="font-semibold">{e.name}{!e.active && <DisabledTag />}</p>
+                            <Owes entrant={e} />
+                          </TableCell>
                           <TableCell>{e.email}</TableCell>
                           <TableCell className="text-right">{e.entryCount}</TableCell>
                           <TableCell><Confirmation entrant={e} /></TableCell>
@@ -171,6 +280,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
                         <p className="shrink-0 text-ink-muted">{e.entryCount} {e.entryCount === 1 ? 'entry' : 'entries'}</p>
                       </div>
                       <p className="break-all">{e.email}</p>
+                      <Owes entrant={e} />
                       <div><Confirmation entrant={e} /></div>
                       <div className="flex flex-wrap gap-2 pt-1">
                         <ResendButton busyId={busyId} id={e.id} onResend={resend} />
@@ -183,6 +293,21 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants }: Props) {
             )}
           </>
         )}
+
+        <AlertDialog open={confirming !== null} onOpenChange={open => { if (!open) setConfirming(null) }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{confirming === 'all' ? 'Remind everyone who still owes?' : 'Email the people who owe a pick?'}</AlertDialogTitle>
+              <AlertDialogDescription>
+                Sends one email to each of {confirming ? totalFor(confirming) : 0} people with their private link. The email service allows about 100 a day across all pools.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <Button onClick={() => { const mode = confirming; setConfirming(null); if (mode) void sendNotices(mode) }}>Send emails</Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {managing && (
           <EntrantManageDialog key={managing.id} bowlPoolId={bowlPoolId} entrant={managing} onClose={() => setManagingId(null)} />

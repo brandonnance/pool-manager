@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bowlEntryUrl, buildConfirmationInput, canResendNow, confirmationEmail, confirmationStatus } from '../emails'
+import { bowlEntryUrl, buildConfirmationInput, canResendNow, confirmationEmail, confirmationStatus, repickNoticeEmail } from '../emails'
 import { SLOTS, placeholderSlotLabel, type Seeds, type Slot, type TeamSnap } from '../bracket'
 import { buildSheet, type SheetGame } from '../entry-rules'
 import { pool25, rowsPlaceholders } from './helpers'
@@ -107,5 +107,20 @@ describe('buildConfirmationInput', () => {
     expect(out.picks[0].team).toBe('Unknown team')
     expect(out.champion).toBe('Unknown team')
     expect(JSON.stringify(out)).not.toContain('zzz-raw-id')
+  })
+})
+
+describe('repickNoticeEmail', () => {
+  const input = {
+    poolName: 'Bowl Buster Test', name: 'Pat', lockAt: '2026-12-12T17:00:00.000Z',
+    entries: [{ entryName: '<b>x</b>', games: ['Pop-Tarts Bowl: Iowa State vs Miami & Co'] }, { entryName: 'Second', games: ['A: B vs C', 'D: E vs F'] }],
+  }
+  const url = 'https://x.test/bowls/b/e/abc123'
+  it('has the subject and the contents, escaped, with the link once', () => {
+    const { subject, html } = repickNoticeEmail(input, url)
+    expect(subject).toBe('Pick needed: Bowl Buster Test')
+    expect(html).not.toContain('<b>x</b>')
+    for (const s of ['&lt;b&gt;x&lt;/b&gt;', 'Pop-Tarts Bowl: Iowa State vs Miami &amp; Co', 'Second', 'D: E vs F', 'Sat, Dec 12 at 11:00 AM Central', 'Make my picks']) expect(html).toContain(s)
+    expect(html.split(url)).toHaveLength(2)
   })
 })

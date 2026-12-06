@@ -7,6 +7,7 @@ import { appUrl } from '@/lib/desperation/emails'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
 import { SLOTS, firstRoundLabel, placeholderSlotLabel, type Seeds } from './bracket'
 import type { Sheet, SheetGame } from './entry-rules'
+import { fmtLockLabel } from './format'
 
 export function bowlEntryUrl(slug: string, token: string): string {
   return `${appUrl()}/bowls/${slug}/e/${token}`
@@ -137,5 +138,37 @@ export function buildConfirmationInput(args: {
     tiebreaker: args.tiebreaker,
     picks,
     champion: final ? nameFor(final) : UNKNOWN_TEAM,
+  }
+}
+
+export interface RepickNoticeInput {
+  poolName: string
+  name: string
+  lockAt: string
+  entries: Array<{ entryName: string; games: string[] }>
+}
+
+/** The notice to a person whose entries have no pick on a game that changed. One email per person, one button. */
+export function repickNoticeEmail(input: RepickNoticeInput, url: string): { subject: string; html: string } {
+  const list = input.entries
+    .map(e => `<p style="font-size: 15px; font-weight: 600; margin: 16px 0 4px 0;">${esc(e.entryName)}</p><ul style="margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.6;">${e.games.map(g => `<li>${esc(g)}</li>`).join('')}</ul>`)
+    .join('')
+  return {
+    subject: `Pick needed: ${input.poolName}`,
+    html: shell(`
+      <h1 style="margin: 0 0 4px 0; font-size: 24px;">Pick needed</h1>
+      <p style="color: #56605a; margin: 0 0 24px 0; font-size: 14px;">${esc(input.poolName)}</p>
+      <p style="font-size: 15px; line-height: 1.5; margin: 0 0 8px 0;">
+        Hi ${esc(input.name)}, a game on your sheet changed and your entry has no pick for it yet:
+      </p>
+      ${list}
+      <p style="font-size: 15px; line-height: 1.5; margin: 20px 0 20px 0;">
+        Picks lock ${esc(fmtLockLabel(input.lockAt))}.
+      </p>
+      ${button(url, 'Make my picks')}
+      <p style="color: #56605a; font-size: 13px; line-height: 1.5; margin: 24px 0 0 0;">
+        This link is private to you. Don't share it.
+      </p>
+    `),
   }
 }

@@ -11,6 +11,12 @@
  *                             emails it to the new address; 409 if another person here has that email)
  * - action: 'remove_entry'    entryId  (the person goes too when it was their only entry)
  * - action: 'set_active'      entrantId, active: boolean  (turns a person's private link off or on)
+ * - action: 'notify_repick'   mode: 'new' | 'all', after?: string  (emails each active person who owes a pick on a
+ *                             reopened game, one at a time, in entrant-id order; 'new' skips anyone already told
+ *                             since their newest reopen. Stops at the time budget or the first daily-quota refusal.
+ *                             `after` is the cursor: only people whose id is greater are attempted, so a continued
+ *                             run never emails anyone twice. Reply: sent, failed, remaining, skipped, quota, last
+ *                             (the id of the last person attempted). 409 once picks are locked.)
  *
  * The private link is only ever emailed: this response says whether the send worked and nothing else.
  */
@@ -18,9 +24,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { errorMessage, requireBowlCommissioner, type Admin, type BowlCommissionerCheck } from '@/lib/bowl/server'
 import { buildConfirmationInput, canResendNow } from '@/lib/bowl/emails'
-import { newAccessToken, sendConfirmation } from '@/lib/bowl/send'
+import { newAccessToken, REPICK_SEND_BUDGET_MS, REPICK_SEND_GAP_MS, sendConfirmation, sendRepickNotice } from '@/lib/bowl/send'
 import { EMAIL_IN_USE_ERROR, planEntrantUpdate } from '@/lib/bowl/entrant-admin'
-import { buildSheet } from '@/lib/bowl/entry-rules'
+import { beforeLock, buildSheet } from '@/lib/bowl/entry-rules'
+import { noticeTargets, owedPicks, reopenedGameIds, type NoticeMode } from '@/lib/bowl/repick'
 
 type Commissioner = Extract<BowlCommissionerCheck, { ok: true }>
 type SendResult = { ok: true; emailed: boolean } | { ok: false; status: number; error: string }
@@ -58,6 +65,80 @@ async function sendLatestConfirmation(admin: Admin, auth: Commissioner, bowlPool
   return { ok: true, emailed }
 }
 
+const PICK_PAGE = 1000
+
+/** Who owes what, and the notices sent now. Reads only what it needs: no address and no token reach this function. */
+async function notifyRepick(admin: Admin, auth: Commissioner, bowlPoolId: string, mode: NoticeMode, after: string | null): Promise<NextResponse> {
+  if (!beforeLock(auth.bowlPool, auth.pool.status, new Date())) return fail(409, 'Picks are locked. Nobody can make a pick now.')
+
+  const [gamesRes, entriesRes, entrantsRes] = await Promise.all([
+    admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId),
+    admin.from('bowl_entries').select('id, entrant_id, entry_name').eq('bowl_pool_id', bowlPoolId),
+    admin.from('bowl_entrants').select('id, name, active, confirmation_sent_at, repick_notice_sent_at').eq('bowl_pool_id', bowlPoolId),
+  ])
+  if (gamesRes.error) return fail(500, errorMessage(gamesRes.error))
+  if (entriesRes.error) return fail(500, errorMessage(entriesRes.error))
+  if (entrantsRes.error) return fail(500, errorMessage(entrantsRes.error))
+  const games = gamesRes.data ?? []
+  const entries = entriesRes.data ?? []
+  const entrants = entrantsRes.data ?? []
+
+  // Only the picks of reopened games; pages in a fixed order so none is skipped or repeated.
+  const reopened = reopenedGameIds(games)
+  const picks: Array<{ entry_id: string; game_id: string; team_id: string }> = []
+  if (reopened.length > 0) {
+    for (let from = 0; ; from += PICK_PAGE) {
+      const { data, error } = await admin
+        .from('bowl_picks')
+        .select('entry_id, game_id, team_id')
+        .in('game_id', reopened)
+        .order('entry_id')
+        .order('game_id')
+        .range(from, from + PICK_PAGE - 1)
+      if (error) return fail(500, errorMessage(error))
+      picks.push(...(data ?? []))
+      if ((data?.length ?? 0) < PICK_PAGE) break
+    }
+  }
+
+  const owed = owedPicks({ games, entries, picks })
+  const { send, skipped } = noticeTargets({ owed, entrants, mode })
+  const targets = after === null ? send : send.filter(id => id > after)
+  const names = new Map(entrants.map(e => [e.id, e.name]))
+
+  let sent = 0
+  let failed = 0
+  let quota = false
+  let last: string | null = null
+  let attempted = 0
+  const started = Date.now()
+  for (const id of targets) {
+    if (attempted > 0) {
+      if (Date.now() - started >= REPICK_SEND_BUDGET_MS) break
+      await new Promise(resolve => setTimeout(resolve, REPICK_SEND_GAP_MS))
+      if (Date.now() - started >= REPICK_SEND_BUDGET_MS) break
+    }
+    const byEntry = new Map<string, { entryName: string; games: string[] }>()
+    for (const o of owed) {
+      if (o.entrantId !== id) continue
+      const e = byEntry.get(o.entryId) ?? { entryName: o.entryName, games: [] }
+      e.games.push(o.gameLabel)
+      byEntry.set(o.entryId, e)
+    }
+    attempted++
+    last = id
+    const outcome = await sendRepickNotice(
+      admin, id,
+      { poolName: auth.pool.name, name: names.get(id) ?? '', lockAt: auth.bowlPool.lock_at!, entries: [...byEntry.values()] },
+      auth.bowlPool.public_slug,
+    )
+    if (outcome === 'sent') sent++
+    else if (outcome === 'failed') failed++
+    else { quota = true; break }
+  }
+  return NextResponse.json({ success: true, sent, failed, remaining: targets.length - attempted, skipped: skipped.length, quota, last })
+}
+
 const fail = (status: number, error: string) => NextResponse.json({ error }, { status })
 
 /** The email alone may wait 8 seconds; a sent email must not turn into a timeout. */
@@ -78,6 +159,13 @@ export async function POST(request: NextRequest) {
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
     const entrantId = typeof rawEntrant === 'string' ? rawEntrant : ''
+
+    if (action === 'notify_repick') {
+      const { mode, after } = body as Record<string, unknown>
+      if (mode !== 'new' && mode !== 'all') return fail(400, "mode must be 'new' or 'all'")
+      if (after !== undefined && typeof after !== 'string') return fail(400, 'after must be a string')
+      return await notifyRepick(admin, auth, bowlPoolId, mode, after ?? null)
+    }
 
     if (action === 'remove_entry') {
       const entryId = typeof rawEntry === 'string' ? rawEntry : ''

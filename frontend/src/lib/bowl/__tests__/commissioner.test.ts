@@ -148,3 +148,63 @@ describe('getBowlData entrants', () => {
     expect(data!.entrants[1].entries).toEqual([{ id: 'e4', entryName: 'Sam One' }])
   })
 })
+
+describe('getBowlData: who owes a pick', () => {
+  const team = (id: string, name: string) => ({ id, abbr: id, name, rank: null, logo: null })
+  const reopened = { id: 'g1', bowl_pool_id: 'bp-1', round: 'bowl', name: 'Pop-Tarts Bowl', included: true, voided: false, reopened_at: '2026-12-08T12:00:00Z', away_team: team('10', 'Iowa State'), home_team: team('20', 'Miami') }
+  const person = (id: string, over: Row = {}) => ({
+    id, name: id, email: `${id}@example.com`, active: true, confirmation_sent_at: '2026-12-01T00:00:00Z', confirmation_error: null,
+    repick_notice_sent_at: null, repick_notice_error: null, created_at: 'x', ...over,
+  })
+  const entry = (id: string, entrant: string) => ({ id, entrant_id: entrant, entry_name: id, submitted_at: '2026-12-01T00:00:00Z' })
+
+  async function load(games: Row[], extra: { entrants?: Row[] } = {}) {
+    const { createAdminClient } = await import('@/lib/supabase/admin')
+    const { getBowlData } = await import('@/lib/data/bowl')
+    const rows: Record<string, unknown> = {
+      bowl_pools: { id: 'bp-1' }, pools: { status: 'open' }, bowl_games: games,
+      bowl_entrants: extra.entrants ?? [person('en-1'), person('en-2'), person('en-3')],
+      bowl_entries: [entry('e1', 'en-1'), entry('e2', 'en-2'), entry('e3', 'en-3')],
+      bowl_picks: [{ entry_id: 'e1', game_id: 'g1', team_id: '10' }, { entry_id: 'e2', game_id: 'g1', team_id: '99' }],
+    }
+    const pickQueries: Array<{ in: Array<[string, unknown]> }> = []
+    vi.mocked(createAdminClient).mockReturnValue({
+      from: (table: string) => {
+        const q = { in: [] as Array<[string, unknown]> }
+        if (table === 'bowl_picks') pickQueries.push(q)
+        const b: Record<string, unknown> = {
+          select: () => b, eq: () => b, order: () => b,
+          in: (col: string, v: unknown) => { q.in.push([col, v]); return b },
+          range: () => b,
+          single: async () => ({ data: rows[table], error: null }),
+          maybeSingle: async () => ({ data: rows[table], error: null }),
+          then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows[table], error: null }).then(resolve),
+        }
+        return b
+      },
+    } as never)
+    return { data: (await getBowlData('pool-1'))!, pickQueries }
+  }
+
+  it('asks for the picks of the reopened games only, and counts who owes', async () => {
+    const { data, pickQueries } = await load([reopened])
+    expect(pickQueries).toHaveLength(1)
+    expect(pickQueries[0].in).toEqual([['game_id', ['g1']]])
+    expect(data.entrants.map(e => e.owes)).toEqual([0, 1, 1])
+    expect(data.owed).toEqual({ people: 2, entries: 2, notEmailed: 2, skipped: 0 })
+    expect(data.entrants[0]).toMatchObject({ repick_notice_sent_at: null, repick_notice_error: null })
+  })
+
+  it('with no reopened game it asks for no picks and nobody owes', async () => {
+    const { data, pickQueries } = await load([{ ...reopened, reopened_at: null }])
+    expect(pickQueries).toEqual([])
+    expect(data.owed).toEqual({ people: 0, entries: 0, notEmailed: 0, skipped: 0 })
+    expect(data.entrants.every(e => e.owes === 0)).toBe(true)
+  })
+
+  it('counts a disabled person\'s owed picks on their row but not in the people count, and a never-confirmed person as skipped', async () => {
+    const { data } = await load([reopened], { entrants: [person('en-1'), person('en-2', { active: false }), person('en-3', { confirmation_sent_at: null })] })
+    expect(data.entrants.map(e => e.owes)).toEqual([0, 1, 1])
+    expect(data.owed).toEqual({ people: 1, entries: 1, notEmailed: 0, skipped: 1 })
+  })
+})

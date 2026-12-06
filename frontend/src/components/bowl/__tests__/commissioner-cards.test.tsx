@@ -265,10 +265,11 @@ describe('BowlEntrantsCard: why an email was not sent', () => {
   const entrant = {
     id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
     confirmation_sent_at: null, confirmation_error: 'Mailbox unavailable', created_at: '2026-12-06T10:00:00.000Z',
+    owes: 0, repick_notice_sent_at: null, repick_notice_error: null,
   }
 
   it('a tap opens the reason and leaves it open (a phone sends a mouse-enter just before the click)', () => {
-    render(<BowlEntrantsCard bowlPoolId="bp-1" entryCount={1} entrants={[entrant]} />)
+    render(<BowlEntrantsCard bowlPoolId="bp-1" entryCount={1} entrants={[entrant]} owed={{ people: 0, entries: 0, notEmailed: 0, skipped: 0 }} />)
     const trigger = screen.getAllByRole('button', { name: 'Email not sent. Show why' })[0]
     fireEvent.mouseEnter(trigger)
     expect(screen.queryByText('Mailbox unavailable')).not.toBeInTheDocument()
@@ -296,10 +297,11 @@ describe('BowlEntrantsCard: fixing people and entries', () => {
   const pat = {
     id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
     confirmation_sent_at: '2026-12-06T10:00:00.000Z', confirmation_error: null, created_at: '2026-12-06T10:00:00.000Z',
+    owes: 0, repick_notice_sent_at: null, repick_notice_error: null,
   }
   const two = { ...pat, id: 'en-2', name: 'Sam', email: 'sam@example.com', entryCount: 2, entries: [{ id: 'ey-2', entryName: 'Sam A' }, { id: 'ey-3', entryName: 'Sam B' }] }
   const off = { ...pat, id: 'en-3', name: 'Lee', email: 'lee@example.com', active: false }
-  const card = (entrants = [pat, two, off]) => render(<BowlEntrantsCard bowlPoolId="bp-1" entryCount={4} entrants={entrants} />)
+  const card = (entrants = [pat, two, off]) => render(<BowlEntrantsCard bowlPoolId="bp-1" entryCount={4} entrants={entrants} owed={{ people: 0, entries: 0, notEmailed: 0, skipped: 0 }} />)
   const dlg = () => screen.getByRole('dialog')
   afterEach(() => { vi.unstubAllGlobals() })
 
@@ -377,5 +379,183 @@ describe('BowlEntrantsCard: fixing people and entries', () => {
     fireEvent.click(within(dlg()).getByRole('button', { name: 'Disable link' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(lastBody(fetchMock)).toMatchObject({ action: 'set_active', active: false })
+  })
+})
+
+describe('BowlEntrantsCard: who owes a pick', () => {
+  const base = {
+    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
+    confirmation_sent_at: '2026-12-06T10:00:00.000Z', confirmation_error: null, created_at: '2026-12-06T10:00:00.000Z',
+    owes: 0, repick_notice_sent_at: null as string | null, repick_notice_error: null as string | null,
+  }
+  const pat = base
+  const sam = { ...base, id: 'en-2', name: 'Sam', email: 'sam@example.com', owes: 1 }
+  const lee = { ...base, id: 'en-3', name: 'Lee', email: 'lee@example.com', owes: 2 }
+  const OWED = { people: 2, entries: 2, notEmailed: 2, skipped: 0 }
+  const reply = (over: Record<string, unknown> = {}) => ({ success: true, sent: 2, failed: 0, remaining: 0, skipped: 0, quota: false, last: 'en-3', ...over })
+  const card = (owed = OWED, entrants = [pat, sam, lee]) =>
+    render(<BowlEntrantsCard bowlPoolId="bp-1" entryCount={3} entrants={entrants} owed={owed} />)
+  const alert = () => screen.getByRole('alertdialog')
+  const confirm = () => fireEvent.click(within(alert()).getByRole('button', { name: 'Send emails' }))
+  /** Fetch answers each call from the list, in order. */
+  const replies = (...bodies: unknown[]) => {
+    const fn = vi.fn()
+    for (const b of bodies) fn.mockResolvedValueOnce({ ok: true, json: async () => b })
+    vi.stubGlobal('fetch', fn)
+    return fn
+  }
+  const body = (fn: ReturnType<typeof vi.fn>, n: number) => JSON.parse((fn.mock.calls[n] as unknown as [string, { body: string }])[1].body)
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('shows the banner and the Email them button for who owes, and neither when nobody does', () => {
+    const { unmount } = card()
+    expect(screen.getByText('2 people owe a pick (2 entries).')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Email them (2)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remind everyone who still owes (2)' })).toBeInTheDocument()
+    unmount()
+    card({ people: 0, entries: 0, notEmailed: 0, skipped: 0 }, [pat])
+    expect(screen.queryByText(/owe a pick/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Email them/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Remind everyone/ })).not.toBeInTheDocument()
+  })
+
+  it('hides Email them at zero but keeps the reminder, whose count leaves out the skipped', () => {
+    card({ people: 3, entries: 4, notEmailed: 0, skipped: 1 })
+    expect(screen.queryByRole('button', { name: /Email them/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remind everyone who still owes (3)' }))
+    expect(within(alert()).getByText('Sends one email to each of 2 people with their private link. The email service allows about 100 a day across all pools.')).toBeInTheDocument()
+  })
+
+  it('hides the reminder when everyone who owes is skipped', () => {
+    card({ people: 1, entries: 1, notEmailed: 0, skipped: 1 })
+    expect(screen.queryByRole('button', { name: /Remind everyone/ })).not.toBeInTheDocument()
+  })
+
+  it('posts nothing until confirmed, then posts the mode', async () => {
+    const fetchMock = replies(reply())
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
+    expect(within(alert()).getByText('Sends one email to each of 2 people with their private link. The email service allows about 100 a day across all pools.')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+    confirm()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(body(fetchMock, 0)).toEqual({ bowlPoolId: 'bp-1', action: 'notify_repick', mode: 'new' })
+  })
+
+  it('the reminder posts mode all behind the same confirm', async () => {
+    const fetchMock = replies(reply())
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Remind everyone who still owes (2)' }))
+    expect(fetchMock).not.toHaveBeenCalled()
+    confirm()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(body(fetchMock, 0)).toEqual({ bowlPoolId: 'bp-1', action: 'notify_repick', mode: 'all' })
+  })
+
+  it('calls again with the cursor while some remain, shows progress, and adds the counts up', async () => {
+    let finish: (v: unknown) => void = () => {}
+    const fn = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => reply({ sent: 1, remaining: 1, last: 'en-2' }) })
+      .mockImplementationOnce(() => new Promise(r => { finish = r }))
+    vi.stubGlobal('fetch', fn)
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
+    confirm()
+    expect(await screen.findByText('Emailed 1 of 2…')).toBeInTheDocument()
+    await waitFor(() => expect(fn).toHaveBeenCalledTimes(2))
+    expect(body(fn, 1)).toEqual({ bowlPoolId: 'bp-1', action: 'notify_repick', mode: 'new', after: 'en-2' })
+    finish({ ok: true, json: async () => reply({ sent: 1, remaining: 0, last: 'en-3' }) })
+    await waitFor(() => expect(screen.queryByText(/^Emailed \d/)).not.toBeInTheDocument())
+    expect(fn).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the cursor in mode all too', async () => {
+    const fn = replies(reply({ sent: 1, remaining: 1, last: 'en-2' }), reply({ sent: 1, remaining: 0, last: 'en-3' }))
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Remind everyone who still owes (2)' }))
+    confirm()
+    await waitFor(() => expect(fn).toHaveBeenCalledTimes(2))
+    expect(body(fn, 1)).toEqual({ bowlPoolId: 'bp-1', action: 'notify_repick', mode: 'all', after: 'en-2' })
+  })
+
+  it('stops when a reply sent nobody, and says how many could not be sent', async () => {
+    const fn = replies(reply({ sent: 0, failed: 1, remaining: 1, last: 'en-2' }))
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
+    confirm()
+    expect(await screen.findByText('1 could not be sent. See “Notice not sent” on their rows.')).toBeInTheDocument()
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it('sums failures across calls', async () => {
+    replies(reply({ sent: 1, failed: 1, remaining: 1, last: 'en-2' }), reply({ sent: 1, failed: 1, remaining: 0, last: 'en-3' }))
+    card({ people: 4, entries: 4, notEmailed: 4, skipped: 0 })
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (4)' }))
+    confirm()
+    expect(await screen.findByText('2 could not be sent. See “Notice not sent” on their rows.')).toBeInTheDocument()
+  })
+
+  it('stops on quota and says the rest can go tomorrow', async () => {
+    const fn = replies(reply({ sent: 1, remaining: 1, quota: true, last: 'en-2' }))
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
+    confirm()
+    expect(await screen.findByText("The email service's daily limit is used up. The rest can go tomorrow.")).toBeInTheDocument()
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it('says how many were skipped because their confirmation never went out', async () => {
+    replies(reply({ skipped: 1 }))
+    card({ people: 3, entries: 3, notEmailed: 2, skipped: 1 })
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
+    confirm()
+    expect(await screen.findByText('1 skipped: their confirmation email never went out. Fix the email first.')).toBeInTheDocument()
+  })
+
+  it('shows the server error and stops', async () => {
+    const fn = vi.fn().mockResolvedValue({ ok: false, json: async () => ({ error: 'Picks are locked. Nobody can make a pick now.' }) })
+    vi.stubGlobal('fetch', fn)
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
+    confirm()
+    expect(await screen.findByText('Picks are locked. Nobody can make a pick now.')).toBeInTheDocument()
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables both buttons while a run is going, so a second run cannot start', async () => {
+    let finish: (v: unknown) => void = () => {}
+    const fn = vi.fn().mockImplementation(() => new Promise(r => { finish = r }))
+    vi.stubGlobal('fetch', fn)
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
+    confirm()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Email them (2)' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Remind everyone who still owes (2)' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remind everyone who still owes (2)' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(fn).toHaveBeenCalledTimes(1)
+    finish({ ok: true, json: async () => reply() })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Email them (2)' })).toBeEnabled())
+  })
+
+  it('shows what each person owes on their row, and the switch filters to them', () => {
+    card()
+    expect(screen.getAllByText('Owes 1').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Owes 2').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Pat').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('switch', { name: 'Owes a pick' }))
+    expect(screen.queryAllByText('Pat')).toHaveLength(0)
+    expect(screen.getAllByText('Sam').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Lee').length).toBeGreaterThan(0)
+  })
+
+  it('shows Notice not sent on someone who still owes, with the reason on tap', () => {
+    card(OWED, [pat, { ...sam, repick_notice_error: 'Mailbox full' }, { ...pat, id: 'en-9', name: 'Done', repick_notice_error: 'old problem' }])
+    const triggers = screen.getAllByRole('button', { name: 'Notice not sent. Show why' })
+    expect(triggers.length).toBeGreaterThan(0)
+    fireEvent.click(triggers[0])
+    expect(screen.getByText('Mailbox full')).toBeInTheDocument()
+    expect(screen.queryByText('old problem')).not.toBeInTheDocument()
   })
 })

@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireBowlCommissioner, syncBowlPool, type BowlCommissionerCheck } from '@/lib/bowl/server'
-import { sendConfirmation } from '@/lib/bowl/send'
+import { sendConfirmation, sendRepickNotice, REPICK_SEND_BUDGET_MS } from '@/lib/bowl/send'
 import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import { POST as syncPOST, maxDuration as syncMaxDuration } from '../sync/route'
 import { POST as settingsPOST } from '../settings/route'
@@ -18,11 +18,13 @@ vi.mock('@/lib/bowl/server', async importOriginal => ({
 vi.mock('@/lib/bowl/send', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/bowl/send')>()),
   sendConfirmation: vi.fn(),
+  sendRepickNotice: vi.fn(),
 }))
 
 const check = vi.mocked(requireBowlCommissioner)
 const sync = vi.mocked(syncBowlPool)
 const send = vi.mocked(sendConfirmation)
+const notice = vi.mocked(sendRepickNotice)
 
 /** An admin client that fails the test if any table is touched. */
 const untouchable = () => ({
@@ -63,6 +65,7 @@ const requests: Array<[string, (r: NextRequest) => Promise<Response>, string, Re
   ['entrants update_entrant', entrantsPOST, '/api/bowl/entrants', { action: 'update_entrant', entrantId: 'en-1', email: 'new@example.com' }],
   ['entrants remove_entry', entrantsPOST, '/api/bowl/entrants', { action: 'remove_entry', entryId: 'ey-1' }],
   ['entrants set_active', entrantsPOST, '/api/bowl/entrants', { action: 'set_active', entrantId: 'en-1', active: false }],
+  ['entrants notify_repick', entrantsPOST, '/api/bowl/entrants', { action: 'notify_repick', mode: 'new' }],
 ]
 
 describe('commissioner routes check first and write nothing when refused', () => {
@@ -83,6 +86,7 @@ describe('commissioner routes check first and write nothing when refused', () =>
     expect(admin.rpc).not.toHaveBeenCalled()
     expect(sync).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
+    expect(notice).not.toHaveBeenCalled()
   })
 })
 
@@ -578,5 +582,196 @@ describe('POST /api/bowl/entrants set_active', () => {
     const res = await run(fake, { active: 'no' })
     expect(res.status).toBe(400)
     expect(fake.calls).toEqual([])
+  })
+})
+
+describe('POST /api/bowl/entrants notify_repick', () => {
+  type Row = Record<string, unknown>
+  type Query = { table: string; where: Record<string, unknown>; in: Array<[string, unknown]> }
+  const team = (id: string, name: string) => ({ id, abbr: id, name, rank: null, logo: null })
+  const bowlRow = rows2025.find(r => r.round === 'bowl')!
+  const reopenedGame = { ...bowlRow, id: 'g1', name: 'Pop-Tarts Bowl', included: true, voided: false, reopened_at: '2026-12-08T12:00:00Z', away_team: team('10', 'Iowa State'), home_team: team('20', 'Miami') }
+  const person = (id: string, over: Row = {}) => ({ id, name: `Name ${id}`, email: `${id}@example.com`, active: true, confirmation_sent_at: '2026-12-01T00:00:00Z', repick_notice_sent_at: null, ...over })
+
+  /** A read-only fake that records every query and its filters, in order. Stamps are made by the fake sender. */
+  function noticeAdmin(over: { games?: Row[]; entrants?: Row[]; entries?: Row[]; picks?: Row[] } = {}) {
+    const queries: Query[] = []
+    const tables: Record<string, Row[]> = {
+      bowl_games: over.games ?? [reopenedGame],
+      bowl_entrants: over.entrants ?? [person('en-1'), person('en-2'), person('en-3')],
+      bowl_entries: over.entries ?? [1, 2, 3].map(n => ({ id: `ey-${n}`, entrant_id: `en-${n}`, entry_name: `Entry ${n}` })),
+      bowl_picks: over.picks ?? [],
+    }
+    return {
+      queries, tables,
+      from(table: string) {
+        const q: Query = { table, where: {}, in: [] }
+        queries.push(q)
+        const b: Record<string, unknown> = {
+          select: () => b,
+          eq: (c: string, v: unknown) => { q.where[c] = v; return b },
+          in: (c: string, v: unknown) => { q.in.push([c, v]); return b },
+          order: () => b, range: () => b,
+          then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: tables[table] ?? [], error: null }).then(resolve),
+        }
+        return b
+      },
+    }
+  }
+
+  /** A sender that records who it was called for and stamps them, as the real one does. */
+  const stampingSender = (fake: ReturnType<typeof noticeAdmin>, ms = 0, outcomes: Record<string, 'sent' | 'failed' | 'quota'> = {}) => {
+    notice.mockImplementation(async (_a, id) => {
+      if (ms) await new Promise(r => setTimeout(r, ms))
+      const outcome = outcomes[id] ?? 'sent'
+      if (outcome === 'sent') fake.tables.bowl_entrants.find(e => e.id === id)!.repick_notice_sent_at = new Date().toISOString()
+      return outcome
+    })
+  }
+  const sentTo = () => notice.mock.calls.map(c => c[1])
+
+  const run = async (fake: ReturnType<typeof noticeAdmin>, body: Record<string, unknown> = { mode: 'new' }) => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce(allowed)
+    const p = entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', action: 'notify_repick', ...body }))
+    await vi.runAllTimersAsync()
+    return p
+  }
+
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-08T13:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('emails three people one at a time in entrant-id order and says so', async () => {
+    const fake = noticeAdmin()
+    stampingSender(fake)
+    const res = await run(fake)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, sent: 3, failed: 0, remaining: 0, skipped: 0, quota: false, last: 'en-3' })
+    expect(sentTo()).toEqual(['en-1', 'en-2', 'en-3'])
+    expect(notice.mock.calls[1][2]).toEqual({
+      poolName: 'Office Bowls', name: 'Name en-2', lockAt: pool25.lock_at,
+      entries: [{ entryName: 'Entry 2', games: ['Pop-Tarts Bowl: Iowa State vs Miami'] }],
+    })
+    expect(notice.mock.calls[1][3]).toBe(pool25.public_slug)
+    expect(JSON.stringify(notice.mock.calls.map(c => [c[1], c[2], c[3]]))).not.toContain('@example.com')
+  })
+
+  it('reads only this pool\'s rows and only the picks of the reopened games', async () => {
+    const fake = noticeAdmin()
+    stampingSender(fake)
+    await run(fake)
+    expect(fake.queries).toEqual([
+      { table: 'bowl_games', where: { bowl_pool_id: 'bp-1' }, in: [] },
+      { table: 'bowl_entries', where: { bowl_pool_id: 'bp-1' }, in: [] },
+      { table: 'bowl_entrants', where: { bowl_pool_id: 'bp-1' }, in: [] },
+      { table: 'bowl_picks', where: {}, in: [['game_id', ['g1']]] },
+    ])
+  })
+
+  it('stops at once on quota: no third send, and the reply says so', async () => {
+    const fake = noticeAdmin()
+    stampingSender(fake, 0, { 'en-2': 'quota' })
+    const res = await run(fake)
+    expect(await res.json()).toEqual({ success: true, sent: 1, failed: 0, remaining: 1, skipped: 0, quota: true, last: 'en-2' })
+    expect(sentTo()).toEqual(['en-1', 'en-2'])
+  })
+
+  it('counts a failed send and carries on', async () => {
+    const fake = noticeAdmin()
+    stampingSender(fake, 0, { 'en-1': 'failed' })
+    const res = await run(fake)
+    expect(await res.json()).toEqual({ success: true, sent: 2, failed: 1, remaining: 0, skipped: 0, quota: false, last: 'en-3' })
+    expect(sentTo()).toEqual(['en-1', 'en-2', 'en-3'])
+  })
+
+  it('waits the gap between sends, not after the last', async () => {
+    const fake = noticeAdmin()
+    const at: number[] = []
+    notice.mockImplementation(async () => { at.push(Date.now()); return 'sent' })
+    await run(fake)
+    expect(at.map(t => t - at[0])).toEqual([0, 250, 500])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops after the time budget and reports the rest as remaining', async () => {
+    const fake = noticeAdmin({ entrants: [1, 2, 3, 4].map(n => person(`en-${n}`)), entries: [1, 2, 3, 4].map(n => ({ id: `ey-${n}`, entrant_id: `en-${n}`, entry_name: `Entry ${n}` })) })
+    stampingSender(fake, 10_000)
+    const res = await run(fake)
+    expect(REPICK_SEND_BUDGET_MS).toBe(18_000)
+    expect(await res.json()).toEqual({ success: true, sent: 2, failed: 0, remaining: 2, skipped: 0, quota: false, last: 'en-2' })
+    expect(sentTo()).toEqual(['en-1', 'en-2'])
+  })
+
+  it('mode new again after a full run sends nothing', async () => {
+    const fake = noticeAdmin()
+    stampingSender(fake)
+    await run(fake)
+    notice.mockClear()
+    vi.setSystemTime(new Date('2026-12-08T14:00:00Z'))
+    const res = await run(fake)
+    expect(await res.json()).toEqual({ success: true, sent: 0, failed: 0, remaining: 0, skipped: 0, quota: false, last: null })
+    expect(notice).not.toHaveBeenCalled()
+  })
+
+  it('with a cursor, people at or before it are not sent to or counted', async () => {
+    const fake = noticeAdmin()
+    stampingSender(fake)
+    const res = await run(fake, { mode: 'all', after: 'en-1' })
+    expect(await res.json()).toEqual({ success: true, sent: 2, failed: 0, remaining: 0, skipped: 0, quota: false, last: 'en-3' })
+    expect(sentTo()).toEqual(['en-2', 'en-3'])
+  })
+
+  it('mode all, continued with the cursor, never emails the same person twice', async () => {
+    const fake = noticeAdmin()
+    stampingSender(fake, 10_000)
+    const first = await (await run(fake, { mode: 'all' })).json()
+    expect(first).toMatchObject({ sent: 2, remaining: 1, last: 'en-2' })
+    const second = await (await run(fake, { mode: 'all', after: first.last })).json()
+    expect(second).toMatchObject({ sent: 1, remaining: 0, last: 'en-3' })
+    expect(sentTo()).toEqual(['en-1', 'en-2', 'en-3'])
+  })
+
+  it('reports a person whose confirmation never went out as skipped and does not email them', async () => {
+    const fake = noticeAdmin({ entrants: [person('en-1'), person('en-2', { confirmation_sent_at: null }), person('en-3', { active: false })] })
+    stampingSender(fake)
+    const res = await run(fake)
+    expect(await res.json()).toEqual({ success: true, sent: 1, failed: 0, remaining: 0, skipped: 1, quota: false, last: 'en-1' })
+    expect(sentTo()).toEqual(['en-1'])
+  })
+
+  it('does not email someone who already has a pick on the changed game', async () => {
+    const fake = noticeAdmin({ picks: [{ entry_id: 'ey-1', game_id: 'g1', team_id: '10' }] })
+    stampingSender(fake)
+    await run(fake)
+    expect(sentTo()).toEqual(['en-2', 'en-3'])
+  })
+
+  it('is 409 and sends nothing once picks are locked', async () => {
+    vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
+    const fake = noticeAdmin()
+    stampingSender(fake)
+    const res = await run(fake)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'Picks are locked. Nobody can make a pick now.' })
+    expect(notice).not.toHaveBeenCalled()
+  })
+
+  it('is 409 and sends nothing when the pool has no lock time', async () => {
+    const fake = noticeAdmin()
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: { ...pool25, lock_at: null } })
+    const res = await entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', action: 'notify_repick', mode: 'new' }))
+    expect(res.status).toBe(409)
+    expect(notice).not.toHaveBeenCalled()
+  })
+
+  it('is 400 for any mode other than new or all, and for a cursor that is not a string, with nothing read or sent', async () => {
+    for (const body of [{ mode: 'everyone' }, {}, { mode: 'new', after: 5 }, { mode: 'new', after: null }]) {
+      const fake = noticeAdmin()
+      const res = await run(fake, body)
+      expect(res.status).toBe(400)
+      expect(fake.queries).toEqual([])
+    }
+    expect(notice).not.toHaveBeenCalled()
   })
 })

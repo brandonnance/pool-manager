@@ -1,5 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { BowlGameRow, BowlPoolRow } from '@/lib/bowl/sync'
+import { noticeTargets, owedPicks, reopenedGameIds } from '@/lib/bowl/repick'
+
+/** Rows a request for picks returns at most. */
+const PICK_PAGE = 1000
 
 /**
  * Bowl Buster commissioner dashboard data. Uses the service-role client, so call it
@@ -14,7 +18,11 @@ export interface BowlDashboardData {
     id: string; name: string; email: string; active: boolean; entryCount: number
     entries: Array<{ id: string; entryName: string }> // oldest first
     confirmation_sent_at: string | null; confirmation_error: string | null; created_at: string
+    owes: number // picks this person's entries still owe on reopened games (disabled people included)
+    repick_notice_sent_at: string | null; repick_notice_error: string | null
   }>
+  /** people: active people who owe at least one pick; entries: distinct entries owing among them; notEmailed: who 'new' would email; skipped: owe but their confirmation never went out. */
+  owed: { people: number; entries: number; notEmailed: number; skipped: number }
 }
 
 function fail(what: string, error: { message?: string }): never {
@@ -31,7 +39,7 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
     admin.from('pools').select('status').eq('id', poolId).single(),
     admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPool.id).order('kickoff_at', { ascending: true, nullsFirst: false }),
     admin.from('bowl_entrants')
-      .select('id, name, email, active, confirmation_sent_at, confirmation_error, created_at')
+      .select('id, name, email, active, confirmation_sent_at, confirmation_error, repick_notice_sent_at, repick_notice_error, created_at')
       .eq('bowl_pool_id', bowlPool.id)
       .order('created_at'),
     admin.from('bowl_entries').select('id, entrant_id, entry_name, submitted_at').eq('bowl_pool_id', bowlPool.id).order('submitted_at'),
@@ -49,14 +57,53 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
     perEntrant.set(e.entrant_id, list)
   }
 
+  const games = gamesRes.data ?? []
+  const entries = entriesRes.data ?? []
+  const entrants = entrantsRes.data ?? []
+
+  // Only the picks of reopened games matter here; never read every pick.
+  const reopened = reopenedGameIds(games)
+  const picks: Array<{ entry_id: string; game_id: string; team_id: string }> = []
+  if (reopened.length > 0) {
+    for (let from = 0; ; from += PICK_PAGE) {
+      const { data, error } = await admin
+        .from('bowl_picks')
+        .select('entry_id, game_id, team_id')
+        .in('game_id', reopened)
+        .order('entry_id')
+        .order('game_id')
+        .range(from, from + PICK_PAGE - 1)
+      if (error) fail('picks', error)
+      picks.push(...(data ?? []))
+      if ((data?.length ?? 0) < PICK_PAGE) break
+    }
+  }
+  const owed = owedPicks({ games, entries, picks })
+  const owesBy = new Map<string, number>()
+  for (const o of owed) owesBy.set(o.entrantId, (owesBy.get(o.entrantId) ?? 0) + 1)
+  const noticeInput = entrants.map(e => ({ id: e.id, active: e.active, confirmation_sent_at: e.confirmation_sent_at, repick_notice_sent_at: e.repick_notice_sent_at ?? null }))
+  const targets = noticeTargets({ owed, entrants: noticeInput, mode: 'new' })
+  const activeIds = new Set(entrants.filter(e => e.active).map(e => e.id))
+  const owingActive = owed.filter(o => activeIds.has(o.entrantId))
+
   return {
     bowlPool,
     poolStatus: poolRes.data.status,
-    games: gamesRes.data ?? [],
-    entryCount: entriesRes.data?.length ?? 0,
-    entrants: (entrantsRes.data ?? []).map(e => {
-      const entries = perEntrant.get(e.id) ?? []
-      return { ...e, entryCount: entries.length, entries }
+    games,
+    entryCount: entries.length,
+    entrants: entrants.map(e => {
+      const own = perEntrant.get(e.id) ?? []
+      return {
+        ...e, entryCount: own.length, entries: own,
+        owes: owesBy.get(e.id) ?? 0,
+        repick_notice_sent_at: e.repick_notice_sent_at ?? null, repick_notice_error: e.repick_notice_error ?? null,
+      }
     }),
+    owed: {
+      people: new Set(owingActive.map(o => o.entrantId)).size,
+      entries: new Set(owingActive.map(o => o.entryId)).size,
+      notEmailed: targets.send.length,
+      skipped: targets.skipped.length,
+    },
   }
 }

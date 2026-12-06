@@ -28,7 +28,7 @@ export function BowlContent({ data, poolName }: Props) {
         poolStatus={data.poolStatus}
         entryCount={data.entryCount}
       />
-      <BowlEntrantsCard bowlPoolId={data.bowlPool.id} entryCount={data.entryCount} entrants={data.entrants} />
+      <BowlEntrantsCard bowlPoolId={data.bowlPool.id} entryCount={data.entryCount} entrants={data.entrants} owed={data.owed} />
     </section>
   )
 }
