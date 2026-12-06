@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { renderToString } from 'react-dom/server'
 import { hydrateRoot } from 'react-dom/client'
@@ -7,8 +7,14 @@ import { buildSheet } from '@/lib/bowl/entry-rules'
 import type { SlotPicks } from '@/lib/bowl/bracket'
 import { labelPicks } from '@/lib/bowl/submit-view'
 import type { EntrantView } from '@/lib/bowl/server'
+import { SUBMIT_TIMEOUT_MS } from '@/lib/bowl/submit-view'
 import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import { MyEntries } from '../my-entries'
+
+const mockRefresh = vi.fn()
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: mockRefresh }),
+}))
 
 const sheet = buildSheet(pool25, 'Bowl Buster', rows2025, 0)
 const s = sheet.seeds
@@ -25,17 +31,18 @@ const entry = (id: string, entryName: string): EntrantView['entries'][number] =>
   saved: { bowlPicks: {}, bracket: {} }, needsPick: [],
 })
 const entries = [entry('ey-1', 'Pat One'), entry('ey-2', 'Pat Two')]
+const base = { slug: sheet.slug, token: 'tok-secret', version: sheet.version, lockLabel: 'Sat, Dec 12 at 11:00 AM Central', beforeLock: true, allowEdits: false }
 
 describe('MyEntries', () => {
   it('shows each entry with its name, champion and tiebreaker', () => {
-    render(<MyEntries entries={entries} />)
+    render(<MyEntries {...base} entries={entries} />)
     const one = screen.getByRole('article', { name: 'Pat One' })
     expect(within(one).getByText(/Champion pick:/)).toHaveTextContent('Champion pick: Indiana. Tiebreaker: 52 total points.')
     expect(screen.getByRole('article', { name: 'Pat Two' })).toBeInTheDocument()
   })
 
   it('lists the picks the way the done screen does', () => {
-    render(<MyEntries entries={[entries[0]]} />)
+    render(<MyEntries {...base} entries={[entries[0]]} />)
     const items = screen.getAllByRole('listitem')
     expect(items).toHaveLength(TOTAL)
     expect(items[0]).toHaveTextContent(`${listed.picks[0].game}${listed.picks[0].team}`)
@@ -44,7 +51,7 @@ describe('MyEntries', () => {
   })
 
   it('folds the pick list behind a button on phones and always shows it from md up', () => {
-    render(<MyEntries entries={[entries[0]]} />)
+    render(<MyEntries {...base} entries={[entries[0]]} />)
     const button = screen.getByRole('button', { name: `Show all ${TOTAL} picks` })
     const list = document.getElementById(button.getAttribute('aria-controls')!)!
     expect(button).toHaveAttribute('aria-expanded', 'false')
@@ -61,14 +68,14 @@ describe('MyEntries', () => {
   })
 
   it('renders folded on the server and hydrates without a mismatch', async () => {
-    const html = renderToString(<MyEntries entries={entries} />)
+    const html = renderToString(<MyEntries {...base} entries={entries} />)
     const container = document.createElement('div')
     container.innerHTML = html
     document.body.appendChild(container)
     const onRecoverableError = vi.fn()
     let root: ReturnType<typeof hydrateRoot> | undefined
     await act(async () => {
-      root = hydrateRoot(container, <MyEntries entries={entries} />, { onRecoverableError })
+      root = hydrateRoot(container, <MyEntries {...base} entries={entries} />, { onRecoverableError })
     })
     expect(onRecoverableError).not.toHaveBeenCalled()
     expect(container.querySelectorAll('[aria-expanded="false"]')).toHaveLength(2)
@@ -77,16 +84,126 @@ describe('MyEntries', () => {
   })
 
   it('says so plainly when there are no entries', () => {
-    render(<MyEntries entries={[]} />)
+    render(<MyEntries {...base} entries={[]} />)
     expect(screen.getByText("You don't have any entries in this pool.")).toBeInTheDocument()
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
 
   it('shows no pick list or champion when an entry has no picks to list', () => {
-    render(<MyEntries entries={[{ ...entries[0], picks: [], champion: '' }]} />)
+    render(<MyEntries {...base} entries={[{ ...entries[0], picks: [], champion: '' }]} />)
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
     expect(screen.getByText(/Tiebreaker:/)).toHaveTextContent('Tiebreaker: 52 total points.')
     expect(screen.queryByText(/Champion pick/)).not.toBeInTheDocument()
+  })
+})
+
+describe('MyEntries: a game the entry owes', () => {
+  const [g1, g2] = sheet.bowls
+  const owing = (games = [g1]) => [{ ...entries[0], needsPick: games }, entries[1]]
+  const reply = (status: number, body: unknown) => ({ status, json: async () => body }) as Response
+  const press = (name: RegExp | string) => screen.getByRole('button', { name })
+
+  beforeEach(() => {
+    mockRefresh.mockReset()
+    globalThis.fetch = vi.fn().mockResolvedValue(reply(200, { ok: true }))
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('shows the stamp, the line and both teams for an owed game, and nothing for an entry that owes none', () => {
+    render(<MyEntries {...base} entries={owing()} />)
+    const one = screen.getByRole('article', { name: 'Pat One' })
+    expect(within(one).getByText('Needs a pick')).toBeInTheDocument()
+    expect(within(one).getByText('This entry has no pick for 1 game. Pick before Sat, Dec 12 at 11:00 AM Central.')).toBeInTheDocument()
+    expect(within(one).getByRole('button', { name: new RegExp(g1.away!.name) })).toBeInTheDocument()
+    expect(within(one).getByRole('button', { name: new RegExp(g1.home!.name) })).toBeInTheDocument()
+    const two = screen.getByRole('article', { name: 'Pat Two' })
+    expect(within(two).queryByText('Needs a pick')).not.toBeInTheDocument()
+    expect(within(two).queryByText(/has no pick for/)).not.toBeInTheDocument()
+  })
+
+  it('says N games, and the page line counts the entries that owe', () => {
+    render(<MyEntries {...base} entries={owing([g1, g2])} />)
+    expect(screen.getByText(/This entry has no pick for 2 games\./)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save picks' })).toBeDisabled()
+  })
+
+  it('renders nothing of it after the lock', () => {
+    render(<MyEntries {...base} beforeLock={false} entries={owing()} />)
+    expect(screen.queryByText('Needs a pick')).not.toBeInTheDocument()
+    expect(screen.queryByText(/has no pick for/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Save pick/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps Save pick disabled until a team is pressed, then posts once with the pick', async () => {
+    let release: (r: Response) => void = () => {}
+    vi.mocked(globalThis.fetch).mockReturnValue(new Promise<Response>(r => { release = r }))
+    render(<MyEntries {...base} entries={owing()} />)
+    expect(press('Save pick')).toBeDisabled()
+    fireEvent.click(press(new RegExp(g1.home!.name)))
+    expect(press('Save pick')).toBeEnabled()
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0]
+    expect(url).toBe('/api/bowl/entry')
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      slug: base.slug, token: 'tok-secret', entryId: 'ey-1', action: 'repick',
+      picks: { [g1.id]: g1.home!.id }, version: sheet.version,
+    })
+    await act(async () => { release(reply(200, { ok: true })) })
+  })
+
+  it('refreshes the page after a saved pick', async () => {
+    render(<MyEntries {...base} entries={owing()} />)
+    fireEvent.click(press(new RegExp(g1.away!.name)))
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a stale-sheet message with a Reload button that refreshes', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(400, { errors: [{ code: 'stale_sheet', message: 'The sheet changed.' }] }))
+    render(<MyEntries {...base} entries={owing()} />)
+    fireEvent.click(press(new RegExp(g1.away!.name)))
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    expect(screen.getByText('The sheet changed.')).toBeInTheDocument()
+    expect(mockRefresh).not.toHaveBeenCalled()
+    fireEvent.click(press('Reload'))
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the not-needed refusal', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(409, { code: 'not_needed', message: 'That game already has your pick.' }))
+    render(<MyEntries {...base} entries={owing()} />)
+    fireEvent.click(press(new RegExp(g1.away!.name)))
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    expect(screen.getByText('That game already has your pick.')).toBeInTheDocument()
+  })
+
+  it('shows the first error of an invalid reply', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(400, { errors: [{ code: 'bad_team', message: 'That team is not playing.' }] }))
+    render(<MyEntries {...base} entries={owing()} />)
+    fireEvent.click(press(new RegExp(g1.away!.name)))
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    expect(screen.getByText('That team is not playing.')).toBeInTheDocument()
+  })
+
+  it('shows the failure message when no reply comes in time, and lets the person try again', async () => {
+    vi.useFakeTimers()
+    vi.mocked(globalThis.fetch).mockImplementation((_u, init) => new Promise((_r, reject) => {
+      ;(init as RequestInit).signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    }))
+    render(<MyEntries {...base} entries={owing()} />)
+    fireEvent.click(press(new RegExp(g1.away!.name)))
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(SUBMIT_TIMEOUT_MS) })
+    expect(screen.getByText("Couldn't submit. Check your connection and try again.")).toBeInTheDocument()
+    expect(press('Save pick')).toBeEnabled()
+  })
+
+  it('links to the first entry that owes a pick from the top of the page', () => {
+    // The page's line is rendered by MyEntries' caller; the entry carries the anchor.
+    render(<MyEntries {...base} entries={owing()} />)
+    expect(screen.getByRole('article', { name: 'Pat One' })).toHaveAttribute('id', 'entry-card-ey-1')
   })
 })

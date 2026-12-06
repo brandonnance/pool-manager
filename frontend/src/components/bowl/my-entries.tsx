@@ -7,19 +7,33 @@ import { Button } from '@/components/ui/button'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
 import type { EntrantView } from '@/lib/bowl/server'
 import { PickList } from './entry-done'
+import { RepickForm } from './repick-form'
 
 type Entry = EntrantView['entries'][number]
 
 const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p-6'
 
 /** The entrant's own entries, oldest first, each on its own sheet. */
-export function MyEntries({ entries }: { entries: Entry[] }) {
+export function MyEntries({
+  entries, slug, token, version, lockLabel, beforeLock,
+}: {
+  entries: Entry[]
+  slug: string
+  token: string
+  /** The sheet's version (`sheet?.version ?? ''`), sent with a re-pick. */
+  version: string
+  /** The lock as a label, `''` when there is no sheet. */
+  lockLabel: string
+  beforeLock: boolean
+  /** Used by the edit button (a later task). */
+  allowEdits: boolean
+}) {
   if (entries.length === 0) {
     return <p className={sheetClass}>You don&apos;t have any entries in this pool.</p>
   }
   return (
     <div className="space-y-6">
-      {entries.map(e => <SavedEntry key={e.id} entry={e} />)}
+      {entries.map(e => <SavedEntry key={e.id} entry={e} slug={slug} token={token} version={version} lockLabel={lockLabel} beforeLock={beforeLock} />)}
     </div>
   )
 }
@@ -29,19 +43,30 @@ export function MyEntries({ entries }: { entries: Entry[] }) {
  * behind a button; from `md` up it is always shown and the button is gone. Both are set by CSS
  * from a state that starts closed, so the server and first render agree at every width.
  */
-function SavedEntry({ entry }: { entry: Entry }) {
+function SavedEntry({
+  entry, slug, token, version, lockLabel, beforeLock,
+}: {
+  entry: Entry; slug: string; token: string; version: string; lockLabel: string; beforeLock: boolean
+}) {
   const [open, setOpen] = useState(false)
   const headingId = `entry-${entry.id}`
   const listId = `entry-${entry.id}-picks`
   const count = entry.picks.length
 
   return (
-    <article aria-labelledby={headingId} className={sheetClass}>
+    <article id={`entry-card-${entry.id}`} aria-labelledby={headingId} className={sheetClass}>
       <h3 id={headingId} className={`${sheetHeadingClass} max-w-full break-words`}>{entry.entryName}</h3>
       <p className="mt-3 max-w-[60ch] break-words">
         {entry.champion && <>Champion pick: <b>{entry.champion}</b>. </>}
         Tiebreaker: <b className="tabular-nums">{entry.tiebreaker}</b> total points.
       </p>
+
+      {beforeLock && entry.needsPick.length > 0 && (
+        <RepickForm
+          slug={slug} token={token} entryId={entry.id} version={version}
+          games={entry.needsPick} lockLabel={lockLabel}
+        />
+      )}
 
       {count > 0 && (
         <>

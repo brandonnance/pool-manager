@@ -59,6 +59,7 @@ export default async function BowlEntrantPage({ params }: PageProps) {
   const view = await getEntrantByToken(createAdminClient(), slug, token)
   if (!view) notFound()
   const { entrant, state, sheet, entries } = view
+  const owing = view.beforeLock ? entries.filter(e => e.needsPick.length > 0) : []
 
   return (
     <PublicShell
@@ -85,9 +86,20 @@ export default async function BowlEntrantPage({ params }: PageProps) {
             {state === 'locked' ? 'Entries are closed.' : "Entries aren't open right now."}
           </p>
         )}
+        {owing.length > 0 && (
+          <p className="mt-4 font-semibold">
+            <a href={`#entry-card-${owing[0].id}`} className="text-stamp underline underline-offset-2">
+              {owing.length} of your entries {owing.length === 1 ? 'needs' : 'need'} a pick
+            </a>
+          </p>
+        )}
       </section>
 
-      <MyEntries entries={entries} />
+      <MyEntries
+        entries={entries} slug={slug} token={token}
+        version={sheet?.version ?? ''} lockLabel={sheet ? fmtLockLabel(sheet.lockAt) : ''}
+        beforeLock={view.beforeLock} allowEdits={view.allowEdits}
+      />
     </PublicShell>
   )
 }
