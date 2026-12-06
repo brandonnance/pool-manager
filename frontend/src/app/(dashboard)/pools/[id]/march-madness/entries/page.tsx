@@ -163,7 +163,7 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
           <h1 className="text-2xl font-bold">Manage Entries</h1>
           <p className="text-muted-foreground">Add participant names and run the random team draw</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Badge variant={approvedEntries.length === 64 ? 'default' : 'secondary'} className="text-lg px-3 py-1">
             {approvedEntries.length} / 64
           </Badge>
@@ -211,7 +211,22 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="rounded-md border bg-paper">
+            {/* Phones: stacked rows, so Approve / Deny never sit off-screen */}
+            <ul className="divide-y rounded-md border bg-paper md:hidden">
+              {pendingEntries.map((entry) => (
+                <li key={entry.id} className="space-y-2 px-3 py-3">
+                  <div className="min-w-0">
+                    <div className="break-words font-medium">{entry.display_name || 'Unknown'}</div>
+                    <div className="break-all text-sm text-muted-foreground">{entry.email || '—'}</div>
+                    <div className="text-xs text-muted-foreground">
+                      Requested {new Date(entry.created_at).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <EntryRequestActions entryId={entry.id} entryName={entry.display_name || 'this entry'} />
+                </li>
+              ))}
+            </ul>
+            <div className="hidden rounded-md border bg-paper md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -318,7 +333,53 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
               />
             </div>
           ) : (
-            <div className="rounded-md border">
+            <>
+            {/* Phones: stacked rows, so the Verified box and Delete never sit off-screen */}
+            <ul className="divide-y rounded-md border md:hidden">
+              {approvedEntries.map((entry, idx) => {
+                const team = entry.current_team_id ? teamById.get(entry.current_team_id) : null
+                return (
+                  <li key={entry.id} className="flex items-start gap-3 px-3 py-3">
+                    <span className="w-6 shrink-0 text-sm tabular-nums text-muted-foreground">{idx + 1}</span>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="break-words font-medium">{entry.display_name || 'Unknown'}</div>
+                      {entry.email && <div className="break-all text-sm text-muted-foreground">{entry.email}</div>}
+                      {mmPool.draw_completed && (
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                          {mmPool.teams_linked && team ? (
+                            <span>
+                              <span className="mr-1 rounded bg-muted px-1 py-0.5 text-xs font-bold text-muted-foreground">
+                                #{team.seed}
+                              </span>
+                              {team.bb_teams?.name || 'Unknown'}
+                            </span>
+                          ) : entry.assigned_region && entry.assigned_seed ? (
+                            <span>
+                              {entry.assigned_region} #{entry.assigned_seed} Seed
+                            </span>
+                          ) : null}
+                          {mmPool.teams_linked && (
+                            <Badge
+                              variant={entry.eliminated ? 'secondary' : 'default'}
+                              className={entry.eliminated ? 'bg-stamp/10 text-stamp' : 'bg-ledger-tint text-ledger'}
+                            >
+                              {entry.eliminated ? 'Eliminated' : 'Alive'}
+                            </Badge>
+                          )}
+                        </div>
+                      )}
+                      <div className="flex min-h-11 items-center">
+                        <VerifyEntryToggle entryId={entry.id} verified={entry.verified} />
+                      </div>
+                    </div>
+                    {!mmPool.draw_completed && (
+                      <DeleteEntryButton entryId={entry.id} entryName={entry.display_name || 'this entry'} />
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="hidden rounded-md border md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -385,6 +446,7 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
                 </TableBody>
               </Table>
             </div>
+            </>
           )}
         </CardContent>
       </Card>

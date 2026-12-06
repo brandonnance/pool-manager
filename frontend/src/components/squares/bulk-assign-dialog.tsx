@@ -374,8 +374,8 @@ export function BulkAssignDialog({
             />
           </div>
 
-          {/* Selection controls */}
-          <div className="flex items-center justify-between">
+          {/* Selection controls (wrap on a phone so no button sits past the dialog's edge) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Badge variant="secondary">{selectedSquares.size} selected</Badge>
               <Badge variant="outline">{availableCount} available</Badge>
