@@ -8,7 +8,16 @@ export const sheetHeadingClass = 'font-display text-[1.9rem] font-normal leading
  * The sheet a player lands on from a group text: pad binding, the pool's
  * masthead (format kicker + name, finality stamps on the right), then content.
  */
-const WIDTHS = { md: 'max-w-4xl', lg: 'max-w-5xl', xl: 'max-w-7xl' } as const
+const WIDTHS = {
+  md: 'max-w-4xl',
+  lg: 'max-w-5xl',
+  xl: 'max-w-7xl',
+  /** 64rem, or the window's full width while something inside carries `data-shell-wide` (see FLUID_WIDE). */
+  fluid: 'max-w-[var(--shell-max,64rem)]',
+} as const
+
+/** On a `fluid` shell only: any descendant with `data-shell-wide` lifts the 64rem cap (no page sets it today). */
+const FLUID_WIDE = 'has-[[data-shell-wide]]:[--shell-max:none]'
 
 export function PublicShell({
   kicker,
@@ -29,7 +38,7 @@ export function PublicShell({
 }) {
   const container = cn('mx-auto w-full px-4 sm:px-6', WIDTHS[width])
   return (
-    <div className="flex min-h-dvh flex-col bg-desk">
+    <div className={cn('flex min-h-dvh flex-col bg-desk', width === 'fluid' && FLUID_WIDE)}>
       <div className="pad-binding" />
       <header className="border-b-4 border-double border-ink bg-paper">
         <div className={cn(container, 'flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-4 pt-5 sm:pb-5 sm:pt-7')}>

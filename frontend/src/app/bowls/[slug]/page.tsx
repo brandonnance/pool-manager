@@ -86,7 +86,7 @@ export default async function BowlBusterPage({ params }: PageProps) {
     const loaded = await loadBoard(admin, slug)
     if (loaded?.state === 'locked') {
       return (
-        <PublicShell kicker={kicker} title={poolName} width="xl" aside={<Stamp>Locked</Stamp>}>
+        <PublicShell kicker={kicker} title={poolName} width="fluid" aside={<Stamp>Locked</Stamp>}>
           <BowlBoard initial={loaded.board} />
         </PublicShell>
       )
