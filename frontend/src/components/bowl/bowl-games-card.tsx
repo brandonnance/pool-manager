@@ -7,10 +7,17 @@ import { RefreshCw, Loader2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
 import { includeChange } from '@/lib/bowl/settings'
-import { SLOTS } from '@/lib/bowl/bracket'
-import { asTeam, type BowlGameRow, type BowlPoolRow } from '@/lib/bowl/sync'
+import { SLOTS, type TeamSnap } from '@/lib/bowl/bracket'
+import { PLAYOFF_CANCEL_ERROR, TEAMS_NOT_KNOWN_ERROR, VOID_REASON_ERROR, seenOf } from '@/lib/bowl/game-actions'
+import { asTeam, type BowlGameRow, type BowlPoolRow, type PendingChange } from '@/lib/bowl/sync'
 
 interface Props {
   bowlPool: BowlPoolRow
@@ -28,6 +35,8 @@ function fmtCT(iso: string): string {
   const time = d.toLocaleTimeString('en-US', { timeZone: POOL_TIMEZONE, hour: 'numeric', minute: '2-digit' })
   return `${day}, ${time} CT`
 }
+
+const LOCK_REASON_ID = 'bowl-games-lock-reason'
 
 const teamLabel = (j: BowlGameRow['home_team']) => asTeam(j)?.name ?? 'TBD'
 
@@ -52,11 +61,13 @@ interface IncludeProps {
   /** Why this box can't be changed right now, or null. */
   lockReason: string | null
   pending: boolean
+  /** The element whose text says why the box is disabled. */
+  describedBy: string | undefined
   onToggle: (game: BowlGameRow, included: boolean) => void
 }
 
 /** The Include checkbox (44x44 tap area) for a bowl, or the "In" badge for a playoff row. */
-function IncludeControl({ game, canToggle, lockReason, pending, onToggle }: IncludeProps) {
+function IncludeControl({ game, canToggle, lockReason, pending, describedBy, onToggle }: IncludeProps) {
   if (!canToggle) return <span className="block px-2 text-center text-ink-muted">In</span>
   return (
     <label
@@ -68,9 +79,40 @@ function IncludeControl({ game, canToggle, lockReason, pending, onToggle }: Incl
         disabled={lockReason !== null || pending}
         onCheckedChange={v => onToggle(game, v === true)}
         aria-label={`Include ${game.name}`}
+        aria-describedby={lockReason !== null ? describedBy : undefined}
       />
     </label>
   )
+}
+
+const snapName = (t: TeamSnap | null) => t?.name ?? 'TBD'
+const asPending = (g: BowlGameRow) => (g.pending_change ? (g.pending_change as unknown as PendingChange) : null)
+const joinNames = (names: string[]) => names.join(' and ')
+
+type DialogState =
+  | { kind: 'confirm'; game: BowlGameRow; pending: PendingChange; locked: boolean }
+  | { kind: 'include'; game: BowlGameRow; included: boolean }
+  | { kind: 'void'; game: BowlGameRow }
+
+/** The Use / Drop / Void button a held change gets, or null when no button would do anything. */
+function confirmLabel(game: BowlGameRow, pending: PendingChange, locked: boolean): string | null {
+  if (game.round !== 'bowl') return pending.kind === 'canceled' ? null : 'Use these teams'
+  if (locked) return 'Void this game'
+  if (pending.kind === 'canceled') return 'Drop this game'
+  return pending.home_team && pending.away_team ? 'Use these teams' : null
+}
+
+function confirmBody(game: BowlGameRow, pending: PendingChange, locked: boolean, entryCount: number): string {
+  if (game.round === 'bowl' && locked) return 'The game is voided: it scores 0 for everyone.'
+  if (pending.kind === 'canceled') return "The game comes off the sheet and everyone's pick for it is deleted. This can't be undone."
+  const sheet = 'The sheet will show the new teams.'
+  if (game.round !== 'bowl' || entryCount === 0) return sheet
+  const next = new Set([pending.home_team?.id, pending.away_team?.id])
+  const now = [asTeam(game.home_team), asTeam(game.away_team)].filter((t): t is TeamSnap => !!t)
+  const leaving = now.filter(t => !next.has(t.id)).map(t => t.name)
+  const staying = now.filter(t => next.has(t.id)).map(t => t.name)
+  if (leaving.length === 0) return sheet
+  return `Picks on ${joinNames(leaving)} are cleared, and those entries will owe a new pick.${staying.length > 0 ? ` Picks on ${joinNames(staying)} stay.` : ''}`
 }
 
 async function postJson(url: string, body: unknown): Promise<{ ok: boolean; data: { error?: string } }> {
@@ -87,6 +129,11 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
   const router = useRouter()
   const [syncing, setSyncing] = useState(false)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<DialogState | null>(null)
+  const [dialogBusy, setDialogBusy] = useState(false)
+  const [reason, setReason] = useState('')
+  const [reasonError, setReasonError] = useState(false)
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
 
   const bowls = games.filter(g => g.round === 'bowl')
   // Unknown or missing slots sort last.
@@ -97,6 +144,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
   const playoff = games.filter(g => g.round !== 'bowl').sort((a, b) => slotOrder(a) - slotOrder(b))
   // Same rule the settings route enforces, per row: what a click on this box would do, and whether it may.
   const now = new Date()
+  const locked = !!bowlPool.lock_at && now.getTime() >= Date.parse(bowlPool.lock_at)
   const reasonFor = (g: BowlGameRow): string | null => {
     const change = includeChange({ pool: bowlPool, game: g, included: !g.included, entryCount, now })
     return change.allowed ? null : change.reason
@@ -120,31 +168,129 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     }
   }
 
-  const toggle = async (game: BowlGameRow, included: boolean) => {
-    setTogglingId(game.id)
+  const setRowError = (id: string, message: string | null) =>
+    setRowErrors(prev => {
+      const rest = Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id))
+      return message ? { ...rest, [id]: message } : rest
+    })
+
+  const postSetting = async (game: BowlGameRow, body: Record<string, unknown>, fallback: string): Promise<string | null> => {
     try {
-      const { ok, data } = await postJson('/api/bowl/settings', {
-        bowlPoolId: bowlPool.id, action: 'set_included', gameId: game.id, included,
-      })
-      if (!ok) throw new Error(data.error ?? 'Could not update game')
-      router.refresh()
+      const { ok, data } = await postJson('/api/bowl/settings', { bowlPoolId: bowlPool.id, gameId: game.id, ...body })
+      return ok ? null : (data.error ?? fallback)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not update game')
-      router.refresh()
+      return e instanceof Error ? e.message : fallback
     } finally {
-      setTogglingId(null)
+      router.refresh()
     }
   }
 
-  const include = (g: BowlGameRow, canToggle: boolean) => (
+  const setIncluded = async (game: BowlGameRow, included: boolean) => {
+    setTogglingId(game.id)
+    const error = await postSetting(game, { action: 'set_included', included }, 'Could not update game')
+    if (error) toast.error(error)
+    setTogglingId(null)
+  }
+
+  // A box that reopens the sheet or deletes picks asks first; any other change posts at once.
+  const toggle = (game: BowlGameRow, included: boolean) => {
+    const change = includeChange({ pool: bowlPool, game, included, entryCount, now: new Date() })
+    if (change.allowed && (change.reopens || change.clearsPicks)) setDialog({ kind: 'include', game, included })
+    else void setIncluded(game, included)
+  }
+
+  const openDialog = (d: DialogState) => {
+    setReason('')
+    setReasonError(false)
+    setDialog(d)
+  }
+
+  const runDialog = async () => {
+    if (!dialog) return
+    const { game } = dialog
+    if (dialog.kind === 'include') {
+      setDialog(null)
+      await setIncluded(game, dialog.included)
+      return
+    }
+    let body: Record<string, unknown>
+    if (dialog.kind === 'confirm') {
+      body = { action: 'confirm_change', seen: seenOf(dialog.pending) }
+    } else {
+      const text = reason.trim()
+      if (text.length < 3 || text.length > 120) { setReasonError(true); return }
+      body = { action: 'void_game', reason: text }
+    }
+    setDialogBusy(true)
+    setRowError(game.id, null)
+    const error = await postSetting(game, body, 'Could not update game')
+    if (error) setRowError(game.id, error)
+    setDialogBusy(false)
+    setDialog(null)
+  }
+
+  const undoVoid = async (game: BowlGameRow) => {
+    setTogglingId(game.id)
+    setRowError(game.id, null)
+    const error = await postSetting(game, { action: 'unvoid_game' }, 'Could not undo the void')
+    if (error) setRowError(game.id, error)
+    setTogglingId(null)
+  }
+
+  // The table and the phone list both render, so each row's ids carry the layout they sit in.
+  const reasonId = (g: BowlGameRow, layout: string) => `include-reason-${layout}-${g.id}`
+  const include = (g: BowlGameRow, canToggle: boolean, layout: string) => (
     <IncludeControl
       game={g}
       canToggle={canToggle}
       lockReason={canToggle ? reasonFor(g) : null}
       pending={togglingId === g.id}
+      describedBy={lockReason ? LOCK_REASON_ID : reasonId(g, layout)}
       onToggle={toggle}
     />
   )
+
+  /** Under a row's matchup: what ESPN changed and the button for it, the void state, and the Include box's reason. */
+  const notes = (g: BowlGameRow, canToggle: boolean, layout: string) => {
+    const isBowl = g.round === 'bowl'
+    const pending = g.voided ? null : asPending(g)
+    const label = pending ? confirmLabel(g, pending, locked) : null
+    const refusal = pending && !label
+      ? (pending.kind === 'canceled' ? PLAYOFF_CANCEL_ERROR : TEAMS_NOT_KNOWN_ERROR)
+      : null
+    const includeReason = canToggle && !lockReason ? reasonFor(g) : null
+    const busy = togglingId === g.id || dialogBusy
+    return (
+      <div className="mt-1 space-y-1 text-sm font-normal">
+        {pending && (
+          <p>
+            {pending.kind === 'canceled'
+              ? 'ESPN lists this game as canceled.'
+              : `ESPN now lists ${snapName(pending.away_team)} vs ${snapName(pending.home_team)}.`}
+          </p>
+        )}
+        {refusal && <p className="text-ink-muted">{refusal}</p>}
+        {pending && label && (
+          <Button variant="outline" disabled={busy} onClick={() => openDialog({ kind: 'confirm', game: g, pending, locked })}>
+            {label}
+          </Button>
+        )}
+        {g.voided && (
+          <p>
+            <span className="font-semibold">Voided: {g.void_reason}</span>
+          </p>
+        )}
+        {locked && isBowl && g.voided && (
+          <Button variant="outline" disabled={busy} onClick={() => void undoVoid(g)}>Undo void</Button>
+        )}
+        {locked && isBowl && !g.voided && (
+          <Button variant="outline" disabled={busy} onClick={() => openDialog({ kind: 'void', game: g })}>Void</Button>
+        )}
+        {includeReason && <p id={reasonId(g, layout)} className="text-ink-muted">{includeReason}</p>}
+        {rowErrors[g.id] && <p className="font-semibold text-stamp" role="alert">{rowErrors[g.id]}</p>}
+      </div>
+    )
+  }
 
   // One list of rows feeds both layouts: a table from md up, stacked rows below.
   const rows = [...bowls.map(g => ({ g, canToggle: true })), ...playoff.map(g => ({ g, canToggle: false }))]
@@ -155,11 +301,12 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
       <td className="px-3 py-2 font-semibold">
         {g.name}
         {g.pending_change && <PendingChange />}
+        {notes(g, canToggle, 't')}
       </td>
       <td className="px-3 py-2">{teamLabel(g.away_team)}</td>
       <td className="px-3 py-2">{teamLabel(g.home_team)}</td>
       <td className="whitespace-nowrap px-3 py-2 text-ink-muted">{g.odds_details ?? '—'}</td>
-      <td className="px-1 py-0">{include(g, canToggle)}</td>
+      <td className="px-1 py-0">{include(g, canToggle, 't')}</td>
     </tr>
   )
 
@@ -170,13 +317,14 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
           {g.name}
           {g.pending_change && <PendingChange />}
         </p>
-        <div className="shrink-0">{include(g, canToggle)}</div>
+        <div className="shrink-0">{include(g, canToggle, 'l')}</div>
       </div>
       <p className="tabular-nums"><Kickoff game={g} /></p>
       <p className="text-ink-muted">
         {teamLabel(g.away_team)} at {teamLabel(g.home_team)}
         {g.odds_details && <> · {g.odds_details}</>}
       </p>
+      {notes(g, canToggle, 'l')}
     </li>
   )
 
@@ -202,7 +350,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
           {bowlPool.last_sync_error && (
             <p className="font-semibold text-stamp" role="alert">{bowlPool.last_sync_error}</p>
           )}
-          {lockReason && <p className="text-ink-muted">{lockReason}</p>}
+          {lockReason && <p id={LOCK_REASON_ID} className="text-ink-muted">{lockReason}</p>}
         </div>
 
         {games.length === 0 ? (
@@ -227,6 +375,47 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
             <ul className="divide-y divide-rule border-y border-rule text-sm md:hidden">{rows.map(listRow)}</ul>
           </>
         )}
+
+        <AlertDialog open={dialog !== null} onOpenChange={open => { if (!open && !dialogBusy) setDialog(null) }}>
+          {dialog && (() => {
+            const g = dialog.game
+            const copy =
+              dialog.kind === 'confirm'
+                ? { title: confirmLabel(g, dialog.pending, dialog.locked) ?? '', body: confirmBody(g, dialog.pending, dialog.locked, entryCount), action: confirmLabel(g, dialog.pending, dialog.locked) ?? '' }
+                : dialog.kind === 'include'
+                  ? dialog.included
+                    ? { title: `Add ${g.name}?`, body: `All ${entryCount} entries will owe a pick for ${g.name}. You can email them from the Entries card.`, action: 'Add game' }
+                    : { title: `Drop ${g.name}?`, body: `Everyone's pick for ${g.name} is deleted. This can't be undone.`, action: 'Drop game' }
+                  : { title: `Void ${g.name}?`, body: 'The game scores 0 for everyone. Say why: people will see the reason.', action: 'Void game' }
+            return (
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{copy.title}</AlertDialogTitle>
+                  <AlertDialogDescription>{copy.body}</AlertDialogDescription>
+                </AlertDialogHeader>
+                {dialog.kind === 'void' && (
+                  <div className="space-y-1">
+                    <Label htmlFor="void-reason">Reason</Label>
+                    <Input
+                      id="void-reason"
+                      value={reason}
+                      onChange={e => { setReason(e.target.value); setReasonError(false) }}
+                      aria-invalid={reasonError}
+                      aria-describedby={reasonError ? 'void-reason-error' : undefined}
+                    />
+                    {reasonError && <p id="void-reason-error" className="text-sm font-semibold text-stamp">{VOID_REASON_ERROR}</p>}
+                  </div>
+                )}
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={dialogBusy}>Cancel</AlertDialogCancel>
+                  <AlertDialogAction disabled={dialogBusy} onClick={e => { e.preventDefault(); void runDialog() }}>
+                    {copy.action}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            )
+          })()}
+        </AlertDialog>
       </CardContent>
     </Card>
   )
