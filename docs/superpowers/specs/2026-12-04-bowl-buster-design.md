@@ -323,3 +323,20 @@ Route and file names; exact columns, indexes and constraints; polling interval a
 the abuse guard on submit; email copy and layout; how the board payload is shaped and cached; how
 the focused-game "what if" ranks are computed (server or client); component breakdown; whether
 `lock_at` override is exposed in phase 1.
+
+## 10. What ESPN did on selection day (2026-12-06)
+
+Notes from watching the live feed, for the next season.
+
+- **A bowl can leave the list without being canceled.** On 12-05 the FBS postseason list
+  (`groups=80`) had 37 bowls, the first of them the Celebration Bowl (Sat 12-12) with both teams
+  TBD. On 12-06, once two FCS teams were named, ESPN moved it to the FCS group (`groups=81`): the
+  FBS list went to 36 bowls and the game's event still exists, scheduled. The sync used to leave
+  such a row untouched: still included, nobody to pick, still setting the lock time. It is now held
+  for the commissioner like a cancellation (`pending_change` `{ kind: 'canceled', unlisted: true }`,
+  `unlistedBowls` in `lib/bowl/sync.ts`); dropping it moved the test pool's lock from Sat 12-12 to
+  Tue 12-15 4:30 PM CT. The app does not read the FCS group, so the Celebration Bowl cannot be in a
+  pool created after 12-06.
+- **The list fills in over the afternoon.** At 1:26 PM CT the list had 47 events, 43 of them with a
+  TBD team: the four quarterfinals each showed their seeded host, the four First Round games had
+  lines but no teams, and four bowls had both teams.

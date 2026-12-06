@@ -183,6 +183,52 @@ describe('planSync: team changes', () => {
   })
 })
 
+describe('planSync: a bowl ESPN stops listing', () => {
+  // What happened to the 2026 Celebration Bowl: listed among the FBS bowls while its teams were
+  // TBD, then moved out of that list once two FCS teams were named. The row was left as it was,
+  // still included, still setting the lock time, with nothing said to the commissioner.
+  const without = y25.filter(g => g.espn_event_id !== POP_TARTS)
+  const open = (over: Partial<BowlGameRow> = {}) => withPop({ status: 'scheduled', ...over })
+
+  it('is held for the commissioner as a cancellation marked unlisted, and nothing else about the row changes', () => {
+    const plan = planSync(pool25, open(), without, NOW, 0)
+    expect(popUpdate(plan)).toEqual({ pending_change: { kind: 'canceled', unlisted: true, detected_at: NOW.toISOString() } })
+    expect(plan.inserts).toHaveLength(0)
+    // Still included until the commissioner decides, so the lock is what it would be with the game listed.
+    expect(plan.lockAt).toBe(planSync(pool25, open(), y25, NOW, 0).lockAt)
+  })
+
+  it('is held the same way with entries in, and keeps the time it was first noticed', () => {
+    const first = '2026-12-07T09:00:00.000Z'
+    const plan = planSync(pool25, open({ pending_change: { kind: 'canceled', unlisted: true, detected_at: first } }), without, NOW, 116)
+    expect(popUpdate(plan)).toEqual({ pending_change: { kind: 'canceled', unlisted: true, detected_at: first } })
+  })
+
+  it('is cleared by the next sync that lists the game again', () => {
+    const held = open({ pending_change: { kind: 'canceled', unlisted: true, detected_at: NOW.toISOString() } })
+    expect(popUpdate(planSync(pool25, held, y25, NOW, 116)).pending_change).toBeNull()
+  })
+
+  it('says nothing for a game that is dropped, voided or already final', () => {
+    for (const over of [{ included: false }, { voided: true }, { status: 'final' }] as Array<Partial<BowlGameRow>>) {
+      const plan = planSync(pool25, withPop({ status: 'scheduled', ...over }), without, NOW, 116)
+      expect(plan.updates.find(u => u.id === popRow.id)).toBeUndefined()
+    }
+  })
+
+  it('says nothing for a playoff game: the bracket is not decided from one sync', () => {
+    const final = rows2025.find(r => r.bracket_slot === 'F')!
+    const plan = planSync(pool25, rows2025.map(r => (r.id === final.id ? { ...r, status: 'scheduled' } : r)), y25.filter(g => g.espn_event_id !== final.espn_event_id), NOW, 116)
+    expect(plan.updates.find(u => u.id === final.id)).toBeUndefined()
+  })
+
+  it('says nothing when ESPN lists fewer than half the pool\'s games: that is a broken reply, not forty cancellations', () => {
+    const scheduled = rows2025.map(r => ({ ...r, status: 'scheduled' }))
+    const plan = planSync(pool25, scheduled, y25.slice(0, 5), NOW, 116)
+    expect(plan.updates.filter(u => u.patch.pending_change)).toHaveLength(0)
+  })
+})
+
 describe('planSync: attaching an ESPN event to an existing empty slot row', () => {
   const SFA_EVENT = '401769074'
   const sfa = rows2025.find(r => r.bracket_slot === 'SFA')!

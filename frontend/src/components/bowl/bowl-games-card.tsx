@@ -279,7 +279,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         {pending && (
           <p>
             {pending.kind === 'canceled'
-              ? 'ESPN lists this game as canceled.'
+              ? (pending.unlisted ? 'ESPN no longer lists this game with the bowls.' : 'ESPN lists this game as canceled.')
               : `ESPN now lists ${snapName(pending.away_team)} vs ${snapName(pending.home_team)}.`}
           </p>
         )}

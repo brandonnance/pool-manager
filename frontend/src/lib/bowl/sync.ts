@@ -20,7 +20,8 @@ type GameUpdate = Database['public']['Tables']['bowl_games']['Update']
 
 export type PendingChange =
   | { kind: 'team_change'; home_team: TeamSnap | null; away_team: TeamSnap | null; detected_at: string }
-  | { kind: 'canceled'; detected_at: string }
+  // `unlisted`: ESPN did not mark the game canceled; it stopped listing it (see `unlistedBowls`).
+  | { kind: 'canceled'; unlisted?: true; detected_at: string }
 
 export interface SyncPlan {
   inserts: GameInsert[]
@@ -211,6 +212,33 @@ const BLANK_INSERT = {
   voided: false,
 } satisfies Omit<GameInsert, 'id' | 'bowl_pool_id' | 'name' | 'round'>
 
+/**
+ * Bowls the pool counts that ESPN's list no longer has. ESPN does this without marking a game
+ * canceled: the 2026 Celebration Bowl was listed with the FBS bowls while its teams were TBD, then
+ * left that list once two FCS teams were named. Left alone, such a row stays on the sheet with
+ * nobody to pick and keeps setting the lock time, so it is held for the commissioner like a
+ * cancellation (drop it before the lock, void it after). The next sync that lists the game again
+ * clears it. Nothing is said for a dropped, voided or finished bowl, or for a playoff game. A reply
+ * listing fewer than half of the pool's ESPN games is treated as a broken reply: nothing is held.
+ */
+function unlistedBowls(
+  existing: BowlGameRow[],
+  mapped: MappedBowlGame[],
+  nowIso: string,
+): Array<{ row: BowlGameRow; pending: PendingChange }> {
+  const listed = new Set(mapped.map(g => g.espn_event_id))
+  const attached = existing.filter(r => r.espn_event_id !== null)
+  const stillListed = attached.filter(r => listed.has(r.espn_event_id!)).length
+  if (stillListed * 2 < attached.length) return []
+  return attached
+    .filter(r => r.round === 'bowl' && r.included && !r.voided && r.status !== 'final' && !listed.has(r.espn_event_id!))
+    .map(row => {
+      const stored = asPending(row.pending_change)
+      const detected_at = stored?.kind === 'canceled' && stored.unlisted ? stored.detected_at : nowIso
+      return { row, pending: { kind: 'canceled', unlisted: true, detected_at } }
+    })
+}
+
 // ---- the planner ----
 
 /**
@@ -294,6 +322,10 @@ export function planSync(
       }
     }
   }
+  for (const { row, pending } of unlistedBowls(existing, mapped, nowIso)) {
+    updates.push({ id: row.id, patch: { pending_change: toJson(pending) } })
+  }
+
   inserts.push(...slotInserts.values())
   // One insert call sends every row with the union of all columns, and a missing key becomes NULL
   // (not the column default). Give every row the same full key set so NOT NULL columns are always set.
