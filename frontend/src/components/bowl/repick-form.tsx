@@ -64,6 +64,7 @@ export function RepickForm({
     setSending(true)
     setNotice(null)
     const sentVersion = version
+    const sent = current
     const timeout = new AbortController()
     timer.current = setTimeout(() => timeout.abort(), SUBMIT_TIMEOUT_MS)
     let message: string | null = null
@@ -72,7 +73,7 @@ export function RepickForm({
       const res = await fetch(ENTRY_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, token, entryId, action: 'repick', picks: current, version: sentVersion }),
+        body: JSON.stringify({ slug, token, entryId, action: 'repick', picks: sent, version: sentVersion }),
         signal: timeout.signal,
       })
       // The reader needs only the games, to place errors; here the first error is shown as text.
@@ -98,8 +99,9 @@ export function RepickForm({
     if (!mounted.current) return
     setSending(false)
     if (message === null) {
-      // Saved: nothing picked here is owed any more. The button stays busy until the refresh lands.
-      setPicks({})
+      // Saved: what was sent is owed no more. A pick made on another game while the save was on
+      // its way stays. The button stays busy until the refresh lands.
+      setPicks(p => Object.fromEntries(Object.entries(p).filter(([gameId]) => !(gameId in sent))))
       refresh()
     } else {
       setNotice({ message, reload, version: sentVersion })

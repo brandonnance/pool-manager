@@ -31,15 +31,23 @@ interface Props {
 
 type NoticeMode = 'new' | 'all'
 interface NoticeReply { error?: string; sent?: number; failed?: number; remaining?: number; quota?: boolean; last?: string | null }
-interface RunResult { mode: NoticeMode; sent: number; failed: number; quota: boolean; error: string | null }
+interface RunResult {
+  mode: NoticeMode; sent: number; failed: number; quota: boolean; error: string | null
+  /** Whether the run reached anyone at all (a reply named a last person). */
+  tried: boolean
+}
 
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
 
 /** The one line that says how many emails went out in a run, or why none did. */
 function emailedLine(r: RunResult): string {
-  // A reminder skips anyone emailed in the last 10 minutes: when that was everyone, nothing failed and nothing went.
-  if (r.mode === 'all' && r.sent === 0 && r.failed === 0 && !r.quota && !r.error) {
-    return 'Nobody was emailed: everyone who owes was reminded in the last 10 minutes.'
+  if (r.sent === 0 && r.failed === 0 && !r.quota && !r.error) {
+    // The card was a moment old: by the time the button was pressed nobody was left to email.
+    if (!r.tried) return 'Nobody was emailed: there was no one left to email.'
+    // Everyone reached had been emailed already: a reminder skips anyone emailed in the last 10 minutes.
+    return r.mode === 'all'
+      ? 'Nobody was emailed: everyone who owes was reminded in the last 10 minutes.'
+      : 'Nobody was emailed: everyone who owes has already been told.'
   }
   return `Emailed ${people(r.sent)}.`
 }
@@ -148,6 +156,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
     let sent = 0
     let failed = 0
     let quota = false
+    let tried = false
     let error: string | null = null
     setResult(null)
     setProgress({ done: 0, total })
@@ -165,6 +174,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
         sent += batch
         failed += data.failed ?? 0
         quota = data.quota === true
+        if (typeof data.last === 'string') tried = true
         setProgress({ done: sent, total })
         if (!((data.remaining ?? 0) > 0 && batch > 0 && !quota) || typeof data.last !== 'string') break
         after = data.last
@@ -174,7 +184,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
     } finally {
       running.current = false
       setProgress(null)
-      setResult({ mode, sent, failed, quota, error })
+      setResult({ mode, sent, failed, quota, error, tried })
       router.refresh()
     }
   }
@@ -241,7 +251,12 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
                 {result.error && <p className="text-stamp">{result.error}</p>}
                 {(result.sent > 0 || !result.error) && <p>{emailedLine(result)}</p>}
                 {result.failed > 0 && <p>{result.failed} could not be sent. See “Notice not sent” on their rows.</p>}
-                {result.quota && <p>The email service&apos;s daily limit is used up. The rest can go tomorrow.</p>}
+                {result.quota && (
+                  <p>
+                    The email service&apos;s sending limit is used up, so the rest did not go. Try again tomorrow. If it is
+                    refused again, the monthly limit is used up.
+                  </p>
+                )}
               </div>
             )}
           </div>

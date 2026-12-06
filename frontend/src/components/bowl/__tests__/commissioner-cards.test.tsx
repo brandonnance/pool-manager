@@ -564,6 +564,17 @@ describe('BowlEntrantsCard: who owes a pick', () => {
     expect(screen.getByRole('status')).not.toHaveTextContent('Emailed 0')
   })
 
+  it('a run that finds no one to email says so, and does not blame the 10 minutes', async () => {
+    // The card was a moment old: everyone picked before the button was pressed, so nobody was tried.
+    replies(reply({ sent: 0, failed: 0, remaining: 0, last: null }))
+    card()
+    fireEvent.click(screen.getByRole('button', { name: 'Remind everyone who still owes (2)' }))
+    confirm()
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Nobody was emailed: there was no one left to email.'))
+    expect(screen.getByRole('status')).not.toHaveTextContent('last 10 minutes')
+    expect(screen.getByRole('status')).not.toHaveTextContent('Emailed 0')
+  })
+
   it('hides the reminder when everyone who owes is skipped', () => {
     card({ people: 1, entries: 1, notEmailed: 0, skipped: 1 })
     expect(screen.queryByRole('button', { name: /Remind everyone/ })).not.toBeInTheDocument()
@@ -634,12 +645,12 @@ describe('BowlEntrantsCard: who owes a pick', () => {
     expect(await screen.findByText('2 could not be sent. See “Notice not sent” on their rows.')).toBeInTheDocument()
   })
 
-  it('stops on quota and says the rest can go tomorrow', async () => {
+  it('stops on quota and says when to try again, for a daily or a monthly limit', async () => {
     const fn = replies(reply({ sent: 1, remaining: 1, quota: true, last: 'en-2' }))
     card()
     fireEvent.click(screen.getByRole('button', { name: 'Email them (2)' }))
     confirm()
-    expect(await screen.findByText("The email service's daily limit is used up. The rest can go tomorrow.")).toBeInTheDocument()
+    expect(await screen.findByText("The email service's sending limit is used up, so the rest did not go. Try again tomorrow. If it is refused again, the monthly limit is used up.")).toBeInTheDocument()
     expect(fn).toHaveBeenCalledTimes(1)
   })
 

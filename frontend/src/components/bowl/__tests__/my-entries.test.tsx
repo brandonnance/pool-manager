@@ -178,6 +178,24 @@ describe('MyEntries: a game the entry owes', () => {
     await act(async () => { release(reply(200, { ok: true })) })
   })
 
+  it('keeps a pick made on another game while a save is on its way', async () => {
+    let release: (r: Response) => void = () => {}
+    vi.mocked(globalThis.fetch).mockReturnValueOnce(new Promise<Response>(r => { release = r }))
+    render(<MyEntries {...base} entries={owing([g1, g2])} />)
+    fireEvent.click(press(new RegExp(g1.home!.name)))
+    await act(async () => { fireEvent.click(press('Save picks')) })
+    // The first save has not come back yet; the person goes on to the second game.
+    fireEvent.click(press(new RegExp(g2.home!.name)))
+    await act(async () => { release(reply(200, { ok: true })) })
+    expect(press(new RegExp(g2.home!.name))).toHaveAttribute('aria-pressed', 'true')
+    expect(press(new RegExp(g1.home!.name))).toHaveAttribute('aria-pressed', 'false') // saved: no longer held here
+
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(reply(200, { ok: true }))
+    await act(async () => { fireEvent.click(press('Save picks')) })
+    const [, init] = vi.mocked(globalThis.fetch).mock.calls[1]
+    expect(JSON.parse((init as RequestInit).body as string).picks).toEqual({ [g2.id]: g2.home!.id })
+  })
+
   it('refreshes the page after a saved pick', async () => {
     render(<MyEntries {...base} entries={owing()} />)
     fireEvent.click(press(new RegExp(g1.away!.name)))

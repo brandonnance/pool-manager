@@ -13,7 +13,7 @@
  * - action: 'set_active'      entrantId, active: boolean  (turns a person's private link off or on)
  * - action: 'notify_repick'   mode: 'new' | 'all', after?: string  (emails each active person who owes a pick on a
  *                             reopened game, one at a time, in entrant-id order; 'new' skips anyone already told
- *                             since their newest reopen. Stops at the time budget or the first daily-quota refusal.
+ *                             since their newest reopen. Stops at the time budget or the first daily- or monthly-quota refusal.
  *                             `after` is the cursor: only people whose id is greater are attempted, so a continued
  *                             run never emails anyone twice. Reply: sent, failed, remaining, skipped, quota, last
  *                             (the id of the last person attempted). 409 once picks are locked.)
