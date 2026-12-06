@@ -303,9 +303,12 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
                           <TableCell className="whitespace-normal break-all">{e.email}</TableCell>
                           <TableCell className="text-right">{e.entryCount}</TableCell>
                           <TableCell className="whitespace-normal"><Confirmation entrant={e} /></TableCell>
-                          <TableCell className="space-x-2 text-right whitespace-nowrap">
-                            <ResendButton busyId={busyId} id={e.id} onResend={resend} />
-                            <Button variant="outline" onClick={() => setManagingId(e.id)}>Manage</Button>
+                          <TableCell>
+                            {/* A flex row, not inline buttons: a button that starts with an icon sits on a different text baseline. */}
+                            <div className="flex items-center justify-end gap-2">
+                              <ResendButton busyId={busyId} id={e.id} onResend={resend} />
+                              <Button variant="outline" onClick={() => setManagingId(e.id)}>Manage</Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
