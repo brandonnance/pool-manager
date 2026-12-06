@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dialog'
 import type { WinningRound } from './square-cell'
 import { validateScoreValue, validateStageProgression } from '@/lib/squares'
+import { isBowlSeason } from '@/lib/squares/event-types'
 import {
   getRoundConfig,
   getRoundLabel as getRoundLabelFromConfig,
@@ -799,7 +800,13 @@ export function PlayoffContent({
                 liveWinningSquareIds={liveWinningSquareIds}
                 homeTeamLabel="Home"
                 awayTeamLabel="Away"
-                legendMode={eventType === 'march_madness' ? 'march_madness' : 'full_playoff'}
+                legendMode={
+                  eventType === 'march_madness'
+                    ? 'march_madness'
+                    : isBowlSeason(eventType)
+                      ? 'bowl_season'
+                      : 'full_playoff'
+                }
                 onSquareClick={handleSquareClick}
               />
             </CardContent>
@@ -810,12 +817,32 @@ export function PlayoffContent({
             <ParticipantSummaryPanel sqPoolId={sqPoolId} />
           )}
 
+          {/* Bowl season starts with no games: say so plainly instead of showing nothing */}
+          {isBowlSeason(eventType) && games.length === 0 && (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-lg">Games</CardTitle>
+                <CardDescription>No games yet</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm text-muted-foreground">
+                  The bowl games and playoff games will be added here before the season kicks off.
+                  {isCommissioner
+                    ? ' You can assign squares and share the pool link in the meantime.'
+                    : ''}
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Games List - only show after numbers locked */}
           {numbersLocked && games.length > 0 && (
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-lg">Games</CardTitle>
-                <CardDescription>{games.length} playoff games</CardDescription>
+                <CardDescription>
+                  {games.length} {isBowlSeason(eventType) ? 'games' : 'playoff games'}
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 {/* ESPN load button for March Madness squares with TBD teams */}
@@ -871,6 +898,7 @@ export function PlayoffContent({
               numbersLocked={numbersLocked}
               reverseScoring={reverseScoring}
               mode={mode}
+              eventType={eventType}
               scoringMode={null}
               poolStatus={poolStatus}
               onBulkAssignClick={() => setBulkDialogOpen(true)}

@@ -5,7 +5,7 @@
  * @layout Standalone (custom header/footer)
  *
  * @description
- * Public view for squares pools (single game, NFL playoffs, March Madness).
+ * Public view for squares pools (single game, NFL playoffs, March Madness, bowl season).
  * Allows anyone with the slug to view the grid, games, and winners
  * without needing an account. Uses realtime subscriptions for live updates.
  *
@@ -43,6 +43,7 @@ import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
 import { shareMetadata } from '@/lib/share-metadata'
 import { squaresFormatLabel } from '@/lib/squares/labels'
+import { isBowlSeason } from '@/lib/squares/event-types'
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -204,7 +205,9 @@ export default async function PublicViewPage({ params }: PageProps) {
     ? 'score_change'
     : sqPool.event_type === 'march_madness'
       ? 'march_madness'
-      : 'full_playoff'
+      : isBowlSeason(sqPool.event_type)
+        ? 'bowl_season'
+        : 'full_playoff'
 
   const formatLabel = squaresFormatLabel(sqPool)
 
@@ -278,13 +281,25 @@ export default async function PublicViewPage({ params }: PageProps) {
           />
         )}
 
+        {/* Bowl season with no games loaded yet: say so plainly */}
+        {sqPool.numbers_locked && games.length === 0 && isBowlSeason(sqPool.event_type) && (
+          <Card>
+            <CardContent className="py-8 text-center">
+              <p className="text-muted-foreground">
+                The bowl games and playoff games will be added here before the season kicks off.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Info when not locked */}
         {!sqPool.numbers_locked && (
           <Card>
             <CardContent className="py-8 text-center">
               <p className="text-muted-foreground">
-                The grid is still being filled. Check back once the commissioner locks the numbers
-                to see games and scores.
+                {isBowlSeason(sqPool.event_type)
+                  ? 'The grid is still being filled. One grid covers every bowl game and every playoff game; the games and scores show here once the commissioner locks the numbers.'
+                  : 'The grid is still being filled. Check back once the commissioner locks the numbers to see games and scores.'}
               </p>
             </CardContent>
           </Card>

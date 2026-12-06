@@ -29,6 +29,12 @@ describe('getGamesTemplateForEventType', () => {
     })
   })
 
+  describe('Bowl season', () => {
+    it('starts with no games: they are loaded from ESPN later', () => {
+      expect(getGamesTemplateForEventType('custom')).toEqual([])
+    })
+  })
+
   describe('March Madness', () => {
     it('should return 63 games for march_madness', () => {
       const games = getGamesTemplateForEventType('march_madness')

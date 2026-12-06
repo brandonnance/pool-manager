@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { formatSlugInput, validateSlugFormat } from '@/lib/slug'
+import { squaresEventName } from '@/lib/squares/labels'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -20,6 +21,8 @@ interface PoolSettingsProps {
   numbersLocked: boolean
   reverseScoring: boolean
   mode: string | null
+  /** sq_pools.event_type; omitted by single-game pools */
+  eventType?: string | null
   scoringMode: string | null
   poolStatus: string
   onBulkAssignClick: () => void
@@ -45,6 +48,7 @@ export function PoolSettings({
   numbersLocked,
   reverseScoring,
   mode,
+  eventType = null,
   scoringMode,
   poolStatus,
   onBulkAssignClick,
@@ -358,8 +362,13 @@ export function PoolSettings({
       <CardHeader className="pb-3">
         <CardTitle className="text-base">Pool Settings</CardTitle>
         <CardDescription>
-          {mode === 'single_game' ? 'Single Game' : 'NFL Playoffs'} -{' '}
-          {scoringMode === 'score_change' ? 'Every Score' : scoringMode === 'hybrid' ? 'Every Score + Quarter' : 'Quarter'} Scoring
+          {squaresEventName({ mode, event_type: eventType })}
+          {mode === 'single_game' && (
+            <>
+              {' - '}
+              {scoringMode === 'score_change' ? 'Every Score' : scoringMode === 'hybrid' ? 'Every Score + Quarter' : 'Quarter'} Scoring
+            </>
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -559,6 +568,13 @@ export function PoolSettings({
                 <CheckCircle2 className="size-4 mr-1.5" />
                 {isCompleting ? 'Completing...' : 'Complete Pool'}
               </Button>
+            ) : totalGamesCount === 0 ? (
+              <div className="text-sm text-muted-foreground bg-muted rounded-md p-3">
+                <p className="font-medium">No games yet</p>
+                <p className="text-xs mt-1">
+                  The pool can be completed once its games are added and final.
+                </p>
+              </div>
             ) : (
               <div className="text-sm text-muted-foreground bg-muted rounded-md p-3">
                 <p className="font-medium">Games in progress</p>

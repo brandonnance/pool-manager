@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { SquaresGrid, type Square } from './squares-grid'
+import { SquaresGrid, type Square, type LegendMode } from './squares-grid'
 import { PublicParticipantList } from './public-participant-list'
 import { Stamp } from '@/components/brand/stamp'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
@@ -23,7 +23,7 @@ interface PublicRealtimeGridProps {
   reverseScoring: boolean
   homeTeamLabel: string
   awayTeamLabel: string
-  legendMode: 'full_playoff' | 'single_game' | 'score_change' | 'march_madness'
+  legendMode: LegendMode
 }
 
 // Create anonymous client for realtime

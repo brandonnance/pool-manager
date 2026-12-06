@@ -24,6 +24,12 @@ export const ROUND_HIERARCHY: Record<string, number> = {
   mm_e8: 4,
   mm_f4: 5,
   mm_final: 6,
+  // College football bowl season
+  cfb_bowl: 1,
+  cfp_r1: 2,
+  cfp_qf: 3,
+  cfp_sf: 4,
+  cfp_final: 5,
   // Single game
   single_game: 1,
   // Score change mode

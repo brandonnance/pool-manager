@@ -20,6 +20,12 @@ export type WinningRound =
   | 'mm_e8'
   | 'mm_f4'
   | 'mm_final'
+  // College football bowl season: every bowl, then each playoff round
+  | 'cfb_bowl'
+  | 'cfp_r1'
+  | 'cfp_qf'
+  | 'cfp_sf'
+  | 'cfp_final'
   | 'score_change_forward'
   | 'score_change_reverse'
   | 'score_change_both'

@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client'
+import { BOWL_SEASON_EVENT_TYPE } from '@/lib/squares/event-types'
 
 export interface PoolTypes {
   squares: boolean
@@ -88,6 +89,9 @@ function getDefaultNflPlayoffGames(): SquaresGameTemplate[] {
  */
 export function getGamesTemplateForEventType(eventType: string): SquaresGameTemplate[] {
   switch (eventType) {
+    case BOWL_SEASON_EVENT_TYPE:
+      // No template: the commissioner loads the bowls and playoff games from ESPN
+      return []
     case 'march_madness':
       return getDefaultMmTournamentGames()
     case 'nfl_playoffs':
