@@ -16,10 +16,26 @@ export function newAccessToken(): string {
 /** Longest the confirmation waits for the email provider before it counts as a failed send. */
 export const EMAIL_SEND_TIMEOUT_MS = 8_000
 
+/** The quota refusals that end a run: nothing more can go out until the limit resets. */
+const QUOTA_ERRORS = new Set(['daily_quota_exceeded', 'monthly_quota_exceeded'])
+
+/**
+ * A failure's text with the private link taken out (the whole URL, then the bare token), so a
+ * stored reason can never carry it whatever the provider's message repeats. The commissioner sees
+ * the stored reason; it may still name the address, which the commissioner already sees.
+ */
+function withoutLink(message: string, link: { url: string; token: string } | null): string {
+  let out = message
+  // An empty string is skipped: split('') would put the marker between every character.
+  for (const secret of [link?.url, link?.token]) if (secret) out = out.split(secret).join('[link]')
+  return out
+}
+
 /**
  * Email the entrant their private link and picks, then stamp confirmation_sent_at (clearing
- * confirmation_error) or store confirmation_error. Never throws; never logs the token, link
- * or address.
+ * confirmation_error) or store confirmation_error, with the link taken out. Never throws; logs
+ * only the person's id and a fixed phrase, never the address, the link or the provider's message
+ * (which can repeat them).
  */
 export async function sendConfirmation(
   admin: Admin,
@@ -27,13 +43,15 @@ export async function sendConfirmation(
   input: Omit<ConfirmationEmailInput, 'url'>,
   slug: string,
 ): Promise<boolean> {
+  let link: { url: string; token: string } | null = null
   const fail = async (message: string): Promise<false> => {
-    console.error('[bowl/email]', entrantId, message)
+    console.error('[bowl/email]', entrantId, 'not sent')
     try {
-      const { error } = await admin.from('bowl_entrants').update({ confirmation_error: message.slice(0, 300) }).eq('id', entrantId)
-      if (error) console.error('[bowl/email]', entrantId, 'could not record error:', errorMessage(error))
-    } catch (e) {
-      console.error('[bowl/email]', entrantId, 'could not record error:', errorMessage(e))
+      const { error } = await admin
+        .from('bowl_entrants').update({ confirmation_error: withoutLink(message, link).slice(0, 300) }).eq('id', entrantId)
+      if (error) console.error('[bowl/email]', entrantId, 'could not record error')
+    } catch {
+      console.error('[bowl/email]', entrantId, 'could not record error')
     }
     return false
   }
@@ -43,11 +61,12 @@ export async function sendConfirmation(
       .from('bowl_entrants').select('email, access_token').eq('id', entrantId).maybeSingle()
     if (loadErr) return await fail(`Could not load the entrant: ${errorMessage(loadErr)}`)
     if (!entrant) return await fail('Entrant not found')
+    link = { url: bowlEntryUrl(slug, entrant.access_token), token: entrant.access_token }
 
     const key = process.env.RESEND_API_KEY
     if (!key) return await fail('Email is not configured (no API key)')
 
-    const { subject, html } = confirmationEmail({ ...input, url: bowlEntryUrl(slug, entrant.access_token) })
+    const { subject, html } = confirmationEmail({ ...input, url: link.url })
     // Raced against a timer so a hung provider cannot hold up the submit. What the send does
     // after the timeout is ignored (the entrant may still get the email; nothing is recorded).
     const sending = new Resend(key).emails.send({ from: FROM, to: entrant.email, subject, html })
@@ -82,9 +101,9 @@ export const REPICK_REMIND_COOLDOWN_MS = 10 * 60_000
  * repick_notice_sent_at is swapped to now only if it still holds what was read, so two runs
  * overlapping never both email them ('already': nothing was written or sent). Anyone stamped at
  * or after `sentSince` is already. A failed send puts the earlier stamp back and stores
- * repick_notice_error; 'quota' means the daily limit is used up and the caller stops. Never
- * throws; logs only the person's id and a fixed phrase, never the address, the link or the
- * provider's message (which can repeat them).
+ * repick_notice_error, with the link taken out; 'quota' means the daily or monthly limit is used
+ * up and the caller stops. Never throws; logs only the person's id and a fixed phrase, never the
+ * address, the link or the provider's message (which can repeat them).
  */
 export async function sendRepickNotice(
   admin: Admin,
@@ -95,12 +114,14 @@ export async function sendRepickNotice(
 ): Promise<NoticeOutcome> {
   let claimed = false
   let prev: string | null = null
+  let link: { url: string; token: string } | null = null
   const fail = async (message: string, outcome: 'failed' | 'quota' = 'failed'): Promise<NoticeOutcome> => {
-    console.error('[bowl/notice]', entrantId, outcome === 'quota' ? 'daily quota used up' : 'not sent')
+    console.error('[bowl/notice]', entrantId, outcome === 'quota' ? 'email quota used up' : 'not sent')
+    const reason = withoutLink(message, link).slice(0, 300)
     try {
       const patch = claimed
-        ? { repick_notice_sent_at: prev, repick_notice_error: message.slice(0, 300) }
-        : { repick_notice_error: message.slice(0, 300) }
+        ? { repick_notice_sent_at: prev, repick_notice_error: reason }
+        : { repick_notice_error: reason }
       const { error } = await admin.from('bowl_entrants').update(patch).eq('id', entrantId)
       if (error) console.error('[bowl/notice]', entrantId, 'could not record error')
     } catch {
@@ -114,6 +135,7 @@ export async function sendRepickNotice(
       .from('bowl_entrants').select('email, access_token, repick_notice_sent_at').eq('id', entrantId).maybeSingle()
     if (loadErr) return await fail(`Could not load the entrant: ${errorMessage(loadErr)}`)
     if (!entrant) return await fail('Entrant not found')
+    link = { url: bowlEntryUrl(slug, entrant.access_token), token: entrant.access_token }
 
     const key = process.env.RESEND_API_KEY
     if (!key) return await fail('Email is not configured (no API key)')
@@ -131,7 +153,7 @@ export async function sendRepickNotice(
     if (!won || won.length === 0) return 'already'
     claimed = true
 
-    const { subject, html } = repickNoticeEmail(input, bowlEntryUrl(slug, entrant.access_token))
+    const { subject, html } = repickNoticeEmail(input, link.url)
     const sending = new Resend(key).emails.send({ from: FROM, to: entrant.email, subject, html })
     sending.catch(() => {})
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -139,7 +161,8 @@ export async function sendRepickNotice(
     const outcome = await Promise.race([sending, timedOut]).finally(() => clearTimeout(timer))
     if (outcome === 'timeout') return await fail(`The email provider did not answer in ${EMAIL_SEND_TIMEOUT_MS / 1000} seconds (timed out)`)
     if (outcome.error) {
-      const quota = (outcome.error as { name?: unknown }).name === 'daily_quota_exceeded'
+      const name = (outcome.error as { name?: unknown }).name
+      const quota = typeof name === 'string' && QUOTA_ERRORS.has(name)
       return await fail(errorMessage(outcome.error), quota ? 'quota' : 'failed')
     }
 

@@ -5,6 +5,7 @@ const sendMock = vi.fn()
 vi.mock('resend', () => ({ Resend: class { emails = { send: sendMock } } }))
 
 import { EMAIL_SEND_TIMEOUT_MS, REPICK_REMIND_COOLDOWN_MS, REPICK_SEND_BUDGET_MS, REPICK_SEND_GAP_MS, sendConfirmation, sendRepickNotice } from '../send'
+import { bowlEntryUrl } from '../emails'
 
 const input = { poolName: 'P', entryName: 'Pat Picks', lockAt: '2026-12-12T17:00:00.000Z', tiebreaker: 50, picks: [], champion: 'Indiana' }
 
@@ -94,6 +95,37 @@ describe('sendConfirmation', () => {
     const { admin } = fakeAdmin()
     await sendConfirmation(admin, 'e1', input, 'pool')
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stores the provider\'s reason with the link taken out, and logs only a fixed phrase', async () => {
+    const ADDRESS = 'pat@example.com'
+    const TOKEN = 'a'.repeat(48)
+    const URL = bowlEntryUrl('pool', TOKEN)
+    const spies = (['error', 'warn', 'log', 'info'] as const).map(m => vi.spyOn(console, m).mockImplementation(() => {}))
+    const stored: string[] = []
+    sendMock.mockResolvedValue({ error: { name: 'validation_error', message: `rejected ${ADDRESS}: ${URL} (token ${TOKEN})` } })
+    const one = fakeAdmin()
+    expect(await sendConfirmation(one.admin, 'e1', input, 'pool')).toBe(false)
+    stored.push(String(one.updates[0].confirmation_error))
+    sendMock.mockImplementation(() => { throw new Error(`boom ${URL} ${TOKEN}`) })
+    const two = fakeAdmin()
+    expect(await sendConfirmation(two.admin, 'e1', input, 'pool')).toBe(false)
+    stored.push(String(two.updates[0].confirmation_error))
+
+    for (const text of stored) {
+      expect(text).not.toContain(TOKEN)
+      expect(text).toContain('[link]')
+    }
+    expect(stored[0]).toBe(`rejected ${ADDRESS}: [link] (token [link])`)
+    for (const spy of spies) {
+      for (const call of spy.mock.calls) {
+        const text = JSON.stringify(call)
+        expect(text).not.toContain(ADDRESS)
+        expect(text).not.toContain(TOKEN)
+        expect(text).not.toContain('rejected')
+        expect(text).not.toContain('boom')
+      }
+    }
   })
 })
 
@@ -200,6 +232,14 @@ describe('sendRepickNotice', () => {
     expect(state.stamp).toBeNull()
   })
 
+  it('returns quota for the monthly quota too, so the run stops the same way', async () => {
+    const { admin, updates, state } = noticeAdmin(null)
+    sendMock.mockResolvedValue({ error: { name: 'monthly_quota_exceeded', message: 'You have reached your monthly email sending quota.' } })
+    expect(await send(admin)).toBe('quota')
+    expect(updates[1].values).toEqual({ repick_notice_sent_at: null, repick_notice_error: expect.any(String) })
+    expect(state.stamp).toBeNull()
+  })
+
   it('returns failed after the timeout, restoring the stamp, with a timeout reason', async () => {
     sendMock.mockImplementation(() => new Promise(() => {}))
     const { admin, updates, state } = noticeAdmin(null)
@@ -217,12 +257,15 @@ describe('sendRepickNotice', () => {
     expect(state.stamp).toBeNull()
   })
 
-  it('logs neither the address nor the token, even when the provider error contains them', async () => {
+  it('logs neither the address nor the token, and stores no token, even when the provider error contains them', async () => {
     const spies = (['error', 'warn', 'log', 'info'] as const).map(m => vi.spyOn(console, m).mockImplementation(() => {}))
-    sendMock.mockResolvedValue({ error: { name: 'validation_error', message: `rejected ${ADDRESS} ${TOKEN}` } })
-    await send(noticeAdmin(null).admin)
+    const url = bowlEntryUrl('pool', TOKEN)
+    sendMock.mockResolvedValue({ error: { name: 'validation_error', message: `rejected ${ADDRESS} ${url} ${TOKEN}` } })
+    const first = noticeAdmin(null)
+    await send(first.admin)
     sendMock.mockImplementation(() => { throw new Error(`boom ${ADDRESS} ${TOKEN}`) })
-    await send(noticeAdmin(null).admin)
+    const second = noticeAdmin(null)
+    await send(second.admin)
     await send(noticeAdmin(SINCE).admin)
     for (const spy of spies) {
       for (const call of spy.mock.calls) {
@@ -231,6 +274,10 @@ describe('sendRepickNotice', () => {
         expect(text).not.toContain(TOKEN)
       }
     }
+    const stored = [...first.updates, ...second.updates].map(u => u.values.repick_notice_error).filter(v => v !== undefined)
+    expect(stored).toHaveLength(2)
+    for (const text of stored) expect(String(text)).not.toContain(TOKEN)
+    expect(stored[0]).toBe(`rejected ${ADDRESS} [link] [link]`)
   })
 
   it('exports the pacing constants', () => {

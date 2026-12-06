@@ -265,7 +265,7 @@ export function validateSubmission(
 // ---- Changing picks before the lock ----
 
 /** The sheet's bowls, in sheet order, that have both teams and where `bowlPicks` holds no pick on either team. The one rule for whether a bowl pick counts. */
-export function missingPicks(sheet: Sheet, bowlPicks: Record<string, string>): SheetGame[] {
+export function missingPicks(sheet: Pick<Sheet, 'bowls'>, bowlPicks: Record<string, string>): SheetGame[] {
   return sheet.bowls.filter(g => {
     if (!g.home || !g.away) return false
     const pick = bowlPicks[g.id]

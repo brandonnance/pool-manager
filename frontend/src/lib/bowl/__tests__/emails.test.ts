@@ -101,12 +101,21 @@ describe('buildConfirmationInput', () => {
     for (const slot of ['QFA', 'QFB', 'QFC', 'QFD', 'SFA', 'SFB'] as const) expect(labels).toContain(placeholderSlotLabel(slot))
   })
 
-  it('never prints an id: an unresolvable pick is "Unknown team"', () => {
+  it('never prints an id: an unresolvable playoff pick is "Unknown team"', () => {
     const picks = fullPicks.map(p => (p.gameId === 'b1' || p.gameId === 'g-F' ? { ...p, teamId: 'zzz-raw-id' } : p))
     const out = buildConfirmationInput({ sheet, entryName: 'E', tiebreaker: 1, picks })
-    expect(out.picks[0].team).toBe('Unknown team')
+    expect(out.picks[0].team).toBe('No pick yet') // a bowl: the pick is not one of its two teams
     expect(out.champion).toBe('Unknown team')
     expect(JSON.stringify(out)).not.toContain('zzz-raw-id')
+  })
+
+  it('a bowl the entry owes a pick on (none, or one on a team that left) reads "No pick yet", never "Unknown team"', () => {
+    // b1 was added late (no pick row); b2's pick is on Ohio, which is not one of b2's teams any more.
+    const picks = fullPicks.filter(p => p.gameId !== 'b1').map(p => (p.gameId === 'b2' ? { ...p, teamId: 'x1' } : p))
+    const out = buildConfirmationInput({ sheet, entryName: 'E', tiebreaker: 40, picks })
+    expect(out.picks.slice(0, 2)).toEqual([{ game: 'Alpha Bowl', team: 'No pick yet' }, { game: 'Beta Bowl', team: 'No pick yet' }])
+    expect(JSON.stringify(out)).not.toContain('Unknown team')
+    expect(out.champion).toBe('Seed 11')
   })
 })
 

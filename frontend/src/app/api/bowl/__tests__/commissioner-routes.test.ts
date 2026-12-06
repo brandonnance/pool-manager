@@ -568,6 +568,21 @@ describe('POST /api/bowl/entrants update_entrant', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ success: true, emailed: false })
   })
+  it('a confirmation that cannot even be built after the change still answers 200 with emailed false, and no token', async () => {
+    // No lock time: building the sheet for the email throws after the email and token have changed.
+    const fake = entrantAdmin()
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: { ...pool25, lock_at: null } })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', action: 'update_entrant', entrantId: 'en-1', email: 'new@example.com' }))
+    spy.mockRestore()
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    expect(JSON.parse(text)).toEqual({ success: true, emailed: false })
+    const token = (updates(fake)[0].values as { access_token: string }).access_token
+    expect(text).not.toContain(token)
+    expect(send).not.toHaveBeenCalled()
+  })
   it('sends even when the last confirmation went out seconds ago (no cooldown)', async () => {
     const fake = entrantAdmin({ entrant: { id: 'en-1', name: 'Pat', email: 'pat@example.com', confirmation_sent_at: new Date().toISOString() } })
     send.mockResolvedValueOnce(true)

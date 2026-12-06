@@ -238,9 +238,15 @@ export async function POST(request: NextRequest) {
       }
       if (!plan.emailChanged) return NextResponse.json({ success: true, emailed: null })
 
-      // The change is saved; a failed send is reported as emailed: false (the commissioner can press Resend).
-      const sent = await sendLatestConfirmation(admin, auth, bowlPoolId, entrantId)
-      return NextResponse.json({ success: true, emailed: sent.ok ? sent.emailed : false })
+      // The change is saved; a failed send is reported as emailed: false (the commissioner can press Resend),
+      // and so is one that throws before it starts (no sheet to build the email from).
+      try {
+        const sent = await sendLatestConfirmation(admin, auth, bowlPoolId, entrantId)
+        return NextResponse.json({ success: true, emailed: sent.ok ? sent.emailed : false })
+      } catch (e) {
+        console.error('[bowl/entrants] email changed, confirmation not sent:', errorMessage(e))
+        return NextResponse.json({ success: true, emailed: false })
+      }
     }
 
     if (!canResendNow(entrant.confirmation_sent_at, new Date())) {

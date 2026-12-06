@@ -6,7 +6,7 @@
 import { appUrl } from '@/lib/desperation/emails'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
 import { SLOTS, firstRoundLabel, placeholderSlotLabel, type Seeds } from './bracket'
-import type { Sheet, SheetGame } from './entry-rules'
+import { missingPicks, type Sheet, type SheetGame } from './entry-rules'
 import { fmtLockLabel } from './format'
 
 export function bowlEntryUrl(slug: string, token: string): string {
@@ -102,11 +102,13 @@ export function canResendNow(sentAt: string | null, now: Date): boolean {
 }
 
 const UNKNOWN_TEAM = 'Unknown team'
+const NO_PICK_YET = 'No pick yet'
 
 /**
  * The one place that turns a saved entry into email contents, used by both the submit path and
  * resend so the two emails cannot drift. Team names come from the pool's seeds first, then the
- * game rows; a raw id is never printed.
+ * game rows; a raw id is never printed. A bowl the entry owes a pick on (`missingPicks`: no pick,
+ * or one on a team no longer in the game, as after a late add or a swap) reads "No pick yet".
  */
 export function buildConfirmationInput(args: {
   sheet: Pick<Sheet, 'poolName' | 'lockAt' | 'bowls' | 'playoff'> & { seeds: Seeds }
@@ -121,7 +123,9 @@ export function buildConfirmationInput(args: {
   for (const g of games) for (const t of [g.home, g.away]) if (t?.id && t.name && !names.has(t.id)) names.set(t.id, t.name)
 
   const teamByGame = new Map(args.picks.map(p => [p.gameId, p.teamId]))
+  const owed = new Set(missingPicks(sheet, Object.fromEntries(teamByGame)).map(g => g.id))
   const nameFor = (g: SheetGame) => {
+    if (owed.has(g.id)) return NO_PICK_YET
     const id = teamByGame.get(g.id)
     return (id && names.get(id)) || UNKNOWN_TEAM
   }
