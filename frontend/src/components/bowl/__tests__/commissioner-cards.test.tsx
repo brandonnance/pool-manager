@@ -336,6 +336,16 @@ describe('BowlSettingsCard: the edit switch', () => {
   })
 })
 
+describe('BowlSettingsCard: opening the public sheet', () => {
+  it('has a link to the public sheet, in a new tab, before the button that copies it', () => {
+    render(<BowlSettingsCard bowlPool={{ ...pool25, lock_at: '2099-01-01T00:00:00.000Z' }} games={rows2025} poolStatus="open" entryCount={0} />)
+    const open = screen.getByRole('link', { name: 'Open sheet' })
+    expect(open).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
+    expect(open).toHaveAttribute('target', '_blank')
+    expect(open.compareDocumentPosition(screen.getByRole('button', { name: 'Copy link' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
 describe('BowlEntrantsCard: fixing people and entries', () => {
   const pat = {
     id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
