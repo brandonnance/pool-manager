@@ -146,13 +146,21 @@ describe('loadBoard', () => {
 
   const live = () => game({ id: 'g1', status: 'in_progress', home_score: 0, away_score: 0, kickoff_at: '2026-12-13T11:30:00Z' })
 
+  const count = (reads: string[], table: string) => reads.filter(t => t === table).length
+
   it('syncs first when a game is in play and the last sync is over 30 seconds old, then serves the fresh rows', async () => {
-    const games = [live()]
-    const p = { ...lockedPool, last_synced_at: '2026-12-13T11:00:00Z' }
-    const admin = recordingAdmin({ pool: p, games, poolsRow, entries })
+    const opts = {
+      pool: { ...lockedPool, last_synced_at: '2026-12-13T11:00:00Z' },
+      games: [live()],
+      poolsRow,
+      entries,
+    }
+    const admin = recordingAdmin(opts)
+    // The sync replaces the stored rows with new objects (never edits the old ones), so only a
+    // fresh read by loadBoard can see them.
     sync.mockImplementation(async () => {
-      games[0] = { ...games[0], home_score: 14, away_score: 3 }
-      p.last_synced_at = '2026-12-13T11:59:59Z'
+      opts.games = [{ ...opts.games[0], home_score: 14, away_score: 3 }]
+      opts.pool = { ...opts.pool, last_synced_at: '2026-12-13T11:59:59Z' }
       return true
     })
     const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)
@@ -161,6 +169,9 @@ describe('loadBoard', () => {
     if (res?.state !== 'locked') throw new Error('expected locked')
     expect(res.board.games[0]).toMatchObject({ homeScore: 14, awayScore: 3 })
     expect(res.board.syncedAt).toBe('2026-12-13T11:59:59Z')
+    // Read once before the sync and once after it.
+    expect(count(admin.reads, 'bowl_pools')).toBe(2)
+    expect(count(admin.reads, 'bowl_games')).toBe(2)
   })
 
   it('serves the stored rows when that sync fails', async () => {
@@ -172,8 +183,12 @@ describe('loadBoard', () => {
     expect(errSpy).toHaveBeenCalledWith('[bowl/board] live sync failed:', 'espn down')
 
     sync.mockResolvedValue(false) // skipped: another request holds the claim
+    const before = { pools: count(admin.reads, 'bowl_pools'), games: count(admin.reads, 'bowl_games') }
     const again = await loadBoard(admin as never, 'slug', NOW_LOCKED)
     expect(again?.state).toBe('locked')
+    // A sync that did not run (false) leaves the stored rows alone: one read of each, no re-read.
+    expect(count(admin.reads, 'bowl_pools') - before.pools).toBe(1)
+    expect(count(admin.reads, 'bowl_games') - before.games).toBe(1)
   })
 
   it('does not wait on ESPN when nothing is in play', async () => {
