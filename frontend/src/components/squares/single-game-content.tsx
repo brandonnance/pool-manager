@@ -628,6 +628,7 @@ export function SingleGameContent({
               allGamesFinal={allGamesFinal}
               finalGamesCount={finalGamesCount}
               totalGamesCount={totalGamesCount}
+              anyGameStarted={games.some((g) => g.status === 'in_progress' || g.status === 'final') || winners.length > 0}
             />
           )}
 
@@ -685,6 +686,7 @@ export function SingleGameContent({
           currentVerified={liveSelectedSquare?.verified ?? false}
           squareId={liveSelectedSquare?.id ?? null}
           onSaved={() => {}}
+          numbersLocked={numbersLocked}
         />
       )}
 

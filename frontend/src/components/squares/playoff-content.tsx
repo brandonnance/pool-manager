@@ -113,24 +113,6 @@ function SimplePlayoffGameCard({
       <div className="flex items-center justify-between mb-2">
         <span className="text-xs font-medium truncate">{game.game_name}</span>
         <div className="flex items-center gap-1">
-          {isCommissioner && (
-            <>
-              <PlayoffScoreEntry
-                game={game}
-                reverseScoring={reverseScoring}
-                squares={squares}
-                rowNumbers={rowNumbers}
-                colNumbers={colNumbers}
-              />
-              <EditGameTeamsButton
-                gameId={game.id}
-                gameName={game.game_name}
-                homeTeam={game.home_team}
-                awayTeam={game.away_team}
-                espnGameId={game.espn_game_id}
-              />
-            </>
-          )}
           <Badge variant={isFinal ? 'secondary' : game.status === 'in_progress' ? 'default' : 'outline'} className="text-xs">
             {isFinal
               ? 'Final'
@@ -172,27 +154,45 @@ function SimplePlayoffGameCard({
         const winnerName = square?.participant_name ?? null
         if (!winnerName) return null
         return (
-          <div className={`mt-2 pt-2 border-t text-center text-xs ${isFinal ? 'border-ledger/30' : 'border-amber-200'}`}>
+          <div className={`mt-2 pt-2 border-t text-center text-xs ${isFinal ? 'border-ledger/30' : 'border-rule'}`}>
             <span className={`inline-block px-2 py-0.5 rounded-full font-medium ${isFinal ? 'bg-ledger-tint text-ledger' : 'bg-ledger-tint text-ledger'}`}>
               {winnerName}
             </span>
           </div>
         )
       })()}
-      {/* Live scoring control for commissioners */}
-      {isCommissioner && game.espn_game_id && (
-        <div className="mt-2 pt-2 border-t">
-          <LiveScoringControl
-            gameId={game.id}
-            sqPoolId={sqPoolId}
-            espnGameId={game.espn_game_id}
-            currentStatus={game.status}
-            paysHalftime={game.pays_halftime ?? false}
+      {/* Commissioner controls on their own row, each a full-size tap target on a phone */}
+      {isCommissioner && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
+          <PlayoffScoreEntry
+            game={game}
             reverseScoring={reverseScoring}
+            squares={squares}
             rowNumbers={rowNumbers}
             colNumbers={colNumbers}
-            sport={eventType === 'march_madness' ? 'ncaab' : undefined}
+            triggerClassName="min-h-11 px-4 text-sm"
           />
+          <EditGameTeamsButton
+            gameId={game.id}
+            gameName={game.game_name}
+            homeTeam={game.home_team}
+            awayTeam={game.away_team}
+            espnGameId={game.espn_game_id}
+            triggerClassName="size-11"
+          />
+          {game.espn_game_id && (
+            <LiveScoringControl
+              gameId={game.id}
+              sqPoolId={sqPoolId}
+              espnGameId={game.espn_game_id}
+              currentStatus={game.status}
+              paysHalftime={game.pays_halftime ?? false}
+              reverseScoring={reverseScoring}
+              rowNumbers={rowNumbers}
+              colNumbers={colNumbers}
+              sport={eventType === 'march_madness' ? 'ncaab' : undefined}
+            />
+          )}
         </div>
       )}
     </div>
@@ -620,6 +620,7 @@ export function PlayoffContent({
               allGamesFinal={allGamesFinal}
               finalGamesCount={finalGamesCount}
               totalGamesCount={totalGamesCount}
+              anyGameStarted={games.some((g) => g.status === 'in_progress' || g.status === 'final')}
             />
           )}
 
@@ -686,6 +687,7 @@ export function PlayoffContent({
           currentVerified={liveSelectedSquare?.verified ?? false}
           squareId={liveSelectedSquare?.id ?? null}
           onSaved={() => {}}
+          numbersLocked={numbersLocked}
         />
       )}
 

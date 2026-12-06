@@ -526,24 +526,20 @@ export function PublicRealtimeGames({
                       {isLive ? 'Winning right now' : 'Won'}
                     </p>
                     <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
-                      {/* Forward winner */}
+                      {/* Forward winner: from the score on show (in quarter mode
+                          that is the latest quarter entered, not the empty final) */}
                       <span className={cn('hl font-bold', `hl-${roundMarkFill(game.round)}`)}>
-                        {getWinnerForScore(game.home_score!, game.away_score!, false)}
+                        {getWinnerForScore(displayHomeScore!, displayAwayScore!, false)}
                       </span>
-                      {/* Reverse winner (if enabled and different) */}
-                      {reverseScoring && (() => {
-                        const forwardWinner = getWinnerForScore(game.home_score!, game.away_score!, false)
-                        const reverseWinner = getWinnerForScore(game.home_score!, game.away_score!, true)
-                        if (reverseWinner && reverseWinner !== forwardWinner) {
-                          return (
-                            <span className="inline-flex items-baseline gap-1.5">
-                              <span className="text-xs text-ink-muted">Reverse</span>
-                              <span className="hl hl-pink font-bold">{reverseWinner}</span>
-                            </span>
-                          )
-                        }
-                        return null
-                      })()}
+                      {/* Reverse winner: its own win even when it is the same square */}
+                      {reverseScoring && (
+                        <span className="inline-flex items-baseline gap-1.5">
+                          <span className="text-xs text-ink-muted">Reverse</span>
+                          <span className="hl hl-pink font-bold">
+                            {getWinnerForScore(displayHomeScore!, displayAwayScore!, true)}
+                          </span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 )}

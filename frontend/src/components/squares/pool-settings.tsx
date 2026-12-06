@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { formatSlugInput, validateSlugFormat } from '@/lib/slug'
 import { squaresEventName } from '@/lib/squares/labels'
+import { lockNumbers } from '@/lib/squares/pool-controls'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -30,6 +31,8 @@ interface PoolSettingsProps {
   allGamesFinal?: boolean
   finalGamesCount?: number
   totalGamesCount?: number
+  /** A game is being played or finished: reverse scoring can no longer change */
+  anyGameStarted?: boolean
 }
 
 // Random first names for auto-fill
@@ -56,6 +59,7 @@ export function PoolSettings({
   allGamesFinal = false,
   finalGamesCount = 0,
   totalGamesCount = 0,
+  anyGameStarted = false,
 }: PoolSettingsProps) {
   const router = useRouter()
   const [isLocking, setIsLocking] = useState(false)
@@ -95,50 +99,23 @@ export function PoolSettings({
 
   const handleLockNumbers = async () => {
     if (numbersLocked) return
+    if (
+      !confirm(
+        'Lock the numbers? This draws the row and column numbers for everyone to see. It cannot be undone and the numbers cannot be drawn again.'
+      )
+    ) {
+      return
+    }
 
     setIsLocking(true)
     setError(null)
 
-    const supabase = createClient()
-
-    // Generate shuffled numbers using Fisher-Yates
-    const shuffleArray = (arr: number[]) => {
-      const result = [...arr]
-      for (let i = result.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1))
-        ;[result[i], result[j]] = [result[j], result[i]]
-      }
-      return result
-    }
-
-    const rowNumbers = shuffleArray([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
-    const colNumbers = shuffleArray([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
-
-    // Update sq_pools with locked numbers
-    const { error: updateError } = await supabase
-      .from('sq_pools')
-      .update({
-        numbers_locked: true,
-        row_numbers: rowNumbers,
-        col_numbers: colNumbers,
-      })
-      .eq('id', sqPoolId)
-
-    if (updateError) {
-      setError(updateError.message)
+    const result = await lockNumbers(createClient(), { sqPoolId, poolId })
+    if (!result.ok) {
+      setError(result.error)
       setIsLocking(false)
-      return
-    }
-
-    // Update pool status to 'locked' (In Progress) since squares are now playable
-    const { error: poolError } = await supabase
-      .from('pools')
-      .update({ status: 'locked' })
-      .eq('id', poolId)
-
-    if (poolError) {
-      setError(poolError.message)
-      setIsLocking(false)
+      // Locked from another tab or by another commissioner: show that grid
+      if (result.alreadyLocked) router.refresh()
       return
     }
 
@@ -181,6 +158,17 @@ export function PoolSettings({
   }
 
   const handleToggleReverse = async (checked: boolean) => {
+    // Once the numbers are out, this changes what every square is worth
+    if (
+      numbersLocked &&
+      !confirm(
+        checked
+          ? 'The numbers are already drawn. Turn reverse scoring ON for every game in this pool?'
+          : 'The numbers are already drawn. Turn reverse scoring OFF for every game in this pool?'
+      )
+    ) {
+      return
+    }
     setIsUpdatingReverse(true)
     setError(null)
 
@@ -517,13 +505,16 @@ export function PoolSettings({
           <div>
             <Label>Reverse Scoring</Label>
             <p className="text-xs text-muted-foreground">
-              Award winners for both forward and reverse digit matches
+              {anyGameStarted
+                ? 'Set for the whole pool. It cannot change now that a game has started.'
+                : 'Award winners for both forward and reverse digit matches'}
             </p>
           </div>
           <Switch
             checked={reverseScoring}
             onCheckedChange={handleToggleReverse}
-            disabled={isUpdatingReverse}
+            disabled={isUpdatingReverse || anyGameStarted}
+            aria-label="Reverse scoring"
           />
         </div>
 

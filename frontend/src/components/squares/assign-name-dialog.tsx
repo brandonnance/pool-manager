@@ -36,6 +36,8 @@ export interface AssignNameDialogProps {
   currentVerified: boolean;
   squareId: string | null;
   onSaved: () => void;
+  /** Numbers are drawn: changing who holds a square now changes who wins with it */
+  numbersLocked?: boolean;
 }
 
 export function AssignNameDialog({
@@ -48,6 +50,7 @@ export function AssignNameDialog({
   currentVerified,
   squareId,
   onSaved,
+  numbersLocked = false,
 }: AssignNameDialogProps) {
   const router = useRouter();
   const [name, setName] = useState(currentName ?? "");
@@ -294,6 +297,20 @@ export function AssignNameDialog({
     // Normalize to existing casing if a case-insensitive match exists
     const normalizedName = getCanonicalName(trimmedName);
 
+    // After the draw everyone can see what each square is worth, so a change of
+    // holder is confirmed (marking a square paid is not a change of holder)
+    if (
+      numbersLocked &&
+      normalizedName !== currentName &&
+      !confirm(
+        currentName
+          ? `The numbers are already drawn. Move this square from ${currentName} to ${normalizedName}?`
+          : `The numbers are already drawn. Give this open square to ${normalizedName}?`
+      )
+    ) {
+      return;
+    }
+
     setIsSubmitting(true);
     setError(null);
 
@@ -366,6 +383,15 @@ export function AssignNameDialog({
 
   const handleClear = async () => {
     if (!squareId) return;
+    if (
+      !confirm(
+        numbersLocked
+          ? `The numbers are already drawn. Take this square away from ${currentName ?? "its holder"} and leave it open?`
+          : `Clear ${currentName ?? "this square"}? The square becomes open again.`
+      )
+    ) {
+      return;
+    }
 
     setIsSubmitting(true);
     setError(null);

@@ -30,40 +30,56 @@ export interface GameWinnersInput {
   final: Score | null
 }
 
-/**
- * Halftime winners first, then final. With reverse scoring on, the reverse
- * square always gets its own row, so a same-digit score (7-7, 20-10) is TWO
- * wins for the one square: Brandon's ruling of 2026-12-05, every mode.
- * A square nobody holds records no winner.
- */
-export function computeGameWinners(input: GameWinnersInput): WinnerInsert[] {
-  const { squares, rowNumbers, colNumbers, reverseScoring } = input
-  const winners: WinnerInsert[] = []
+export interface WinnerGrid {
+  squares: WinnerSquare[]
+  rowNumbers: number[]
+  colNumbers: number[]
+  reverseScoring: boolean
+}
 
-  const add = (score: Score, winType: string, isReverse: boolean) => {
+/**
+ * The winner rows one score produces: the forward square and, with reverse
+ * scoring on, the reverse square as its own row. A same-digit score (7-7,
+ * 20-10) is therefore TWO wins for the one square: Brandon's ruling of
+ * 2026-12-05, every mode. A square nobody holds records no winner.
+ */
+export function winnersForScore(
+  score: Score,
+  grid: WinnerGrid,
+  winTypes: { forward: string; reverse: string },
+  payout?: number
+): WinnerInsert[] {
+  const winners: WinnerInsert[] = []
+  const add = (winType: string, isReverse: boolean) => {
     const { rowIndex, colIndex } = calculateWinningSquarePosition(
       score.home,
       score.away,
-      rowNumbers,
-      colNumbers,
+      grid.rowNumbers,
+      grid.colNumbers,
       isReverse
     )
-    const square = squares.find((s) => s.row_index === rowIndex && s.col_index === colIndex)
+    const square = grid.squares.find((s) => s.row_index === rowIndex && s.col_index === colIndex)
     if (!square?.id) return
     winners.push({
       square_id: square.id,
       win_type: winType,
       winner_name: square.participant_name ?? 'Unclaimed',
+      ...(payout === undefined ? {} : { payout }),
     })
   }
+  add(winTypes.forward, false)
+  if (grid.reverseScoring) add(winTypes.reverse, true)
+  return winners
+}
 
+/** Halftime winners first, then final (multi-game pools: playoffs, bowl season). */
+export function computeGameWinners(input: GameWinnersInput): WinnerInsert[] {
+  const winners: WinnerInsert[] = []
   if (input.halftime) {
-    add(input.halftime, 'halftime', false)
-    if (reverseScoring) add(input.halftime, 'halftime_reverse', true)
+    winners.push(...winnersForScore(input.halftime, input, { forward: 'halftime', reverse: 'halftime_reverse' }))
   }
   if (input.final) {
-    add(input.final, 'normal', false)
-    if (reverseScoring) add(input.final, 'reverse', true)
+    winners.push(...winnersForScore(input.final, input, { forward: 'normal', reverse: 'reverse' }))
   }
   return winners
 }
