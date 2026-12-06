@@ -78,12 +78,12 @@ export function NdScheduleCard({ seasonYear, weeks, currentWeek, currentGames, i
       <CardContent className="space-y-4">
         {isCommissioner && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={loadSchedule} disabled={loadingSchedule}>
+            <Button size="sm" variant="outline" className="max-md:h-11" onClick={loadSchedule} disabled={loadingSchedule}>
               {loadingSchedule ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
               {weeks.length === 0 ? 'Load schedule from ESPN' : 'Re-sync schedule'}
             </Button>
             {currentWeek && (
-              <Button size="sm" variant="outline" onClick={refreshScores} disabled={refreshing}>
+              <Button size="sm" variant="outline" className="max-md:h-11" onClick={refreshScores} disabled={refreshing}>
                 {refreshing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
                 Refresh scores
               </Button>
@@ -101,8 +101,8 @@ export function NdScheduleCard({ seasonYear, weeks, currentWeek, currentGames, i
             </div>
             <ul className="divide-y rounded-lg border text-sm">
               {currentGames.map((g) => (
-                <li key={g.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
-                  <span className="truncate">
+                <li key={g.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-3 py-1.5">
+                  <span className="min-w-0">
                     <span className="font-medium">{g.away_abbr}</span> @ <span className="font-medium">{g.home_abbr}</span>
                     {g.neutral_site && <span className="ml-1 text-xs text-muted-foreground">(neutral)</span>}
                   </span>

@@ -196,12 +196,73 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
       type="button"
       size="sm"
       variant={view === v ? 'secondary' : 'ghost'}
-      className="h-7 px-2 text-xs"
+      className="h-11 px-3 text-xs md:h-7 md:px-2"
       onClick={() => setView(v)}
     >
       {label} <span className="ml-1 tabular-nums text-muted-foreground">{n}</span>
     </Button>
   )
+
+  /** Where the player stands with their invite, as shown in the list. */
+  const statusText = (e: NdDashboardEntry) => {
+    const status = statusOf(e)
+    if (status === 'opened') return <span className="text-ledger">Opened</span>
+    if (status === 'never_opened') {
+      return (
+        <span className="text-amber-700">
+          Never opened{e.invite_sent_at && <span className="text-muted-foreground"> · sent {fmtDay(e.invite_sent_at)}</span>}
+        </span>
+      )
+    }
+    return <span className="text-muted-foreground">{status === 'not_sent' ? 'Not invited' : 'Disabled'}</span>
+  }
+
+  /**
+   * Copy link, resend invite and the more menu for one player. The same
+   * controls in both layouts: compact in the desktop table, full-size tap
+   * targets in the phone list.
+   */
+  const entryActions = (e: NdDashboardEntry, phone: boolean) => {
+    const url = linkFor(e.access_token)
+    const button = phone ? 'size-11' : 'size-7'
+    const icon = phone ? 'size-4' : 'size-3.5'
+    return (
+      <div className={cn('flex gap-1', !phone && 'justify-end')}>
+        {url && e.active && (
+          <Button size="icon" variant="ghost" className={button} onClick={() => copy(e.id, url)} aria-label="Copy link">
+            {copied === e.id ? <Check className={cn(icon, 'text-ledger')} /> : <Copy className={icon} />}
+          </Button>
+        )}
+        {e.active && (
+          <Button size="icon" variant="ghost" className={button} onClick={() => resend(e.id)} disabled={resending === e.id || !publicSlug} aria-label="Resend invite">
+            {resending === e.id ? <Loader2 className={cn(icon, 'animate-spin')} /> : <Send className={icon} />}
+          </Button>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" className={button} aria-label="More" disabled={busy}>
+              <MoreHorizontal className={icon} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {e.active ? (
+              <DropdownMenuItem onClick={() => setActive([e], false)}>
+                <Ban className="size-4" /> Disable
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={() => setActive([e], true)}>
+                <RotateCcw className="size-4" /> Re-enable
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={() => setPendingDelete([e])}>
+              <Trash2 className="size-4" /> Remove…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    )
+  }
 
   return (
     <Card>
@@ -232,11 +293,11 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
             className="font-mono text-xs"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-sm max-md:min-h-11">
               <Checkbox checked={sendInvites} onCheckedChange={(v) => setSendInvites(v === true)} />
               Send invite emails now
             </label>
-            <Button size="sm" onClick={importEmails} disabled={importing || parsedCount === 0 || !publicSlug}>
+            <Button size="sm" className="max-md:h-11 max-md:w-full" onClick={importEmails} disabled={importing || parsedCount === 0 || !publicSlug}>
               {importing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
               Add {parsedCount > 0 ? parsedCount : ''} {parsedCount === 1 ? 'player' : 'players'}
             </Button>
@@ -247,10 +308,10 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-40 flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-                <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter…" className="h-9 pl-8 text-sm" />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter…" className="h-11 pl-8 text-base md:h-9 md:text-sm" />
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <ViewChip v="all" label="All" n={entries.length} />
                 <ViewChip v="never_opened" label="Never opened" n={counts.neverOpened} />
                 {counts.disabled > 0 && <ViewChip v="disabled" label="Disabled" n={counts.disabled} />}
@@ -261,14 +322,39 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                 <span>Invited, but never opened their link. Typos and no-shows end up here.</span>
                 {filtered.length > 0 && (
-                  <Button size="sm" variant="outline" className="h-7 text-xs text-destructive" disabled={busy} onClick={() => setPendingDelete(filtered)}>
+                  <Button size="sm" variant="outline" className="h-11 text-xs text-destructive md:h-7" disabled={busy} onClick={() => setPendingDelete(filtered)}>
                     <Trash2 className="size-3.5" /> Remove all {filtered.length} shown
                   </Button>
                 )}
               </div>
             )}
 
-            <div className="max-h-[28rem] overflow-auto rounded-lg border">
+            {/* Phones: one stacked row per player, so nothing sits off-screen to the right */}
+            <ul className="max-h-[32rem] divide-y overflow-y-auto rounded-lg border text-sm md:hidden">
+              {filtered.map((e) => (
+                <li key={e.id} className={cn('space-y-1 px-3 py-2', !e.active && 'text-muted-foreground')}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className={cn('min-w-0 break-words font-medium', !e.active && 'line-through')}>{nameOf(e)}</span>
+                    <span className="shrink-0 tabular-nums">
+                      {seasonTotals[e.id] ?? 0} <span className="text-xs text-muted-foreground">pts</span>
+                    </span>
+                  </div>
+                  <div className="break-all text-xs text-muted-foreground">
+                    {e.email}
+                    {e.joined_week > 1 && <span> · joined Wk {e.joined_week}</span>}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs">{statusText(e)}</span>
+                    {entryActions(e, true)}
+                  </div>
+                </li>
+              ))}
+              {filtered.length === 0 && (
+                <li className="px-3 py-6 text-center text-xs text-muted-foreground">Nobody matches.</li>
+              )}
+            </ul>
+
+            <div className="hidden max-h-[28rem] overflow-auto rounded-lg border md:block">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-muted/70 text-xs uppercase tracking-wide text-muted-foreground backdrop-blur">
                   <tr>
@@ -279,68 +365,20 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((e) => {
-                    const url = linkFor(e.access_token)
-                    const status = statusOf(e)
-                    return (
-                      <tr key={e.id} className={cn('border-t', !e.active && 'text-muted-foreground')}>
-                        <td className="px-3 py-1.5">
-                          <div className={cn('font-medium', !e.active && 'line-through')}>{nameOf(e)}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {e.email}
-                            {e.joined_week > 1 && <span> · joined Wk {e.joined_week}</span>}
-                          </div>
-                        </td>
-                        <td className="px-3 py-1.5 text-right tabular-nums">{seasonTotals[e.id] ?? 0}</td>
-                        <td className="px-3 py-1.5 text-xs">
-                          {status === 'opened' && <span className="text-ledger">Opened</span>}
-                          {status === 'never_opened' && (
-                            <span className="text-amber-700">
-                              Never opened{e.invite_sent_at && <span className="text-muted-foreground"> · sent {fmtDay(e.invite_sent_at)}</span>}
-                            </span>
-                          )}
-                          {status === 'not_sent' && <span className="text-muted-foreground">Not invited</span>}
-                          {status === 'disabled' && <span className="text-muted-foreground">Disabled</span>}
-                        </td>
-                        <td className="px-3 py-1.5">
-                          <div className="flex justify-end gap-1">
-                            {url && e.active && (
-                              <Button size="icon" variant="ghost" className="size-7" onClick={() => copy(e.id, url)} aria-label="Copy link">
-                                {copied === e.id ? <Check className="size-3.5 text-ledger" /> : <Copy className="size-3.5" />}
-                              </Button>
-                            )}
-                            {e.active && (
-                              <Button size="icon" variant="ghost" className="size-7" onClick={() => resend(e.id)} disabled={resending === e.id || !publicSlug} aria-label="Resend invite">
-                                {resending === e.id ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
-                              </Button>
-                            )}
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button size="icon" variant="ghost" className="size-7" aria-label="More" disabled={busy}>
-                                  <MoreHorizontal className="size-3.5" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                {e.active ? (
-                                  <DropdownMenuItem onClick={() => setActive([e], false)}>
-                                    <Ban className="size-4" /> Disable
-                                  </DropdownMenuItem>
-                                ) : (
-                                  <DropdownMenuItem onClick={() => setActive([e], true)}>
-                                    <RotateCcw className="size-4" /> Re-enable
-                                  </DropdownMenuItem>
-                                )}
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem variant="destructive" onClick={() => setPendingDelete([e])}>
-                                  <Trash2 className="size-4" /> Remove…
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
+                  {filtered.map((e) => (
+                    <tr key={e.id} className={cn('border-t', !e.active && 'text-muted-foreground')}>
+                      <td className="px-3 py-1.5">
+                        <div className={cn('font-medium', !e.active && 'line-through')}>{nameOf(e)}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {e.email}
+                          {e.joined_week > 1 && <span> · joined Wk {e.joined_week}</span>}
+                        </div>
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{seasonTotals[e.id] ?? 0}</td>
+                      <td className="px-3 py-1.5 text-xs">{statusText(e)}</td>
+                      <td className="px-3 py-1.5">{entryActions(e, false)}</td>
+                    </tr>
+                  ))}
                   {filtered.length === 0 && (
                     <tr><td colSpan={4} className="px-3 py-6 text-center text-xs text-muted-foreground">Nobody matches.</td></tr>
                   )}
