@@ -41,7 +41,8 @@ export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, e
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <div className="space-y-6 lg:col-span-2">
+      {/* min-w-0: a wide child scrolls or wraps inside its column instead of stretching the page */}
+      <div className="min-w-0 space-y-6 lg:col-span-2">
         <NdScheduleCard
           seasonYear={ndPool.season_year}
           weeks={weeks}
@@ -54,7 +55,7 @@ export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, e
         )}
       </div>
 
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6">
         {isCommissioner && (
           <NdMyEntryCard
             ndPoolId={ndPool.id}
@@ -74,10 +75,10 @@ export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, e
               <>
                 <div className="flex items-center gap-1">
                   <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 text-xs">{publicUrl}</code>
-                  <Button size="icon" variant="ghost" className="size-8" onClick={async () => { await navigator.clipboard.writeText(publicUrl); setCopied(true); setTimeout(() => setCopied(false), 1500) }} aria-label="Copy">
+                  <Button size="icon" variant="ghost" className="size-11 md:size-8" onClick={async () => { await navigator.clipboard.writeText(publicUrl); setCopied(true); setTimeout(() => setCopied(false), 1500) }} aria-label="Copy">
                     {copied ? <Check className="size-4 text-ledger" /> : <Copy className="size-4" />}
                   </Button>
-                  <Button size="icon" variant="ghost" className="size-8" asChild>
+                  <Button size="icon" variant="ghost" className="size-11 md:size-8" asChild>
                     <a href={publicUrl} target="_blank" rel="noreferrer" aria-label="Open"><ExternalLink className="size-4" /></a>
                   </Button>
                 </div>
@@ -113,8 +114,8 @@ export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, e
                   const e = byId.get(r.entryId)!
                   return (
                     <li key={r.entryId} className="flex items-center justify-between py-1.5">
-                      <span className="flex items-center gap-2">
-                        <span className="w-6 tabular-nums text-muted-foreground">{r.tied ? `T${r.rank}` : r.rank}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="w-6 shrink-0 tabular-nums text-muted-foreground">{r.tied ? `T${r.rank}` : r.rank}</span>
                         <span className="truncate">{e.display_name ?? e.email.split('@')[0]}</span>
                       </span>
                       <span className="font-semibold tabular-nums">{r.points}</span>
