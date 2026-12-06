@@ -7,7 +7,7 @@
  * - bowlPoolId: string
  * - action: 'set_included'
  *     gameId: string, included: boolean  (bowl rows only; allowed with entries in, refused after the lock; a drop deletes the
- *     game's picks, an add reopens it for everyone)
+ *     game's picks and clears any held change, an add reopens it for everyone; a game already as asked writes nothing)
  * - action: 'confirm_change'  gameId, seen: what the commissioner saw ({ kind, home, away }); 409 if it changed
  * - action: 'void_game'       gameId, reason (after the lock only)
  * - action: 'unvoid_game'     gameId (after the lock only)
@@ -100,9 +100,13 @@ export async function POST(request: NextRequest) {
           pool: auth.bowlPool, games: gamesRes.data ?? [], gameId, included: body.included, entryCount: entryCountOrSome(entriesRes.count), now,
         })
         if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
+        if (plan.noop) return NextResponse.json({ success: true })
         return applyGamePlan(gameId, {
           ok: true,
-          patch: body.included ? (plan.reopens ? { included: true, reopened_at: now.toISOString() } : { included: true }) : { included: false },
+          // A drop clears any held change too: nothing on a dropped row is waiting on the commissioner.
+          patch: body.included
+            ? (plan.reopens ? { included: true, reopened_at: now.toISOString() } : { included: true })
+            : { included: false, pending_change: null },
           clearPicks: !body.included && plan.clearsPicks ? 'all' : 'none',
           clearFirst: false,
           lockAt: plan.lockAt,

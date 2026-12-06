@@ -407,14 +407,23 @@ describe('POST /api/bowl/settings: games with entries in', () => {
       { op: 'update', table: 'bowl_games', values: { included: true, reopened_at: expect.any(String) }, where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
     ])
   })
-  it('set_included false with entries deletes the game\'s picks after patching the row', async () => {
+  it('set_included false with entries clears any held change, then deletes the game\'s picks after patching the row', async () => {
     const fake = gameAdmin({ games: [bowl()], entryCount: 116 })
     const res = await run(fake, { action: 'set_included', gameId: 'g-1', included: false }, { ...unlocked, lock_at_override: true, entries_open: true })
     expect(res.status).toBe(200)
     expect(fake.calls).toEqual([
-      { op: 'update', table: 'bowl_games', values: { included: false }, where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
+      { op: 'update', table: 'bowl_games', values: { included: false, pending_change: null }, where: { id: 'g-1', bowl_pool_id: 'bp-1' } },
       { op: 'delete', table: 'bowl_picks', where: { game_id: 'g-1' } },
     ])
+  })
+  it('set_included to the state the game already has writes nothing and answers success', async () => {
+    for (const [included, row] of [[true, bowl({ kickoff_at: '2099-01-01T00:00:00+00:00', reopened_at: '2026-12-07T00:00:00.000Z' })], [false, bowl({ included: false })]] as const) {
+      const fake = gameAdmin({ games: [row], entryCount: 116 })
+      const res = await run(fake, { action: 'set_included', gameId: 'g-1', included }, { ...unlocked, entries_open: true })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ success: true })
+      expect(fake.calls).toEqual([])
+    }
   })
   it('set_included is refused after the lock', async () => {
     const fake = gameAdmin({ games: [bowl()], entryCount: 116 })

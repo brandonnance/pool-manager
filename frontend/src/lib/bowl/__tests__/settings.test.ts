@@ -96,6 +96,13 @@ describe('planSetIncluded', () => {
   it('404s an unknown game', () => {
     expect(planSetIncluded({ ...base, gameId: 'zzz', included: false })).toMatchObject({ ok: false, status: 404, error: 'Game not found' })
   })
+  it('is a no-op when the game is already as asked, in either direction (a stale page or a second commissioner)', () => {
+    const open = { ...base, pool: { ...base.pool, entries_open: true }, entryCount: 116 }
+    // Adding a bowl that is already in must not reset reopened_at; dropping one already out deletes nothing.
+    expect(planSetIncluded({ ...open, gameId: 'a', included: true })).toEqual({ ok: true, noop: true })
+    expect(planSetIncluded({ ...open, games: dropped, gameId: 'a', included: false })).toEqual({ ok: true, noop: true })
+    expect(planSetIncluded({ ...base, gameId: 'a', included: true })).toEqual({ ok: true, noop: true })
+  })
   it('sets no lock when nothing included has a kickoff', () => {
     const only = [g('a', { kickoff_at: null })]
     expect(planSetIncluded({ ...base, games: only, gameId: 'a', included: false })).toMatchObject({ ok: true, lockAt: null })

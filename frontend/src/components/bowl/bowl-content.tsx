@@ -1,6 +1,7 @@
 'use client'
 
 import type { BowlDashboardData } from '@/lib/data/bowl'
+import { beforeLock } from '@/lib/bowl/entry-rules'
 import { BowlEntrantsCard } from './bowl-entrants-card'
 import { BowlGamesCard } from './bowl-games-card'
 import { BowlSeedsCard } from './bowl-seeds-card'
@@ -28,7 +29,14 @@ export function BowlContent({ data, poolName }: Props) {
         poolStatus={data.poolStatus}
         entryCount={data.entryCount}
       />
-      <BowlEntrantsCard bowlPoolId={data.bowlPool.id} entryCount={data.entryCount} entrants={data.entrants} owed={data.owed} />
+      <BowlEntrantsCard
+        bowlPoolId={data.bowlPool.id}
+        entryCount={data.entryCount}
+        entrants={data.entrants}
+        owed={data.owed}
+        // The same test the notice route refuses on: once it fails, no notice can go.
+        picksLocked={!beforeLock(data.bowlPool, data.poolStatus, new Date())}
+      />
     </section>
   )
 }

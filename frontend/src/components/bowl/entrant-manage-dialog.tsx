@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -25,6 +25,8 @@ export function EntrantManageDialog({ bowlPoolId, entrant, onClose }: Props) {
   const [email, setEmail] = useState(entrant.email)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // What the last Save did, kept in the dialog: a failed email must not go by as a toast.
+  const [saved, setSaved] = useState<{ text: string; emailFailed: boolean } | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
 
   /** Posts one action. Returns the reply on success; on failure shows the error in the dialog. */
@@ -32,6 +34,7 @@ export function EntrantManageDialog({ bowlPoolId, entrant, onClose }: Props) {
     if (busy) return null
     setBusy(key)
     setError(null)
+    setSaved(null)
     try {
       const res = await fetch('/api/bowl/entrants', {
         method: 'POST',
@@ -61,9 +64,9 @@ export function EntrantManageDialog({ bowlPoolId, entrant, onClose }: Props) {
     if (email !== entrant.email) body.email = email
     const data = await post('save', body, 'Could not save the changes')
     if (!data) return
-    if (data.emailed === true) toast.success('Saved. The new private link was emailed.')
-    else if (data.emailed === false) toast.error('Saved, but the email did not go out. Use Resend.')
-    else toast.success('Saved')
+    if (data.emailed === true) setSaved({ text: 'Saved. The new private link was emailed.', emailFailed: false })
+    else if (data.emailed === false) setSaved({ text: 'Saved, but the email did not go out. Use Resend.', emailFailed: true })
+    else setSaved({ text: 'Saved', emailFailed: false })
   }
 
   const removeEntry = async (entryId: string) => {
@@ -98,10 +101,14 @@ export function EntrantManageDialog({ bowlPoolId, entrant, onClose }: Props) {
             <Input id={`entrant-email-${entrant.id}`} type="email" value={email} maxLength={254} onChange={e => setEmail(e.target.value)} disabled={busy !== null} />
             <p className="text-sm text-ink-muted">Changing the email makes a new private link and sends it to the new address. The old link stops working.</p>
           </div>
-          <Button disabled={busy !== null || !dirty} onClick={() => void save()}>
-            {spinner('save')}
-            Save
-          </Button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button disabled={busy !== null || !dirty} onClick={() => void save()}>
+              {spinner('save')}
+              Save
+            </Button>
+            {/* Always in the page, so the result is announced when it appears. */}
+            <p role="status" className={cn('text-sm', saved?.emailFailed && 'font-semibold text-stamp')}>{saved?.text}</p>
+          </div>
         </section>
 
         <section className="space-y-2">
@@ -134,12 +141,15 @@ export function EntrantManageDialog({ bowlPoolId, entrant, onClose }: Props) {
         </section>
 
         <section className="space-y-2">
-          {!entrant.active && (
-            <p className="text-sm text-ink-muted">
-              Disabled: the private link stops working and this email can&apos;t add entries. The entries stay in the pool.
-            </p>
-          )}
-          <Button variant="outline" disabled={busy !== null} onClick={() => void setActive(!entrant.active)}>
+          <p id={`entrant-active-help-${entrant.id}`} className="text-sm text-ink-muted">
+            Disabled: the private link stops working and this email can&apos;t add entries. The entries stay in the pool.
+          </p>
+          <Button
+            variant="outline"
+            disabled={busy !== null}
+            aria-describedby={`entrant-active-help-${entrant.id}`}
+            onClick={() => void setActive(!entrant.active)}
+          >
             {spinner('active')}
             {entrant.active ? 'Disable link' : 'Enable link'}
           </Button>

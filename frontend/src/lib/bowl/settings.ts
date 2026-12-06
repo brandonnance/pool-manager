@@ -54,12 +54,16 @@ export function includeChange(args: {
 
 export type SetIncludedPlan =
   | { ok: false; status: number; error: string }
+  // The game already has the asked-for state: nothing is written.
+  | { ok: true; noop: true }
   // lockAt: undefined = leave lock_at alone (commissioner override); null = no included kickoff left
-  | { ok: true; lockAt: string | null | undefined; reopens: boolean; clearsPicks: boolean }
+  | { ok: true; noop?: false; lockAt: string | null | undefined; reopens: boolean; clearsPicks: boolean }
 
 /**
  * Decide a commissioner's include/exclude toggle: `includeChange` decides whether it is allowed,
  * and the lock time follows the earliest included kickoff unless the commissioner has overridden it.
+ * A bowl already as asked (a stale page, a second commissioner) is a no-op: an add again must not
+ * reset reopened_at, which would count everyone already notified as not notified.
  */
 export function planSetIncluded(args: {
   pool: Pick<BowlPoolRow, 'lock_at' | 'lock_at_override' | 'entries_open'>
@@ -71,6 +75,7 @@ export function planSetIncluded(args: {
 }): SetIncludedPlan {
   const game = args.games.find(g => g.id === args.gameId)
   if (!game) return { ok: false, status: 404, error: 'Game not found' }
+  if (game.round === 'bowl' && game.included === args.included) return { ok: true, noop: true }
   const change = includeChange({ pool: args.pool, game, included: args.included, entryCount: args.entryCount, now: args.now })
   if (!change.allowed) return { ok: false, status: game.round !== 'bowl' ? 400 : 409, error: change.reason }
   const { reopens, clearsPicks } = change

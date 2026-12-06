@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { RefreshCw, Loader2 } from 'lucide-react'
@@ -88,6 +88,10 @@ function IncludeControl({ game, canToggle, lockReason, pending, describedBy, onT
 const snapName = (t: TeamSnap | null) => t?.name ?? 'TBD'
 const asPending = (g: BowlGameRow) => (g.pending_change ? (g.pending_change as unknown as PendingChange) : null)
 const joinNames = (names: string[]) => names.join(' and ')
+/** A bowl that is not on the sheet: no held change or void applies to it. Playoff rows always count. */
+const droppedBowl = (g: BowlGameRow) => g.round === 'bowl' && !g.included
+/** What a row's held change was when an error was shown, so the error goes once the change is different. */
+const pendingKey = (g: BowlGameRow) => JSON.stringify(g.pending_change ?? null)
 
 type DialogState =
   | { kind: 'confirm'; game: BowlGameRow; pending: PendingChange; locked: boolean }
@@ -133,7 +137,10 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
   const [dialogBusy, setDialogBusy] = useState(false)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState(false)
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
+  const [rowErrors, setRowErrors] = useState<Record<string, { message: string; seen: string }>>({})
+  // The page takes a few seconds to come back after a change; until it does, the rows show the old state.
+  const [refreshing, startRefresh] = useTransition()
+  const refresh = () => startRefresh(() => router.refresh())
 
   const bowls = games.filter(g => g.round === 'bowl')
   // Unknown or missing slots sort last.
@@ -159,20 +166,25 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
       const { ok, data } = await postJson('/api/bowl/sync', { bowlPoolId: bowlPool.id })
       if (!ok) throw new Error(data.error ?? 'Sync failed')
       toast.success('Schedule updated from ESPN')
-      router.refresh()
+      refresh()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Sync failed')
-      router.refresh()
+      refresh()
     } finally {
       setSyncing(false)
     }
   }
 
-  const setRowError = (id: string, message: string | null) =>
+  const setRowError = (game: BowlGameRow, message: string | null) =>
     setRowErrors(prev => {
-      const rest = Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id))
-      return message ? { ...rest, [id]: message } : rest
+      const rest = Object.fromEntries(Object.entries(prev).filter(([k]) => k !== game.id))
+      return message ? { ...rest, [game.id]: { message, seen: pendingKey(game) } } : rest
     })
+  /** A row's error, shown only while the row's held change is still the one it was about. */
+  const rowError = (g: BowlGameRow): string | null => {
+    const e = rowErrors[g.id]
+    return e && e.seen === pendingKey(g) ? e.message : null
+  }
 
   const postSetting = async (game: BowlGameRow, body: Record<string, unknown>, fallback: string): Promise<string | null> => {
     try {
@@ -181,7 +193,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     } catch (e) {
       return e instanceof Error ? e.message : fallback
     } finally {
-      router.refresh()
+      refresh()
     }
   }
 
@@ -222,18 +234,18 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
       body = { action: 'void_game', reason: text }
     }
     setDialogBusy(true)
-    setRowError(game.id, null)
+    setRowError(game, null)
     const error = await postSetting(game, body, 'Could not update game')
-    if (error) setRowError(game.id, error)
+    if (error) setRowError(game, error)
     setDialogBusy(false)
     setDialog(null)
   }
 
   const undoVoid = async (game: BowlGameRow) => {
     setTogglingId(game.id)
-    setRowError(game.id, null)
+    setRowError(game, null)
     const error = await postSetting(game, { action: 'unvoid_game' }, 'Could not undo the void')
-    if (error) setRowError(game.id, error)
+    if (error) setRowError(game, error)
     setTogglingId(null)
   }
 
@@ -244,7 +256,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
       game={g}
       canToggle={canToggle}
       lockReason={canToggle ? reasonFor(g) : null}
-      pending={togglingId === g.id}
+      pending={togglingId === g.id || refreshing}
       describedBy={lockReason ? LOCK_REASON_ID : reasonId(g, layout)}
       onToggle={toggle}
     />
@@ -253,13 +265,15 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
   /** Under a row's matchup: what ESPN changed and the button for it, the void state, and the Include box's reason. */
   const notes = (g: BowlGameRow, canToggle: boolean, layout: string) => {
     const isBowl = g.round === 'bowl'
-    const pending = g.voided ? null : asPending(g)
+    const dropped = droppedBowl(g)
+    const pending = g.voided || dropped ? null : asPending(g)
     const label = pending ? confirmLabel(g, pending, locked) : null
     const refusal = pending && !label
       ? (pending.kind === 'canceled' ? PLAYOFF_CANCEL_ERROR : TEAMS_NOT_KNOWN_ERROR)
       : null
     const includeReason = canToggle && !lockReason ? reasonFor(g) : null
-    const busy = togglingId === g.id || dialogBusy
+    const busy = togglingId === g.id || dialogBusy || refreshing
+    const error = rowError(g)
     return (
       <div className="mt-1 space-y-1 text-sm font-normal">
         {pending && (
@@ -280,19 +294,23 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
             <span className="font-semibold">Voided: {g.void_reason}</span>
           </p>
         )}
-        {locked && isBowl && g.voided && (
+        {locked && isBowl && !dropped && g.voided && (
           <Button variant="outline" disabled={busy} onClick={() => void undoVoid(g)}>Undo void</Button>
         )}
-        {locked && isBowl && !g.voided && !pending && (
+        {locked && isBowl && !dropped && !g.voided && !pending && (
           <Button variant="outline" disabled={busy} onClick={() => openDialog({ kind: 'void', game: g })}>Void</Button>
         )}
         {includeReason && <p id={reasonId(g, layout)} className="text-ink-muted">{includeReason}</p>}
-        {rowErrors[g.id] && <p className="font-semibold text-stamp" role="alert">{rowErrors[g.id]}</p>}
+        {error && <p className="font-semibold text-stamp" role="alert">{error}</p>}
       </div>
     )
   }
 
-  // One list of rows feeds both layouts: a table from md up, stacked rows below.
+  /** The "Change pending" tag beside a row's name; a dropped bowl has none. */
+  const pendingTag = (g: BowlGameRow) => (g.pending_change && !droppedBowl(g) ? <PendingChange /> : null)
+
+  // One list of rows feeds both layouts: a table from lg up, stacked rows below (a tablet is too
+  // narrow for the table's six columns: the Include box would scroll out of sight).
   const rows = [...bowls.map(g => ({ g, canToggle: true })), ...playoff.map(g => ({ g, canToggle: false }))]
 
   const tableRow = ({ g, canToggle }: (typeof rows)[number]) => (
@@ -300,7 +318,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
       <td className="whitespace-nowrap px-3 py-2 tabular-nums"><Kickoff game={g} /></td>
       <td className="px-3 py-2 font-semibold">
         {g.name}
-        {g.pending_change && <PendingChange />}
+        {pendingTag(g)}
         {notes(g, canToggle, 't')}
       </td>
       <td className="px-3 py-2">{teamLabel(g.away_team)}</td>
@@ -315,7 +333,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
       <div className="flex items-center justify-between gap-3">
         <p className="min-w-0 font-semibold">
           {g.name}
-          {g.pending_change && <PendingChange />}
+          {pendingTag(g)}
         </p>
         <div className="shrink-0">{include(g, canToggle, 'l')}</div>
       </div>
@@ -357,7 +375,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
           <p className="text-sm text-ink-muted">No games yet. Press Sync from ESPN to load the postseason.</p>
         ) : (
           <>
-            <div className="hidden overflow-x-auto md:block">
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full min-w-[40rem] text-left text-sm">
                 <thead className="bg-paper-shade text-xs font-semibold uppercase tracking-wider text-ink-muted">
                   <tr>
@@ -372,7 +390,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
                 <tbody>{rows.map(tableRow)}</tbody>
               </table>
             </div>
-            <ul className="divide-y divide-rule border-y border-rule text-sm md:hidden">{rows.map(listRow)}</ul>
+            <ul className="divide-y divide-rule border-y border-rule text-sm lg:hidden">{rows.map(listRow)}</ul>
           </>
         )}
 
@@ -408,7 +426,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
                 )}
                 <AlertDialogFooter>
                   <AlertDialogCancel disabled={dialogBusy}>Cancel</AlertDialogCancel>
-                  <AlertDialogAction disabled={dialogBusy} onClick={e => { e.preventDefault(); void runDialog() }}>
+                  <AlertDialogAction disabled={dialogBusy || refreshing} onClick={e => { e.preventDefault(); void runDialog() }}>
                     {copy.action}
                   </AlertDialogAction>
                 </AlertDialogFooter>

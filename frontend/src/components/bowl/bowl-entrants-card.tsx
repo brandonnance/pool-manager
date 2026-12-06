@@ -25,11 +25,26 @@ interface Props {
   entryCount: number
   entrants: Entrant[]
   owed: BowlDashboardData['owed']
+  /** True once picks can no longer change (the notice route refuses every send): the email buttons go. */
+  picksLocked?: boolean
 }
 
 type NoticeMode = 'new' | 'all'
-interface NoticeReply { error?: string; sent?: number; failed?: number; remaining?: number; skipped?: number; quota?: boolean; last?: string | null }
-interface RunResult { failed: number; skipped: number; quota: boolean; error: string | null }
+interface NoticeReply { error?: string; sent?: number; failed?: number; remaining?: number; quota?: boolean; last?: string | null }
+interface RunResult { mode: NoticeMode; sent: number; failed: number; quota: boolean; error: string | null }
+
+const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
+
+/** The one line that says how many emails went out in a run, or why none did. */
+function emailedLine(r: RunResult): string {
+  // A reminder skips anyone emailed in the last 10 minutes: when that was everyone, nothing failed and nothing went.
+  if (r.mode === 'all' && r.sent === 0 && r.failed === 0 && !r.quota && !r.error) {
+    return 'Nobody was emailed: everyone who owes was reminded in the last 10 minutes.'
+  }
+  return `Emailed ${people(r.sent)}.`
+}
+
+const skippedLine = (n: number) => `${n} skipped: their confirmation email never went out. Fix the email first.`
 
 /** "Sat, Dec 12, 11:00 AM CT" */
 function fmtCT(iso: string): string {
@@ -69,7 +84,7 @@ function NotSent({ error, text = 'Email not sent' }: { error: string | null; tex
 /** The confirmation status wording, shared by the table and the phone list. */
 function Confirmation({ entrant: e }: { entrant: Entrant }) {
   if (confirmationStatus(e) === 'sent' && e.confirmation_sent_at) {
-    return <span className="whitespace-nowrap">Email sent {fmtCT(e.confirmation_sent_at)}</span>
+    return <span>Email sent {fmtCT(e.confirmation_sent_at)}</span>
   }
   return (
     <>
@@ -104,7 +119,7 @@ function DisabledTag() {
 }
 
 /** Who has entered, whether their confirmation email went out, Resend, and Manage for repairs. */
-export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Props) {
+export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picksLocked = false }: Props) {
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [unsentOnly, setUnsentOnly] = useState(false)
@@ -120,15 +135,18 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
   const shown = entrants.filter(e => (!unsentOnly || confirmationStatus(e) !== 'sent') && (!owesOnly || e.owes > 0))
   const reminderCount = owed.people - owed.skipped
   const totalFor = (mode: NoticeMode) => (mode === 'new' ? owed.notEmailed : reminderCount)
+  const dialogCount = confirming ? totalFor(confirming) : 0
 
-  /** Send the notices a batch at a time, each call carrying on after the last person the one before reached. */
+  /**
+   * Send the notices a batch at a time, each call carrying on after the last person the one before
+   * reached. Only emails that went out count as emailed; failures are counted apart.
+   */
   const sendNotices = async (mode: NoticeMode) => {
     if (running.current) return
     running.current = true
     const total = totalFor(mode)
-    let done = 0
+    let sent = 0
     let failed = 0
-    let skipped = 0
     let quota = false
     let error: string | null = null
     setResult(null)
@@ -143,13 +161,12 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
         })
         const data: NoticeReply = await res.json().catch(() => ({}))
         if (!res.ok) { error = data.error ?? 'Could not send the emails'; break }
-        const sent = data.sent ?? 0
-        done += sent + (data.failed ?? 0)
+        const batch = data.sent ?? 0
+        sent += batch
         failed += data.failed ?? 0
-        skipped = data.skipped ?? 0
         quota = data.quota === true
-        setProgress({ done, total })
-        if (!((data.remaining ?? 0) > 0 && sent > 0 && !quota) || typeof data.last !== 'string') break
+        setProgress({ done: sent, total })
+        if (!((data.remaining ?? 0) > 0 && batch > 0 && !quota) || typeof data.last !== 'string') break
         after = data.last
       }
     } catch (e) {
@@ -157,7 +174,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
     } finally {
       running.current = false
       setProgress(null)
-      setResult({ failed, skipped, quota, error })
+      setResult({ mode, sent, failed, quota, error })
       router.refresh()
     }
   }
@@ -198,16 +215,22 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
             <p className="font-semibold">
               {owed.people} {owed.people === 1 ? 'person owes' : 'people owe'} a pick ({owed.entries} {owed.entries === 1 ? 'entry' : 'entries'}).
             </p>
-            <div className="flex flex-wrap gap-2">
-              {owed.notEmailed > 0 && (
-                <Button disabled={progress !== null} onClick={() => setConfirming('new')}>Email them ({owed.notEmailed})</Button>
-              )}
-              {reminderCount > 0 && (
-                <Button variant="outline" disabled={progress !== null} onClick={() => setConfirming('all')}>
-                  Remind everyone who still owes ({owed.people})
-                </Button>
-              )}
-            </div>
+            {/* After the lock nobody can make a pick, so there is nobody to email. */}
+            {!picksLocked && (
+              <>
+                {owed.skipped > 0 && <p className="text-ink-muted">{skippedLine(owed.skipped)}</p>}
+                <div className="flex flex-wrap gap-2">
+                  {owed.notEmailed > 0 && (
+                    <Button disabled={progress !== null} onClick={() => setConfirming('new')}>Email them ({owed.notEmailed})</Button>
+                  )}
+                  {reminderCount > 0 && (
+                    <Button variant="outline" disabled={progress !== null} onClick={() => setConfirming('all')}>
+                      Remind everyone who still owes ({reminderCount})
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
             {progress && (
               <p role="status" className="flex items-center gap-2 text-ink-muted">
                 <Loader2 className="size-4 animate-spin" />Emailed {progress.done} of {progress.total}…
@@ -216,9 +239,9 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
             {result && (
               <div role="status" className="space-y-1">
                 {result.error && <p className="text-stamp">{result.error}</p>}
-                {result.quota && <p>The email service&apos;s daily limit is used up. The rest can go tomorrow.</p>}
+                {(result.sent > 0 || !result.error) && <p>{emailedLine(result)}</p>}
                 {result.failed > 0 && <p>{result.failed} could not be sent. See “Notice not sent” on their rows.</p>}
-                {result.skipped > 0 && <p>{result.skipped} skipped: their confirmation email never went out. Fix the email first.</p>}
+                {result.quota && <p>The email service&apos;s daily limit is used up. The rest can go tomorrow.</p>}
               </div>
             )}
           </div>
@@ -242,7 +265,8 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
               <p className="text-ink-muted">{owesOnly ? 'Nobody owes a pick.' : 'Every confirmation email has gone out.'}</p>
             ) : (
               <>
-                <div className="hidden md:block">
+                {/* A table from lg up, stacked rows below: at tablet widths the five columns would push Manage out of sight. */}
+                <div className="hidden lg:block">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -256,13 +280,14 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
                     <TableBody>
                       {shown.map(e => (
                         <TableRow key={e.id}>
-                          <TableCell>
+                          {/* Name, email and status wrap (the shared cell is no-wrap) so the buttons stay in the card. */}
+                          <TableCell className="whitespace-normal break-words">
                             <p className="font-semibold">{e.name}{!e.active && <DisabledTag />}</p>
                             <Owes entrant={e} />
                           </TableCell>
-                          <TableCell>{e.email}</TableCell>
+                          <TableCell className="whitespace-normal break-all">{e.email}</TableCell>
                           <TableCell className="text-right">{e.entryCount}</TableCell>
-                          <TableCell><Confirmation entrant={e} /></TableCell>
+                          <TableCell className="whitespace-normal"><Confirmation entrant={e} /></TableCell>
                           <TableCell className="space-x-2 text-right whitespace-nowrap">
                             <ResendButton busyId={busyId} id={e.id} onResend={resend} />
                             <Button variant="outline" onClick={() => setManagingId(e.id)}>Manage</Button>
@@ -272,7 +297,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
                     </TableBody>
                   </Table>
                 </div>
-                <ul className="divide-y divide-rule border-y border-rule md:hidden">
+                <ul className="divide-y divide-rule border-y border-rule lg:hidden">
                   {shown.map(e => (
                     <li key={e.id} className="space-y-1 py-3">
                       <div className="flex items-baseline justify-between gap-3">
@@ -299,7 +324,8 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed }: Pro
             <AlertDialogHeader>
               <AlertDialogTitle>{confirming === 'all' ? 'Remind everyone who still owes?' : 'Email the people who owe a pick?'}</AlertDialogTitle>
               <AlertDialogDescription>
-                Sends one email to each of {confirming ? totalFor(confirming) : 0} people with their private link. The email service allows about 100 a day across all pools.
+                {dialogCount === 1 ? 'Sends one email to 1 person' : `Sends one email to each of ${dialogCount} people`} with their
+                private link. The email service allows about 100 a day across all pools.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
