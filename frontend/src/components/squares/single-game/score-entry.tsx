@@ -285,8 +285,7 @@ export function ScoreEntry({
     }
 
     onGameScoreUpdated(lastScoreChange.home_score, lastScoreChange.away_score, 'final')
-    setIsOpen(false)
-    // router.refresh() will be called by handleOpenChange when dialog closes
+    closeAndReload()
   }
 
   // Undo "final" (a mis-tap mid-game, or a late score correction)
@@ -317,8 +316,7 @@ export function ScoreEntry({
     if (lastScoreChange) {
       onGameScoreUpdated(lastScoreChange.home_score, lastScoreChange.away_score, 'in_progress')
     }
-    setIsOpen(false)
-    // router.refresh() on close reloads the winners and markers as saved
+    closeAndReload()
   }
 
   // Mark quarter winner (hybrid mode)
@@ -454,8 +452,7 @@ export function ScoreEntry({
       }
       // Notify parent of game status update
       onGameScoreUpdated(homeScore, awayScore, 'final')
-      setIsOpen(false)
-      // router.refresh() will be called by handleOpenChange when dialog closes
+      closeAndReload()
     }
 
     setIsLoading(false)
@@ -569,14 +566,20 @@ export function ScoreEntry({
     }
 
     setIsLoading(false)
-    setIsOpen(false)
-    // router.refresh() will be called by handleOpenChange when dialog closes
+    closeAndReload()
   }
 
   const isFinal = game.status === 'final'
   const isQuarterMode = scoringMode === 'quarter'
 
   // Handle dialog close - refresh data when closing
+  // Closing from code does not fire the dialog's onOpenChange, so reload here:
+  // the page behind the dialog shows winners and status as saved
+  const closeAndReload = () => {
+    setIsOpen(false)
+    router.refresh()
+  }
+
   const handleOpenChange = (open: boolean) => {
     setIsOpen(open)
     if (!open) {
@@ -879,7 +882,7 @@ export function ScoreEntry({
             )}
 
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setIsOpen(false)}>
+              <Button type="button" variant="ghost" onClick={closeAndReload}>
                 Close
               </Button>
             </DialogFooter>
