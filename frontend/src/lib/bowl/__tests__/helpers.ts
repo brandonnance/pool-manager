@@ -79,18 +79,23 @@ export function recordingAdmin(opts: {
       let op: 'select' | 'update' | 'insert' = 'select'
       let values: unknown
       const where: Record<string, unknown> = {}
+      let claimCutoff: string | null = null // from the `sync_claimed_at.lt.<cutoff>` arm of an or() filter
       const record = () => { if (op !== 'select') writes.push({ table, op, values, where }) }
       const b = {
         select() { return b },
         update(v: unknown) { op = 'update'; values = v; return b },
         insert(v: unknown) { op = 'insert'; values = v; return b },
         eq(col: string, val: unknown) { where[col] = val; return b },
-        or() { return b },
+        or(f: string) { claimCutoff = /sync_claimed_at\.lt\.([^,]+)/.exec(f)?.[1] ?? null; return b },
         order() { return b },
         single: async () => ({ data: rowsFor(table), error: null }),
         maybeSingle: async () => {
           record()
-          if (op === 'update') return { data: opts.claimWins === false ? null : { id: opts.pool.id }, error: null }
+          if (op === 'update') {
+            // A claim filter is honored: a claim stamped at or after the cutoff is still held.
+            const held = claimCutoff !== null && opts.pool.sync_claimed_at !== null && Date.parse(opts.pool.sync_claimed_at) >= Date.parse(claimCutoff)
+            return { data: opts.claimWins === false || held ? null : { id: opts.pool.id }, error: null }
+          }
           return { data: rowsFor(table), error: null }
         },
         then(resolve: (v: unknown) => unknown) {

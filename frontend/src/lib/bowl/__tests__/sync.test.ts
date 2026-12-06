@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { extractSeeds } from '../espn'
-import { planSync, shouldLazySync, detachedSlotPatch, asSeeds, type BowlGameRow } from '../sync'
+import { planSync, shouldLazySync, earliestIncludedKickoff, gamesInPlay, liveSyncDue, detachedSlotPatch, asSeeds, type BowlGameRow } from '../sync'
 import { syncBowlPool, lazySyncBowlPool } from '../server'
 import type { TeamSnap } from '../bracket'
 import fx25 from './fixtures/espn-postseason-2025-final.json'
@@ -93,8 +93,9 @@ describe('planSync: a bowl ESPN adds later', () => {
     .filter(r => r.included && r.kickoff_at)
     .map(r => r.kickoff_at!)
     .sort((a, b) => Date.parse(a) - Date.parse(b))[0]
+  const beforeLock = new Date(Date.parse(restLock) - 86_400_000) // the lock has not passed, so it may still move
   const plan = (over: Parameters<typeof pool>[0], entryCount: number) =>
-    planSync(pool({ ...over, lock_at: restLock }), existing, y25, NOW, entryCount)
+    planSync(pool({ ...over, lock_at: restLock }), existing, y25, beforeLock, entryCount)
   const insertOf = (p: ReturnType<typeof planSync>) => p.inserts.find(i => i.espn_event_id === earliest.espn_event_id)!
 
   it('comes in dropped while entries are open, even with no entries yet, and does not move the lock', () => {
@@ -347,6 +348,22 @@ describe('syncBowlPool', () => {
     expect(await lazySyncBowlPool(stub as never, 'p1', { fetch: async () => { fetched++; return { events: [] } } })).toBe(false)
     expect(fetched).toBe(0)
   })
+  describe('claim length', () => {
+    const claimedAgo = (s: number) => pool({ id: 'p1', sync_claimed_at: new Date(NOW.getTime() - s * 1000).toISOString() })
+    const run = async (claimedSecondsAgo: number, deps: { claimTtlMs?: number } = {}) => {
+      const stub = recordingAdmin({ pool: claimedAgo(claimedSecondsAgo), games: rows2025 })
+      return lazySyncBowlPool(stub as never, 'p1', { now: NOW, ...espn, ...deps })
+    }
+    it('a shorter claimTtlMs lets a 30-second-old claim be taken', async () => {
+      expect(await run(30, { claimTtlMs: 25_000 })).toBe(true)
+    })
+    it('a shorter claimTtlMs still holds a 20-second-old claim', async () => {
+      expect(await run(20, { claimTtlMs: 25_000 })).toBe(false)
+    })
+    it('with no claimTtlMs a 30-second-old claim is still held', async () => {
+      expect(await run(30)).toBe(false)
+    })
+  })
 })
 
 describe('detachedSlotPatch and a seed correction', () => {
@@ -406,5 +423,59 @@ describe('detachedSlotPatch and a seed correction', () => {
     expect(slotOf(after, was('R1C'))).toBe('R1D')
     expect(slotOf(after, was('R1A'))).toBe('R1A')
     expect(slotOf(after, was('R1B'))).toBe('R1B')
+  })
+})
+
+describe('planSync: a lock that has passed never moves', () => {
+  const first = earliestIncludedKickoff(rows2025)!
+  const locked = pool({ ...pool25, lock_at: first })
+  const firstRow = rows2025.find(r => r.kickoff_at && Date.parse(r.kickoff_at) === Date.parse(first))!
+  const after = new Date(Date.parse(first) + 3600_000)
+  const before = new Date(Date.parse(first) - 3600_000)
+  it('leaves lock_at alone when the first game was voided after the lock', () => {
+    const existing = rows2025.map(r => (r.id === firstRow.id ? { ...r, voided: true } : r))
+    expect(planSync(locked, existing, y25, after, 2).lockAt).toBeNull()
+  })
+  it('leaves lock_at alone when ESPN moves the first kickoff after the lock', () => {
+    const moved = y25.map(g => (g.espn_event_id === firstRow.espn_event_id ? { ...g, kickoff_at: new Date(Date.parse(first) + 86_400_000).toISOString() } : g))
+    expect(planSync(locked, rows2025, moved, after, 2).lockAt).toBeNull()
+  })
+  it('still moves lock_at before the lock when the first kickoff changes', () => {
+    const existing = rows2025.map(r => (r.id === firstRow.id ? { ...r, voided: true } : r))
+    const next = earliestIncludedKickoff(existing)!
+    expect(next).not.toBe(first)
+    expect(planSync(locked, existing, y25, before, 0).lockAt).toBe(next)
+  })
+})
+
+describe('gamesInPlay / liveSyncDue', () => {
+  const at = (min: number) => new Date(NOW.getTime() + min * 60_000).toISOString()
+  const g = (over: Partial<{ included: boolean; voided: boolean; status: string; kickoff_at: string | null }>) =>
+    ({ included: true, voided: false, status: 'scheduled', kickoff_at: at(600), ...over })
+  it('is true for an in-progress game whatever its kickoff', () => {
+    expect(gamesInPlay([g({ status: 'in_progress', kickoff_at: at(-60 * 20) })], NOW)).toBe(true)
+    expect(gamesInPlay([g({ status: 'in_progress', kickoff_at: null })], NOW)).toBe(true)
+  })
+  it('is true from 10 minutes before a kickoff', () => {
+    expect(gamesInPlay([g({ kickoff_at: at(9) })], NOW)).toBe(true)
+    expect(gamesInPlay([g({ kickoff_at: at(11) })], NOW)).toBe(false)
+  })
+  it('is false once every started game is final', () => {
+    expect(gamesInPlay([g({ status: 'final', kickoff_at: at(-180) }), g({ kickoff_at: at(600) })], NOW)).toBe(false)
+  })
+  it('ignores dropped and voided games', () => {
+    expect(gamesInPlay([g({ included: false, status: 'in_progress' }), g({ voided: true, kickoff_at: at(5) })], NOW)).toBe(false)
+  })
+  it('stops watching a game still scheduled 8 hours after its kickoff', () => {
+    expect(gamesInPlay([g({ kickoff_at: at(-7 * 60) })], NOW)).toBe(true)
+    expect(gamesInPlay([g({ kickoff_at: at(-9 * 60) })], NOW)).toBe(false)
+  })
+  it('liveSyncDue needs a sync older than 30 seconds', () => {
+    const live = [g({ status: 'in_progress' })]
+    const synced = (s: number) => ({ last_synced_at: new Date(NOW.getTime() - s * 1000).toISOString() })
+    expect(liveSyncDue(synced(29), live, NOW)).toBe(false)
+    expect(liveSyncDue(synced(31), live, NOW)).toBe(true)
+    expect(liveSyncDue({ last_synced_at: null }, live, NOW)).toBe(true)
+    expect(liveSyncDue(synced(31), [g({})], NOW)).toBe(false) // nothing in play
   })
 })

@@ -65,6 +65,8 @@ export async function requireBowlCommissioner(admin: Admin, bowlPoolId: string):
 interface SyncDeps {
   fetch?: typeof fetchPostseason
   now?: Date
+  /** How old a claim must be to be taken over (default CLAIM_TTL_MS). */
+  claimTtlMs?: number
 }
 
 /** Message from an Error or from a Supabase `{ message }` error object (which is not an Error). */
@@ -171,7 +173,7 @@ export async function syncBowlPool(
 export async function lazySyncBowlPool(admin: Admin, bowlPoolId: string, deps: SyncDeps = {}): Promise<boolean> {
   try {
     const now = deps.now ?? new Date()
-    const cutoff = new Date(now.getTime() - CLAIM_TTL_MS).toISOString()
+    const cutoff = new Date(now.getTime() - (deps.claimTtlMs ?? CLAIM_TTL_MS)).toISOString()
     const { data: claimed, error: claimErr } = await admin
       .from('bowl_pools')
       .update({ sync_claimed_at: now.toISOString() })

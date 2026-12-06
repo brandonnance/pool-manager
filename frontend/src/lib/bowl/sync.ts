@@ -38,6 +38,30 @@ export function shouldLazySync(pool: Pick<BowlPoolRow, 'last_synced_at'>, now: D
   return now.getTime() - Date.parse(pool.last_synced_at) > BACKGROUND_SYNC_STALE_MS
 }
 
+export const LIVE_SYNC_STALE_MS = 30_000
+export const LIVE_WINDOW_BEFORE_MS = 10 * 60_000
+export const LIVE_WINDOW_AFTER_MS = 8 * 60 * 60_000
+
+type PlayRow = Pick<BowlGameRow, 'included' | 'voided' | 'status' | 'kickoff_at'>
+
+/** True when some included, non-voided game is in progress, or is not final and kicked off (or kicks off) between now − 8 h and now + 10 min. */
+export function gamesInPlay(games: PlayRow[], now: Date): boolean {
+  const t = now.getTime()
+  return games.some(g => {
+    if (!g.included || g.voided || g.status === 'final') return false
+    if (g.status === 'in_progress') return true
+    if (!g.kickoff_at) return false
+    const k = Date.parse(g.kickoff_at)
+    return k <= t + LIVE_WINDOW_BEFORE_MS && k >= t - LIVE_WINDOW_AFTER_MS
+  })
+}
+
+/** gamesInPlay, and the pool's last sync is null or older than LIVE_SYNC_STALE_MS. */
+export function liveSyncDue(pool: Pick<BowlPoolRow, 'last_synced_at'>, games: PlayRow[], now: Date): boolean {
+  if (!gamesInPlay(games, now)) return false
+  return !pool.last_synced_at || now.getTime() - Date.parse(pool.last_synced_at) > LIVE_SYNC_STALE_MS
+}
+
 // ---- JSON edges: the only places Json is cast to or from our shapes ----
 
 export const asTeam = (j: Json | null | undefined): TeamSnap | null => (j ? (j as unknown as TeamSnap) : null)
@@ -344,7 +368,9 @@ export function planSync(
   const earliest = earliestIncludedKickoff(after)
   const unchanged =
     earliest === null || (pool.lock_at !== null && Date.parse(pool.lock_at) === Date.parse(earliest))
-  const lockAt = pool.lock_at_override || unchanged ? null : earliest
+  // Once the lock time has passed it never moves (voiding the first game must not reopen the pool).
+  const lockPassed = pool.lock_at !== null && now.getTime() >= Date.parse(pool.lock_at)
+  const lockAt = pool.lock_at_override || unchanged || lockPassed ? null : earliest
 
   return { inserts: fullInserts, updates, seeds: seedsOut, lockAt }
 }
