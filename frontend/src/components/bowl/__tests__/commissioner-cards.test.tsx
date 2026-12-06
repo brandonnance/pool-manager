@@ -720,12 +720,18 @@ describe('BowlSettingsCard: the public link heading', () => {
     render(<BowlSettingsCard bowlPool={pool25} games={rows2025} poolStatus="open" entryCount={2} />)
     expect(screen.getByText('Public link')).toBeInTheDocument()
     expect(screen.queryByText('Leaderboard link')).not.toBeInTheDocument()
+    const open = screen.getByRole('link', { name: 'Open sheet' })
+    expect(open).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
+    expect(open).toHaveAttribute('target', '_blank')
+    // The button to open the sheet comes before the one that copies its link.
+    expect(open.compareDocumentPosition(screen.getByRole('button', { name: 'Copy link' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('calls the public link the leaderboard link once picks are locked', () => {
     vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
     render(<BowlSettingsCard bowlPool={pool25} games={rows2025} poolStatus="open" entryCount={2} />)
     expect(screen.getByText('Leaderboard link')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open leaderboard' })).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
     expect(screen.queryByText('Public link')).not.toBeInTheDocument()
     expect(screen.getByText(`/bowls/${pool25.public_slug}`)).toBeInTheDocument()
   })

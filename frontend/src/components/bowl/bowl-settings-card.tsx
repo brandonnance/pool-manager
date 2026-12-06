@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Copy, Loader2 } from 'lucide-react'
+import { Copy, ExternalLink, Loader2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -70,6 +70,13 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
           <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">{state === 'locked' ? 'Leaderboard link' : 'Public link'}</p>
           <div className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 break-all font-semibold">{path}</span>
+            {/* A new tab, so the commissioner's page stays open behind it. */}
+            <Button asChild variant="outline">
+              <a href={path} target="_blank" rel="noopener">
+                <ExternalLink className="size-4" />
+                {state === 'locked' ? 'Open leaderboard' : 'Open sheet'}
+              </a>
+            </Button>
             <Button variant="outline" onClick={copy}>
               <Copy className="size-4" />
               Copy link
