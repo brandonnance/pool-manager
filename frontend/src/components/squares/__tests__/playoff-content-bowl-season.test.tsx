@@ -46,7 +46,7 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
       <PlayoffContent {...baseProps} eventType="custom" numbersLocked={false} rowNumbers={null} colNumbers={null} />
     )
     expect(screen.getByText('No games yet')).toBeInTheDocument()
-    expect(screen.getByText(/bowl games and playoff games will be added here/i)).toBeInTheDocument()
+    expect(screen.getByText(/the games will be added here/i)).toBeInTheDocument()
   })
 
   it('still says so after numbers are locked, and offers no Complete Pool button', () => {
@@ -60,19 +60,70 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
         colNumbers={[9, 8, 7, 6, 5, 4, 3, 2, 1, 0]}
       />
     )
-    expect(screen.getByText(/bowl games and playoff games will be added here/i)).toBeInTheDocument()
+    expect(screen.getByText(/the games will be added here/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /complete pool/i })).not.toBeInTheDocument()
     expect(screen.getByText(/can be completed once its games are added/i)).toBeInTheDocument()
   })
 
-  it('labels the pool Bowl Season and shows the bowl-season legend', () => {
+  it('promises neither bowls nor the playoff before games are loaded, and shows the playoff legend', () => {
     render(
       <PlayoffContent {...baseProps} eventType="custom" numbersLocked={false} rowNumbers={null} colNumbers={null} />
     )
+    expect(screen.getByText('College Football Postseason')).toBeInTheDocument()
+    expect(screen.getByText('Championship (circled)')).toBeInTheDocument()
+    expect(screen.queryByText('Bowl game')).not.toBeInTheDocument()
+    expect(screen.queryByText('Wild card')).not.toBeInTheDocument()
+  })
+
+  const collegeGame = (id: string, round: string, name: string) => ({
+    id,
+    game_name: name,
+    home_team: 'TBD',
+    away_team: 'TBD',
+    home_score: null,
+    away_score: null,
+    halftime_home_score: null,
+    halftime_away_score: null,
+    round,
+    status: 'scheduled',
+    pays_halftime: round === 'cfp_final',
+    display_order: 1,
+    espn_game_id: id,
+    current_period: null,
+    current_clock: null,
+    game_time: '2099-01-10T00:30:00Z',
+    included: true,
+  })
+
+  it('a pool loaded with only playoff games reads as a College Football Playoff pool', () => {
+    render(
+      <PlayoffContent
+        {...baseProps}
+        eventType="custom"
+        numbersLocked={false}
+        rowNumbers={null}
+        colNumbers={null}
+        games={[collegeGame('sf', 'cfp_sf', 'Orange Bowl'), collegeGame('f', 'cfp_final', 'National Championship')]}
+      />
+    )
+    expect(screen.getByText('College Football Playoff')).toBeInTheDocument()
+    expect(screen.queryByText('Bowl game')).not.toBeInTheDocument()
+    expect(screen.queryByText('Bowl Season')).not.toBeInTheDocument()
+  })
+
+  it('a pool that counts a bowl reads as a bowl-season pool, with the bowl colour in the legend', () => {
+    render(
+      <PlayoffContent
+        {...baseProps}
+        eventType="custom"
+        numbersLocked={false}
+        rowNumbers={null}
+        colNumbers={null}
+        games={[collegeGame('b', 'cfb_bowl', 'Rate Bowl'), collegeGame('f', 'cfp_final', 'National Championship')]}
+      />
+    )
     expect(screen.getByText('Bowl Season')).toBeInTheDocument()
     expect(screen.getByText('Bowl game')).toBeInTheDocument()
-    expect(screen.getByText('Championship (circled)')).toBeInTheDocument()
-    expect(screen.queryByText('Wild card')).not.toBeInTheDocument()
   })
 
   it('shows all 100 squares open for assigning', () => {
@@ -90,7 +141,7 @@ describe('PlayoffContent: existing pool types are unchanged', () => {
     )
     expect(screen.getByText('NFL Playoffs')).toBeInTheDocument()
     expect(screen.getByText('Wild card')).toBeInTheDocument()
-    expect(screen.queryByText(/bowl games and playoff games will be added/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/the games will be added here/i)).not.toBeInTheDocument()
   })
 
   it('a March Madness pool is labelled March Madness', () => {

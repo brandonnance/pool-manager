@@ -1,11 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import {
+  TEAM_FILL_INTERVAL_MS,
   gameCounts,
   hasKickedOff,
+  hasTbdTeam,
   isIncluded,
   needsEspnRefresh,
   planGameLoad,
   planScoreRefresh,
+  postseasonKind,
+  teamFillDue,
   type BowlGameRow,
 } from '../bowl-season'
 import type { PostseasonGame } from '../espn-postseason'
@@ -13,6 +17,10 @@ import type { PostseasonGame } from '../espn-postseason'
 const NOW = new Date('2026-12-19T18:00:00Z')
 const BEFORE = '2026-12-19T17:00:00.000Z' // kicked off an hour ago
 const LATER = '2026-12-20T00:30:00.000Z'
+/** "Every bowl and the playoff" */
+const ALL = { scope: 'all' as const, now: NOW }
+/** "Playoff games only" */
+const PLAYOFF = { scope: 'playoff' as const, now: NOW }
 
 function row(over: Partial<BowlGameRow> = {}): BowlGameRow {
   return {
@@ -122,7 +130,7 @@ describe('planGameLoad', () => {
         espn({ espn_game_id: '200', game_name: 'Late Bowl', game_time: '2026-12-20T02:00:00.000Z' }),
         espn({ espn_game_id: '100', game_name: 'Early Bowl', game_time: '2026-12-19T22:00:00.000Z' }),
       ],
-      NOW
+      ALL
     )
     expect(plan.updates).toEqual([])
     expect(plan.inserts).toEqual([
@@ -143,12 +151,12 @@ describe('planGameLoad', () => {
   })
 
   it('does nothing when run again with nothing new', () => {
-    const plan = planGameLoad([row()], [espn()], NOW)
+    const plan = planGameLoad([row()], [espn()], ALL)
     expect(plan).toEqual({ inserts: [], updates: [], unchanged: 1 })
   })
 
   it('treats the same kickoff written two ways as unchanged', () => {
-    const plan = planGameLoad([row({ game_time: '2026-12-20T00:30:00+00:00' })], [espn()], NOW)
+    const plan = planGameLoad([row({ game_time: '2026-12-20T00:30:00+00:00' })], [espn()], ALL)
     expect(plan.updates).toEqual([])
   })
 
@@ -156,24 +164,24 @@ describe('planGameLoad', () => {
     const plan = planGameLoad(
       [row({ round: 'cfp_qf', home_team: 'TBD', away_team: 'TBD' })],
       [espn({ round: 'cfp_qf', home_team: 'Georgia', away_team: 'TBD' })],
-      NOW
+      ALL
     )
     expect(plan.updates).toEqual([{ id: 'g1', patch: { home_team: 'Georgia' } }])
   })
 
   it('never replaces a known team with TBD', () => {
-    const plan = planGameLoad([row()], [espn({ home_team: 'TBD', away_team: 'TBD' })], NOW)
+    const plan = planGameLoad([row()], [espn({ home_team: 'TBD', away_team: 'TBD' })], ALL)
     expect(plan.updates).toEqual([])
   })
 
   it('follows a kickoff time ESPN moved', () => {
     const moved = '2026-12-21T01:00:00.000Z'
-    const plan = planGameLoad([row()], [espn({ game_time: moved })], NOW)
+    const plan = planGameLoad([row()], [espn({ game_time: moved })], ALL)
     expect(plan.updates).toEqual([{ id: 'g1', patch: { game_time: moved } }])
   })
 
   it('leaves the commissioner\'s halftime and left-out choices alone', () => {
-    const plan = planGameLoad([row({ pays_halftime: true, included: false })], [espn()], NOW)
+    const plan = planGameLoad([row({ pays_halftime: true, included: false })], [espn()], ALL)
     expect(plan.updates).toEqual([])
   })
 
@@ -181,7 +189,7 @@ describe('planGameLoad', () => {
     const plan = planGameLoad(
       [row()],
       [espn({ status: 'final', home_score: 20, away_score: 17 })],
-      NOW
+      ALL
     )
     expect(plan.updates).toEqual([])
   })
@@ -190,7 +198,7 @@ describe('planGameLoad', () => {
     const plan = planGameLoad(
       [row({ status: 'in_progress', game_time: BEFORE })],
       [espn({ home_team: 'Somebody Else', game_time: LATER, game_name: 'Renamed Bowl' })],
-      NOW
+      ALL
     )
     expect(plan.updates).toEqual([])
   })
@@ -199,7 +207,7 @@ describe('planGameLoad', () => {
     const plan = planGameLoad(
       [row()],
       [espn({ canceled: true }), espn({ espn_game_id: '300', canceled: true })],
-      NOW
+      ALL
     )
     expect(plan.updates).toEqual([{ id: 'g1', patch: { included: false } }])
     expect(plan.inserts[0]).toMatchObject({ espn_game_id: '300', included: false })
@@ -207,9 +215,117 @@ describe('planGameLoad', () => {
 
   it('does not touch a game the commissioner added by hand', () => {
     const manual = row({ id: 'manual', espn_game_id: null })
-    const plan = planGameLoad([manual], [espn()], NOW)
+    const plan = planGameLoad([manual], [espn()], ALL)
     expect(plan.updates).toEqual([])
     expect(plan.inserts).toHaveLength(1)
+  })
+  // The 2026 postseason as ESPN lists it on selection day, cut down to one bowl
+  // either side of the playoff: first round with no teams, later rounds part or all TBD
+  const season = [
+    espn({ espn_game_id: 'bowl-early', game_name: 'Early Bowl', game_time: '2026-12-18T22:00:00.000Z' }),
+    espn({ espn_game_id: 'r1', game_name: 'Playoff First Round', round: 'cfp_r1', game_time: '2026-12-19T01:00:00.000Z', home_team: 'TBD', away_team: 'TBD' }),
+    espn({ espn_game_id: 'bowl-mid', game_name: 'Middle Bowl', game_time: '2026-12-27T22:00:00.000Z' }),
+    espn({ espn_game_id: 'qf', game_name: 'Rose Bowl', round: 'cfp_qf', game_time: '2027-01-02T01:00:00.000Z', home_team: 'Wake Forest', away_team: 'TBD' }),
+    espn({ espn_game_id: 'sf', game_name: 'Capital One Orange Bowl', round: 'cfp_sf', game_time: '2027-01-15T00:30:00.000Z', home_team: 'TBD', away_team: 'TBD' }),
+    espn({ espn_game_id: 'final', game_name: 'National Championship', round: 'cfp_final', game_time: '2027-01-26T00:30:00.000Z', home_team: 'TBD', away_team: 'TBD' }),
+  ]
+  /** What the pool holds after a plan's inserts are saved. */
+  const saved = (inserts: ReturnType<typeof planGameLoad>['inserts']): BowlGameRow[] =>
+    inserts.map((g) => row({ ...g, id: `row-${g.espn_game_id}` }))
+
+  it('playoff only: adds the playoff games and none of the bowls', () => {
+    const plan = planGameLoad([], season, PLAYOFF)
+    expect(plan.inserts.map((g) => g.espn_game_id)).toEqual(['r1', 'qf', 'sf', 'final'])
+    expect(plan.updates).toEqual([])
+  })
+
+  it('playoff only: the championship pays halftime too, every other game is final only', () => {
+    const plan = planGameLoad([], season, PLAYOFF)
+    expect(plan.inserts.map((g) => [g.round, g.pays_halftime])).toEqual([
+      ['cfp_r1', false],
+      ['cfp_qf', false],
+      ['cfp_sf', false],
+      ['cfp_final', true],
+    ])
+  })
+
+  it('every bowl and the playoff: every game starts final only, the championship included', () => {
+    const plan = planGameLoad([], season, ALL)
+    expect(plan.inserts).toHaveLength(6)
+    expect(plan.inserts.every((g) => g.pays_halftime === false)).toBe(true)
+  })
+
+  it('loads a game whose teams are not known yet as a placeholder named for its round', () => {
+    const plan = planGameLoad([], season, PLAYOFF)
+    expect(plan.inserts[0]).toMatchObject({
+      espn_game_id: 'r1',
+      game_name: 'Playoff First Round',
+      home_team: 'TBD',
+      away_team: 'TBD',
+      status: 'scheduled',
+      included: true,
+    })
+    expect(plan.inserts[1]).toMatchObject({ game_name: 'Rose Bowl', home_team: 'Wake Forest', away_team: 'TBD' })
+  })
+
+  it('a later load fills the teams and kickoff into the same row, never a second one', () => {
+    const pool = saved(planGameLoad([], season, PLAYOFF).inserts)
+    const announced = season.map((g) =>
+      g.espn_game_id === 'r1'
+        ? { ...g, home_team: 'Oregon', away_team: 'James Madison', game_time: '2026-12-19T02:00:00.000Z' }
+        : g
+    )
+    // selection day, two weeks before the first kickoff
+    const plan = planGameLoad(pool, announced, { scope: 'playoff', now: new Date('2026-12-06T20:00:00Z') })
+    expect(plan.inserts).toEqual([])
+    expect(plan.updates).toEqual([
+      {
+        id: 'row-r1',
+        patch: { home_team: 'Oregon', away_team: 'James Madison', game_time: '2026-12-19T02:00:00.000Z' },
+      },
+    ])
+  })
+
+  it('still names a TBD team after the scheduled kickoff has passed, but moves nothing else', () => {
+    const late = row({ round: 'cfp_qf', home_team: 'Georgia', away_team: 'TBD', game_time: BEFORE })
+    const plan = planGameLoad(
+      [late],
+      [espn({ round: 'cfp_qf', home_team: 'Somebody Else', away_team: 'Oregon', game_time: LATER, game_name: 'Renamed Bowl' })],
+      ALL
+    )
+    expect(plan.updates).toEqual([{ id: 'g1', patch: { away_team: 'Oregon' } }])
+  })
+
+  it('a wider load later adds the bowls, duplicates nothing and keeps the halftime choices', () => {
+    const pool = saved(planGameLoad([], season, PLAYOFF).inserts)
+    const plan = planGameLoad(pool, season, ALL)
+    expect(plan.inserts.map((g) => g.espn_game_id)).toEqual(['bowl-early', 'bowl-mid'])
+    expect(plan.inserts.every((g) => g.pays_halftime === false)).toBe(true)
+    // the playoff rows, the championship's "Final + half" included, are not touched
+    expect(plan.updates).toEqual([])
+    expect(plan.unchanged).toBe(4)
+  })
+
+  it('a playoff-only load after a wide one leaves the bowls alone', () => {
+    const pool = saved(planGameLoad([], season, ALL).inserts)
+    const plan = planGameLoad(pool, season, PLAYOFF)
+    expect(plan).toEqual({ inserts: [], updates: [], unchanged: 6 })
+  })
+
+  it('still brings a bowl already in the pool up to date on a playoff-only load', () => {
+    const pool = saved(planGameLoad([], season, ALL).inserts)
+    const moved = '2026-12-28T01:00:00.000Z'
+    const plan = planGameLoad(
+      pool,
+      season.map((g) => (g.espn_game_id === 'bowl-mid' ? { ...g, game_time: moved } : g)),
+      PLAYOFF
+    )
+    expect(plan.updates).toEqual([{ id: 'row-bowl-mid', patch: { game_time: moved } }])
+  })
+
+  it('numbers games by kickoff across the whole season, so adding bowls later renumbers nothing', () => {
+    const plan = planGameLoad([], season, PLAYOFF)
+    expect(plan.inserts.map((g) => g.display_order)).toEqual([2, 4, 5, 6])
   })
 })
 
@@ -364,7 +480,109 @@ describe('planScoreRefresh', () => {
     expect(updates).toEqual([{ id: 'g1', patch: { home_team: 'Minnesota', game_time: moved } }])
   })
 
+  it('fills in a team ESPN now knows even when the first look comes after kickoff', () => {
+    const updates = planScoreRefresh(
+      [row({ round: 'cfp_qf', home_team: 'Georgia', away_team: 'TBD', game_time: BEFORE })],
+      [
+        espn({
+          round: 'cfp_qf',
+          home_team: 'Georgia',
+          away_team: 'Oregon',
+          game_time: BEFORE,
+          status: 'in_progress',
+          home_score: 7,
+          away_score: 0,
+          period: 1,
+          clock: '9:00',
+        }),
+      ]
+    )
+    expect(updates).toEqual([
+      {
+        id: 'g1',
+        patch: {
+          away_team: 'Oregon',
+          status: 'in_progress',
+          home_score: 7,
+          away_score: 0,
+          current_period: 1,
+          current_clock: '9:00',
+        },
+      },
+    ])
+  })
+
+  it('never starts or scores a game while one of its teams is still unknown', () => {
+    const tbd = row({ round: 'cfp_sf', home_team: 'TBD', away_team: 'TBD', game_time: BEFORE })
+    const live = espn({ round: 'cfp_sf', home_team: 'TBD', away_team: 'TBD', game_time: BEFORE, status: 'in_progress', home_score: 7, away_score: 3 })
+    expect(planScoreRefresh([tbd], [live])).toEqual([])
+    expect(planScoreRefresh([tbd], [{ ...live, status: 'final', home_score: 27, away_score: 13 }])).toEqual([])
+  })
+
   it('skips games ESPN did not return and games with no ESPN id', () => {
     expect(planScoreRefresh([row({ espn_game_id: '999' }), row({ id: 'm', espn_game_id: null })], [espn()])).toEqual([])
+  })
+})
+
+describe('hasTbdTeam', () => {
+  it('is true while either team is still a placeholder', () => {
+    expect(hasTbdTeam({ home_team: 'TBD', away_team: 'TBD' })).toBe(true)
+    expect(hasTbdTeam({ home_team: 'Georgia', away_team: 'TBD' })).toBe(true)
+    expect(hasTbdTeam({ home_team: ' tbd ', away_team: 'Oregon' })).toBe(true)
+    expect(hasTbdTeam({ home_team: '', away_team: 'Oregon' })).toBe(true)
+  })
+
+  it('is false once both teams are named', () => {
+    expect(hasTbdTeam({ home_team: 'Georgia', away_team: 'Oregon' })).toBe(false)
+  })
+})
+
+describe('postseasonKind', () => {
+  const g = (round: string, included = true) => ({ round, included })
+
+  it('is undecided until the pool has a game that counts', () => {
+    expect(postseasonKind(undefined)).toBe('undecided')
+    expect(postseasonKind([])).toBe('undecided')
+    expect(postseasonKind([g('cfb_bowl', false)])).toBe('undecided')
+  })
+
+  it('is a playoff pool when only playoff games count', () => {
+    expect(postseasonKind([g('cfp_r1'), g('cfp_qf'), g('cfp_sf'), g('cfp_final')])).toBe('playoff')
+  })
+
+  it('is a playoff pool when every bowl was left out', () => {
+    expect(postseasonKind([g('cfb_bowl', false), g('cfp_final')])).toBe('playoff')
+  })
+
+  it('is a bowl-season pool as soon as one bowl counts', () => {
+    expect(postseasonKind([g('cfb_bowl'), g('cfp_final')])).toBe('bowl_season')
+  })
+})
+
+describe('teamFillDue', () => {
+  const waiting = [row({ round: 'cfp_sf', home_team: 'TBD', away_team: 'TBD', game_time: '2027-01-15T00:30:00.000Z' })]
+  const at = (iso: string) => new Date(iso)
+
+  it('is never due when every team is known', () => {
+    expect(teamFillDue([row()], null, NOW)).toBe(false)
+  })
+
+  it('is due the first time a pool with an unknown team is looked at', () => {
+    expect(teamFillDue(waiting, null, NOW)).toBe(true)
+  })
+
+  it('is due once per half hour, not on every view', () => {
+    expect(TEAM_FILL_INTERVAL_MS).toBe(30 * 60 * 1000)
+    expect(teamFillDue(waiting, '2026-12-19T18:02:00.000Z', at('2026-12-19T18:10:00Z'))).toBe(false)
+    expect(teamFillDue(waiting, '2026-12-19T18:02:00.000Z', at('2026-12-19T18:29:59Z'))).toBe(false)
+    expect(teamFillDue(waiting, '2026-12-19T18:02:00.000Z', at('2026-12-19T18:30:00Z'))).toBe(true)
+    expect(teamFillDue(waiting, '2026-12-19T17:55:00.000Z', at('2026-12-19T18:10:00Z'))).toBe(true)
+  })
+
+  it('ignores left-out games, started games and games with no ESPN id', () => {
+    const tbd = { home_team: 'TBD', away_team: 'TBD' }
+    expect(teamFillDue([row({ ...tbd, included: false })], null, NOW)).toBe(false)
+    expect(teamFillDue([row({ ...tbd, status: 'final' })], null, NOW)).toBe(false)
+    expect(teamFillDue([row({ ...tbd, espn_game_id: null })], null, NOW)).toBe(false)
   })
 })

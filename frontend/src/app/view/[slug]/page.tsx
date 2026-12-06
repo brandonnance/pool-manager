@@ -5,7 +5,7 @@
  * @layout Standalone (custom header/footer)
  *
  * @description
- * Public view for squares pools (single game, NFL playoffs, March Madness, bowl season).
+ * Public view for squares pools (single game, NFL playoffs, March Madness, college postseason).
  * Allows anyone with the slug to view the grid, games, and winners
  * without needing an account. Uses realtime subscriptions for live updates.
  *
@@ -44,7 +44,7 @@ import { BRAND_NAME } from '@/components/brand/wordmark'
 import { shareMetadata } from '@/lib/share-metadata'
 import { squaresFormatLabel } from '@/lib/squares/labels'
 import { isBowlSeason } from '@/lib/squares/event-types'
-import { isIncluded } from '@/lib/squares/bowl-season'
+import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { refreshBowlSeasonScoresSafely } from '@/lib/squares/refresh-scores'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -221,6 +221,12 @@ export default async function PublicViewPage({ params }: PageProps) {
   const homeTeamLabel = isSingleGame && firstGame?.home_team ? firstGame.home_team : 'Home'
   const awayTeamLabel = isSingleGame && firstGame?.away_team ? firstGame.away_team : 'Away'
 
+  // A college pool is named for the games that count in it: playoff only reads as a
+  // College Football Playoff pool, any bowl as bowl season, none yet as neither
+  const collegeKind = bowlSeason ? postseasonKind(games) : null
+  const coveredGames =
+    collegeKind === 'playoff' ? 'every College Football Playoff game' : 'every bowl game and every playoff game'
+
   // Determine legend mode based on pool settings
   // Both score_change and quarter modes use the same color scheme
   const legendMode = sqPool.mode === 'single_game'
@@ -228,10 +234,12 @@ export default async function PublicViewPage({ params }: PageProps) {
     : sqPool.event_type === 'march_madness'
       ? 'march_madness'
       : bowlSeason
-        ? 'bowl_season'
+        ? collegeKind === 'bowl_season'
+          ? 'bowl_season'
+          : 'cfp'
         : 'full_playoff'
 
-  const formatLabel = squaresFormatLabel(sqPool)
+  const formatLabel = squaresFormatLabel(sqPool, games)
 
   return (
     <PublicShell
@@ -304,12 +312,12 @@ export default async function PublicViewPage({ params }: PageProps) {
           />
         )}
 
-        {/* Bowl season with no games loaded yet: say so plainly */}
+        {/* College pool with no games loaded yet: say so plainly, promising neither bowls nor playoff */}
         {sqPool.numbers_locked && games.length === 0 && bowlSeason && (
           <Card>
             <CardContent className="py-8 text-center">
               <p className="text-muted-foreground">
-                The bowl games and playoff games will be added here before the season kicks off.
+                The games will be added here before the first kickoff.
               </p>
             </CardContent>
           </Card>
@@ -322,8 +330,8 @@ export default async function PublicViewPage({ params }: PageProps) {
               <p className="text-muted-foreground">
                 {bowlSeason
                   ? games.length > 0
-                    ? 'The grid is still being filled. One grid covers every bowl game and every playoff game; winners show here once the commissioner locks the numbers.'
-                    : 'The grid is still being filled. One grid covers every bowl game and every playoff game; the games will be added here before the season kicks off.'
+                    ? `The grid is still being filled. One grid covers ${coveredGames}; winners show here once the commissioner locks the numbers.`
+                    : 'The grid is still being filled. The games will be added here before the first kickoff.'
                   : 'The grid is still being filled. Check back once the commissioner locks the numbers to see games and scores.'}
               </p>
             </CardContent>

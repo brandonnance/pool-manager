@@ -19,7 +19,7 @@ import { Badge } from '@/components/ui/badge'
 import type { WinningRound } from './square-cell'
 import { winningRoundFor } from '@/lib/squares'
 import { isBowlSeason } from '@/lib/squares/event-types'
-import { gameCounts, isIncluded } from '@/lib/squares/bowl-season'
+import { gameCounts, isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import {
   getRoundConfig,
@@ -503,8 +503,10 @@ export function PlayoffContent({
                 legendMode={
                   eventType === 'march_madness'
                     ? 'march_madness'
-                    : isBowlSeason(eventType)
-                      ? 'bowl_season'
+                    : bowlSeason
+                      ? postseasonKind(games) === 'bowl_season'
+                        ? 'bowl_season'
+                        : 'cfp'
                       : 'full_playoff'
                 }
                 onSquareClick={handleSquareClick}
@@ -613,6 +615,7 @@ export function PlayoffContent({
               reverseScoring={reverseScoring}
               mode={mode}
               eventType={eventType}
+              games={games}
               scoringMode={null}
               poolStatus={poolStatus}
               onBulkAssignClick={() => setBulkDialogOpen(true)}

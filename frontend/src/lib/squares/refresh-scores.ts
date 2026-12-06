@@ -16,6 +16,7 @@ import {
   SCORE_REFRESH_INTERVAL_MS,
   needsEspnRefresh,
   planScoreRefresh,
+  teamFillDue,
   type BowlGameRow,
   type GamePatch,
 } from './bowl-season'
@@ -32,6 +33,8 @@ export interface PoolForRefresh {
   row_numbers: number[] | null
   col_numbers: number[] | null
   reverse_scoring: boolean
+  /** When this pool's refresh slot was last taken; null if never */
+  scores_synced_at: string | null
 }
 
 export interface RecordedWinner {
@@ -94,7 +97,9 @@ export async function refreshBowlSeasonScores(
   let games = await store.getGames(sqPoolId)
   const numbersReady =
     pool.numbers_locked && pool.row_numbers?.length === 10 && pool.col_numbers?.length === 10
-  const espnDue = needsEspnRefresh(games, now)
+  // ESPN is asked when a game is live or due, and about every half hour while a
+  // playoff slot is still TBD, so teams fill in as earlier rounds finish
+  const espnDue = needsEspnRefresh(games, now) || teamFillDue(games, pool.scores_synced_at, now)
   // Winners can be owed without any ESPN call: numbers locked after a game finished
   const winnersDue = numbersReady && games.some(hasCountingScore)
   if (!espnDue && !winnersDue) return skipped('nothing_due')
@@ -157,7 +162,7 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
     async getPool(sqPoolId) {
       const { data: sqPool } = await admin
         .from('sq_pools')
-        .select('id, pool_id, event_type, numbers_locked, row_numbers, col_numbers, reverse_scoring')
+        .select('id, pool_id, event_type, numbers_locked, row_numbers, col_numbers, reverse_scoring, scores_synced_at')
         .eq('id', sqPoolId)
         .maybeSingle()
       if (!sqPool) return null
@@ -170,6 +175,7 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
         row_numbers: sqPool.row_numbers,
         col_numbers: sqPool.col_numbers,
         reverse_scoring: sqPool.reverse_scoring ?? false,
+        scores_synced_at: sqPool.scores_synced_at ?? null,
       }
     },
 

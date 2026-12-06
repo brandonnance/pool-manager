@@ -88,6 +88,7 @@ function world(over: Partial<World> = {}): World {
       row_numbers: ROWS,
       col_numbers: ROWS,
       reverse_scoring: true,
+      scores_synced_at: null,
     },
     games: [gameRow()],
     squares: grid(),
@@ -157,6 +158,36 @@ describe('refreshBowlSeasonScores', () => {
     expect(await refreshBowlSeasonScores(store, 'sq1', d)).toMatchObject({ reason: 'nothing_due' })
     expect(d.fetchGames).not.toHaveBeenCalled()
     expect(w.lastClaim).toBeNull()
+  })
+
+  it('looks up a playoff team that is still TBD, though no game is close to kickoff', async () => {
+    const semifinal = {
+      espn_game_id: '500',
+      round: 'cfp_sf',
+      game_name: 'Capital One Orange Bowl',
+      game_time: '2027-01-15T00:30:00.000Z',
+    }
+    const w = world({ games: [gameRow({ ...semifinal, home_team: 'TBD', away_team: 'TBD' })] })
+    const { store, updates } = fakeStore(w)
+    const d = deps([espnGame({ ...semifinal, round: 'cfp_sf', home_team: 'Georgia', away_team: 'TBD' })])
+    expect(await refreshBowlSeasonScores(store, 'sq1', d)).toMatchObject({ reason: 'ok', gamesUpdated: 1 })
+    expect(d.fetchGames).toHaveBeenCalledTimes(1)
+    // the same row gets the team; nothing is started or scored
+    expect(updates).toEqual([{ id: 'g1', patch: { home_team: 'Georgia' } }])
+  })
+
+  it('asks ESPN about TBD teams once per half hour, not on every view', async () => {
+    const tbd = gameRow({ home_team: 'TBD', away_team: 'TBD', game_time: '2027-01-15T00:30:00.000Z' })
+    const run = async (lastSynced: string) => {
+      const w = world({ games: [tbd] })
+      w.pool = { ...w.pool!, numbers_locked: false, scores_synced_at: lastSynced }
+      const d = deps([])
+      const result = await refreshBowlSeasonScores(fakeStore(w).store, 'sq1', d)
+      return { reason: result.reason, calls: d.fetchGames.mock.calls.length }
+    }
+    // NOW is 18:00:00Z: 17:59 is the half hour before, 18:00 is this one
+    expect(await run('2026-12-19T17:59:00.000Z')).toEqual({ reason: 'ok', calls: 1 })
+    expect(await run('2026-12-19T18:00:00.000Z')).toEqual({ reason: 'nothing_due', calls: 0 })
   })
 
   it('makes one ESPN call for a burst of views', async () => {

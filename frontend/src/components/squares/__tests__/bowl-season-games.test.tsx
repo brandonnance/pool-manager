@@ -183,16 +183,61 @@ describe('BowlSeasonGames: the commissioner list', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This game has kicked off.')
   })
 
-  it('loads the games from ESPN and says what happened', async () => {
+  it('offers the playoff first and already chosen, and loads just the playoff', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ message: 'Added 11 games.' }), { status: 200 }))
     render(<BowlSeasonGames {...listProps} games={[]} />)
-    expect(screen.getByText(/bowl games and playoff games will be added here/i)).toBeInTheDocument()
+    expect(screen.getByText(/games will be added here/i)).toBeInTheDocument()
+
+    const choices = within(screen.getByRole('radiogroup', { name: /which games to load/i })).getAllByRole('radio')
+    expect(choices).toHaveLength(2)
+    expect(choices[0]).toHaveAccessibleName(/playoff games only/i)
+    expect(choices[1]).toHaveAccessibleName(/every bowl and the playoff/i)
+    expect(choices[0]).toBeChecked()
+    expect(choices[1]).not.toBeChecked()
+
     await userEvent.click(screen.getByRole('button', { name: 'Load games from ESPN' }))
 
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('/api/squares/bowl-games')
     expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body)).toEqual({ sqPoolId: listProps.sqPoolId })
-    expect(await screen.findByRole('status')).toHaveTextContent('Added 47 games.')
+    expect(JSON.parse(init.body)).toEqual({ sqPoolId: listProps.sqPoolId, scope: 'playoff' })
+    expect(await screen.findByRole('status')).toHaveTextContent('Added 11 games.')
+  })
+
+  it('loads every bowl too when the commissioner picks that', async () => {
+    render(<BowlSeasonGames {...listProps} games={[]} />)
+    await userEvent.click(screen.getByRole('radio', { name: /every bowl and the playoff/i }))
+    await userEvent.click(screen.getByRole('button', { name: 'Load games from ESPN' }))
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ sqPoolId: listProps.sqPoolId, scope: 'all' })
+  })
+
+  it('keeps a playoff-only pool on the playoff when its games are updated', async () => {
+    render(<BowlSeasonGames {...listProps} games={[semifinal]} />)
+    expect(screen.getByRole('radio', { name: /playoff games only/i })).toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Update games from ESPN' }))
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ scope: 'playoff' })
+  })
+
+  it('keeps a pool that already has bowls on every bowl when its games are updated', async () => {
+    render(<BowlSeasonGames {...listProps} games={[upcoming, semifinal]} />)
+    expect(screen.getByRole('radio', { name: /every bowl and the playoff/i })).toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Update games from ESPN' }))
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ scope: 'all' })
+  })
+
+  it('offers no score entry for a game whose teams are not set, and says why', () => {
+    render(<BowlSeasonGames {...listProps} games={[upcoming, semifinal]} />)
+    // one Score button: the bowl with both teams named
+    expect(screen.getAllByRole('button', { name: 'Score' })).toHaveLength(1)
+    expect(screen.getByText(/can be scored once both teams are set/i)).toBeInTheDocument()
+  })
+
+  it('still lets the commissioner name the teams of a TBD game after its scheduled kickoff', () => {
+    const overdue = { ...semifinal, id: 'g-overdue', game_name: 'Overdue Semifinal', game_time: '2020-01-09T00:30:00Z' }
+    render(<BowlSeasonGames {...listProps} games={[finished, overdue]} />)
+    // the finished game with known teams has no pencil; the TBD one keeps it
+    expect(screen.getAllByRole('button', { name: /edit teams/i })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Score' })).not.toBeInTheDocument()
   })
 
   it('gives someone who is not the commissioner the list and nothing to change', () => {

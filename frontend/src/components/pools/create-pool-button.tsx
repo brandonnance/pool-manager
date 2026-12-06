@@ -392,7 +392,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                     <FormControl>
                       <Input
                         placeholder={
-                          poolType === 'squares' && squaresEventType === BOWL_SEASON_EVENT_TYPE ? 'Bowl Season Squares 2026' :
+                          poolType === 'squares' && squaresEventType === BOWL_SEASON_EVENT_TYPE ? 'Playoff Squares 2026' :
                           poolType === 'squares' ? 'Super Bowl Squares 2025' :
                           poolType === 'golf' ? 'Masters 2025 Pool' :
                           poolType === 'nfl_desperation' ? 'NFL Desperation 2026' :
@@ -471,16 +471,17 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                             : 'border-border hover:border-muted-foreground'
                         }`}
                       >
-                        <div className="font-medium text-sm">Bowl Season</div>
-                        <div className="text-xs text-muted-foreground">Every bowl and playoff game</div>
+                        <div className="font-medium text-sm">College Football</div>
+                        <div className="text-xs text-muted-foreground">The playoff, or every bowl too</div>
                       </button>
                     </div>
                   </div>
 
                   {squaresEventType === BOWL_SEASON_EVENT_TYPE && (
                     <div className="text-xs text-muted-foreground">
-                      One grid for the whole college bowl season. The pool opens for sign-ups right
-                      away; the games are added from ESPN afterwards.
+                      One grid for the College Football Playoff, or for every bowl game as well. The
+                      pool opens for sign-ups right away; you pick which games when you load them
+                      from ESPN afterwards.
                     </div>
                   )}
 

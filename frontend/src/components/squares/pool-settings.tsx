@@ -24,6 +24,8 @@ interface PoolSettingsProps {
   mode: string | null
   /** sq_pools.event_type; omitted by single-game pools */
   eventType?: string | null
+  /** The pool's games, so a college pool can be named for what it holds (playoff only, or bowls too) */
+  games?: Array<{ round: string; included?: boolean | null }>
   scoringMode: string | null
   poolStatus: string
   onBulkAssignClick: () => void
@@ -52,6 +54,7 @@ export function PoolSettings({
   reverseScoring,
   mode,
   eventType = null,
+  games,
   scoringMode,
   poolStatus,
   onBulkAssignClick,
@@ -350,7 +353,7 @@ export function PoolSettings({
       <CardHeader className="pb-3">
         <CardTitle className="text-base">Pool Settings</CardTitle>
         <CardDescription>
-          {squaresEventName({ mode, event_type: eventType })}
+          {squaresEventName({ mode, event_type: eventType }, games)}
           {mode === 'single_game' && (
             <>
               {' - '}
