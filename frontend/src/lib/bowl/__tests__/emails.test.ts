@@ -13,6 +13,12 @@ describe('confirmationEmail', () => {
     expect(subject).toBe('Your Bowl Buster entry: Hail Mary Hank')
     for (const s of ['https://x.test/bowls/b/e/abc', 'Pop-Tarts Bowl', 'BYU', 'Indiana', '52', 'Dec 12', '11:00 AM']) expect(html).toContain(s)
   })
+  it('says the same link becomes the way to the leaderboard once picks lock', () => {
+    const { html } = confirmationEmail(base)
+    expect(html).toContain('Once picks lock, the same button shows where you stand and takes you to the leaderboard')
+    // Still one link in the email: the private one, on the button.
+    expect(html.split(base.url)).toHaveLength(2)
+  })
   it('escapes what people type', () => {
     const { subject, html } = confirmationEmail({ ...base, entryName: '<script>alert(1)</script>', poolName: 'A & B "Bowl"' })
     expect(html).not.toContain('<script>alert(1)</script>'); expect(html).toContain('&lt;script&gt;')
