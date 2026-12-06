@@ -340,3 +340,24 @@ Notes from watching the live feed, for the next season.
 - **The list fills in over the afternoon.** At 1:26 PM CT the list had 47 events, 43 of them with a
   TBD team: the four quarterfinals each showed their seeded host, the four First Round games had
   lines but no teams, and four bowls had both teams.
+  The count of events with a TBD team fell from 43 (1:26 PM) to 34 (3:06 PM) to 8 (3:46 PM CT).
+- **What the list looked like once the matchups were in (3:46 PM CT).** 47 events. 35 of the 36
+  bowls had both teams; the San Juan Bowl (Wed 12-16) was still TBD at TBD. The four First Round
+  games had both teams and a line; no bowl had a line yet. The seven later playoff events were as
+  expected: each quarterfinal with its seeded host and a TBD opponent, both semifinals and the
+  final TBD at TBD.
+- **Seeds.** `curatedRank` on the twelve playoff teams was the seeds 1 to 12 again (as in 2025):
+  the four hosts of the quarterfinals were ranks 1 to 4 and the First Round pairs were 8 v 9,
+  5 v 12, 7 v 10 and 6 v 11. ESPN's `seed` field was empty on every competitor. The sync filled
+  `playoff_seeds` with no correction needed.
+- **Slots.** The four First Round events and the four quarterfinal bowls attached to their slots
+  by seed (Peach = 1 seed, Fiesta = 2, Cotton = 3, Rose = 4), and the final attached as the only
+  one. The two semifinals (Orange 1-14, Sugar 1-15) stayed unattached, as designed: nothing in
+  the feed says which side of the bracket plays in which until teams are named. The sheet names
+  them by bracket side meanwhile.
+- **A bowl still TBD blocks opening entries** ("doesn't have both teams yet. Wait for it or drop
+  it"). On the test pool the San Juan Bowl was dropped to open entries; it can be added again once
+  ESPN names its teams, and with entries in every entry then owes a pick on it.
+- **Checked end to end on the test pool:** seeds confirmed, entries opened, one entry of 46 picks
+  (35 bowls, 11 playoff games) submitted at 375px, the confirmation email accepted by the email
+  service, the private link opened, a made-up link refused with a 404.
