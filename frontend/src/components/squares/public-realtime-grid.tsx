@@ -53,6 +53,20 @@ export function PublicRealtimeGrid({
   const [winners, setWinners] = useState<Winner[]>(initialWinners ?? [])
   const [selectedParticipantName, setSelectedParticipantName] = useState<string | null>(null)
 
+  // A fresh server render (router.refresh) replaces what realtime had patched:
+  // the server's copy is the truth, and it is how a newly added game arrives.
+  const [serverData, setServerData] = useState({ initialSquares, initialGames, initialWinners })
+  if (
+    serverData.initialSquares !== initialSquares ||
+    serverData.initialGames !== initialGames ||
+    serverData.initialWinners !== initialWinners
+  ) {
+    setServerData({ initialSquares, initialGames, initialWinners })
+    setSquares(initialSquares)
+    setGames(initialGames ?? [])
+    setWinners(initialWinners ?? [])
+  }
+
   // Game IDs for this pool - used to filter the table-wide winners subscription
   // (sq_winners has no sq_pool_id column, so server-side filtering isn't possible)
   const gameIds = useMemo(

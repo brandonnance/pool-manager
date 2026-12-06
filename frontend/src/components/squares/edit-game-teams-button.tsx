@@ -23,6 +23,8 @@ interface EditGameTeamsButtonProps {
   homeTeam: string
   awayTeam: string
   espnGameId: string | null
+  /** Size of the pencil button; the default is the compact one used on game cards */
+  triggerClassName?: string
 }
 
 export function EditGameTeamsButton({
@@ -31,6 +33,7 @@ export function EditGameTeamsButton({
   homeTeam,
   awayTeam,
   espnGameId,
+  triggerClassName = 'h-6 w-6',
 }: EditGameTeamsButtonProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -80,7 +83,7 @@ export function EditGameTeamsButton({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-6 w-6">
+        <Button variant="ghost" size="icon" className={triggerClassName}>
           <Pencil className="h-3 w-3" />
           <span className="sr-only">Edit teams</span>
         </Button>

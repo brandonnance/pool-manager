@@ -107,3 +107,63 @@ export function sameWinners(
   const have = new Set(recorded.map(key))
   return expected.every((w) => have.has(key(w)))
 }
+
+export interface WinnerLine {
+  key: string
+  /** "Half", "Final", "Final reverse", "Winning now" */
+  label: string
+  name: string
+  /** A game still being played: this square wins only if the score holds */
+  live: boolean
+}
+
+const LINE_LABEL: Record<string, string> = {
+  halftime: 'Half',
+  halftime_reverse: 'Half reverse',
+  normal: 'Final',
+  reverse: 'Final reverse',
+}
+
+/**
+ * The names to show on a game's row, worked out from its scores: winners
+ * already decided (halftime, final), plus who is winning right now while the
+ * game is being played. Nothing for a left-out game or before numbers are drawn.
+ */
+export function winnerLines(
+  game: ScoredGame,
+  grid: {
+    squares: WinnerSquare[]
+    rowNumbers: number[] | null
+    colNumbers: number[] | null
+    reverseScoring: boolean
+  }
+): WinnerLine[] {
+  const { rowNumbers, colNumbers } = grid
+  if (game.included === false) return []
+  if (rowNumbers?.length !== 10 || colNumbers?.length !== 10) return []
+  const base = { squares: grid.squares, rowNumbers, colNumbers, reverseScoring: grid.reverseScoring }
+
+  const lines: WinnerLine[] = computeGameWinners({ ...base, ...countingScores(game) }).map((w) => ({
+    key: w.win_type,
+    label: LINE_LABEL[w.win_type] ?? w.win_type,
+    name: w.winner_name ?? 'Unclaimed',
+    live: false,
+  }))
+
+  if (game.status === 'in_progress' && game.home_score !== null && game.away_score !== null) {
+    const now = computeGameWinners({
+      ...base,
+      halftime: null,
+      final: { home: game.home_score, away: game.away_score },
+    })
+    for (const w of now) {
+      lines.push({
+        key: `live-${w.win_type}`,
+        label: w.win_type === 'reverse' ? 'Winning now, reverse' : 'Winning now',
+        name: w.winner_name ?? 'Unclaimed',
+        live: true,
+      })
+    }
+  }
+  return lines
+}

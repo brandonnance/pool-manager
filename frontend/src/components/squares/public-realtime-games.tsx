@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useRef, useState, useMemo } from 'react'
+import { useRouter } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,6 +10,11 @@ import { cn } from '@/lib/utils'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
 import { MARKS } from './square-cell'
 import { formatRoundWins as formatRoundWinsFromConfig } from '@/lib/squares/round-config'
+import { winningRoundFor } from '@/lib/squares'
+import { isBowlSeason } from '@/lib/squares/event-types'
+import { isIncluded } from '@/lib/squares/bowl-season'
+import { useScoreRefresh } from '@/hooks/use-score-refresh'
+import { BowlGameDays, BowlGameSummary } from './bowl-game-list'
 
 interface Game {
   id: string
@@ -27,6 +33,11 @@ interface Game {
   round: string
   current_period: number | null
   current_clock: string | null
+  pays_halftime: boolean | null
+  display_order: number | null
+  game_time: string | null
+  /** false = left out by the commissioner (bowl season); never shown here */
+  included?: boolean | null
 }
 
 // Format quarter/period display
@@ -73,6 +84,8 @@ interface PublicRealtimeGamesProps {
   reverseScoring: boolean
   scoringMode: string | null
   eventType?: string
+  /** Before numbers are drawn a bowl-season pool still shows its schedule */
+  numbersLocked?: boolean
 }
 
 function createAnonClient() {
@@ -93,11 +106,47 @@ export function PublicRealtimeGames({
   reverseScoring,
   scoringMode,
   eventType = 'nfl_playoffs',
+  numbersLocked = true,
 }: PublicRealtimeGamesProps) {
+  const router = useRouter()
+  const bowlSeason = isBowlSeason(eventType)
   const [games, setGames] = useState<Game[]>(initialGames)
   const [winners, setWinners] = useState<Winner[]>(initialWinners)
   const [scoreChanges, setScoreChanges] = useState<ScoreChange[]>(initialScoreChanges)
-  const [squares] = useState<Square[]>(initialSquares ?? [])
+  const [squares, setSquares] = useState<Square[]>(initialSquares ?? [])
+
+  // A fresh server render (router.refresh) replaces what realtime had patched:
+  // the server's copy is the truth, and it is how a newly added game arrives.
+  const [serverData, setServerData] = useState({ initialGames, initialWinners, initialScoreChanges, initialSquares })
+  if (
+    serverData.initialGames !== initialGames ||
+    serverData.initialWinners !== initialWinners ||
+    serverData.initialScoreChanges !== initialScoreChanges ||
+    serverData.initialSquares !== initialSquares
+  ) {
+    setServerData({ initialGames, initialWinners, initialScoreChanges, initialSquares })
+    setGames(initialGames)
+    setWinners(initialWinners)
+    setScoreChanges(initialScoreChanges)
+    setSquares(initialSquares ?? [])
+  }
+
+  // One page refresh for a burst of changes (loading 40 games arrives as 40 events)
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const refreshSoon = useRef(() => {})
+  useEffect(() => {
+    refreshSoon.current = () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current)
+      refreshTimer.current = setTimeout(() => router.refresh(), 1500)
+    }
+    return () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current)
+    }
+  }, [router])
+
+  // Bowl season: keep scores moving while the page is open. The page's own
+  // server render already asked once, so no extra request on load.
+  useScoreRefresh(sqPoolId, { enabled: bowlSeason, onChanged: () => refreshSoon.current() })
 
   // Stable game IDs for subscription filtering - only changes when initialGames changes
   const gameIds = useMemo(() => initialGames.map((g) => g.id), [initialGames])
@@ -144,16 +193,22 @@ export function PublicRealtimeGames({
       .on(
         'postgres_changes',
         {
-          event: 'UPDATE',
+          event: '*',
           schema: 'public',
           table: 'sq_games',
           filter: `sq_pool_id=eq.${sqPoolId}`,
         },
         (payload) => {
-          console.log('[Realtime] Game update received:', payload)
+          // A game added or removed changes the list itself: reload it from the server
+          if (payload.eventType !== 'UPDATE') {
+            refreshSoon.current()
+            return
+          }
           const updated = payload.new as Database['public']['Tables']['sq_games']['Row']
-          setGames((prev) =>
-            prev.map((g) =>
+          setGames((prev) => {
+            // A game this page does not have yet (left out before, counted again now)
+            if (!prev.some((g) => g.id === updated.id)) refreshSoon.current()
+            return prev.map((g) =>
               g.id === updated.id
                 ? {
                     ...g,
@@ -171,15 +226,18 @@ export function PublicRealtimeGames({
                     game_name: updated.game_name,
                     current_period: updated.current_period,
                     current_clock: updated.current_clock,
+                    round: updated.round,
+                    pays_halftime: updated.pays_halftime,
+                    display_order: updated.display_order,
+                    game_time: updated.game_time,
+                    included: updated.included,
                   }
                 : g
             )
-          )
+          })
         }
       )
-      .subscribe((status) => {
-        console.log('[Realtime] Games subscription status:', status)
-      })
+      .subscribe()
 
     return () => {
       supabase.removeChannel(channel)
@@ -202,7 +260,6 @@ export function PublicRealtimeGames({
           table: 'sq_winners',
         },
         (payload) => {
-          console.log('[Realtime] Winner change received:', payload)
           if (payload.eventType === 'INSERT') {
             const newWinner = payload.new as Database['public']['Tables']['sq_winners']['Row']
             if (gameIds.includes(newWinner.sq_game_id)) {
@@ -214,9 +271,7 @@ export function PublicRealtimeGames({
           }
         }
       )
-      .subscribe((status) => {
-        console.log('[Realtime] Winners subscription status:', status)
-      })
+      .subscribe()
 
     return () => {
       supabase.removeChannel(channel)
@@ -240,7 +295,6 @@ export function PublicRealtimeGames({
           table: 'sq_score_changes',
         },
         (payload) => {
-          console.log('[Realtime] Score change received:', payload)
           if (payload.eventType === 'INSERT') {
             const newChange = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
             if (newChange.sq_game_id && gameIds.includes(newChange.sq_game_id)) {
@@ -259,9 +313,7 @@ export function PublicRealtimeGames({
           }
         }
       )
-      .subscribe((status) => {
-        console.log('[Realtime] Score changes subscription status:', status)
-      })
+      .subscribe()
 
     return () => {
       supabase.removeChannel(channel)
@@ -303,10 +355,7 @@ export function PublicRealtimeGames({
       // Get the round from the game
       const game = gamesById.get(winner.sq_game_id)
       if (game) {
-        const isHalftime = winner.win_type === 'halftime' || winner.win_type === 'halftime_reverse'
-        const roundKey = game.round === 'super_bowl' && isHalftime
-          ? 'super_bowl_halftime'
-          : game.round
+        const roundKey = winningRoundFor(game.round, winner.win_type) ?? game.round
         current.rounds[roundKey] = (current.rounds[roundKey] ?? 0) + 1
       }
 
@@ -321,14 +370,35 @@ export function PublicRealtimeGames({
   // Check if this is a playoff pool (has rounds other than single_game)
   const isPlayoffPool = games.some((g) => g.round !== 'single_game')
 
+  // A game the commissioner left out is not part of the pool: never listed here
+  const visibleGames = games.filter(isIncluded)
+
   return (
     <div className={cn("grid gap-6", isPlayoffPool ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
       {/* Games Column */}
       <div className={cn(isPlayoffPool ? "lg:col-span-3" : "lg:col-span-2", "space-y-4")}>
         <h2 className={sheetHeadingClass}>Games</h2>
 
+        {/* Bowl season: about 40 games, so a list by day instead of a wall of cards */}
+        {bowlSeason && (
+          <Card>
+            <CardContent>
+              <BowlGameDays
+                games={visibleGames}
+                renderGame={(game) => (
+                  <BowlGameSummary
+                    game={game}
+                    grid={{ squares, rowNumbers, colNumbers, reverseScoring, numbersLocked }}
+                  />
+                )}
+              />
+            </CardContent>
+          </Card>
+        )}
+
+        {!bowlSeason && (
         <div className="grid gap-4 sm:grid-cols-2">
-          {games.map((game) => {
+          {visibleGames.map((game) => {
             const isFinal = game.status === 'final'
             const isLive = game.status === 'in_progress'
             const isScheduled = !isFinal && !isLive
@@ -481,6 +551,7 @@ export function PublicRealtimeGames({
             )
           })}
         </div>
+        )}
 
         {/* Score Change Log for score_change and hybrid modes */}
         {(scoringMode === 'score_change' || scoringMode === 'hybrid') && scoreChanges.length > 0 && (

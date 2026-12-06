@@ -73,3 +73,27 @@ export function groupGamesByDay<T extends { game_time: string | null; display_or
   if (undated.length > 0) days.push({ key: null, label: NO_DATE_LABEL, games: undated })
   return days
 }
+
+/** Today's Central day key. */
+export function centralToday(now: Date = new Date()): string {
+  return dayKeyFormat.format(now)
+}
+
+/**
+ * The order a long game list is read in: today and later first (in date order,
+ * then games with no date yet), and finished days after, most recent first, so
+ * nobody scrolls past three weeks of bowls to find today's games. A past day
+ * stays on top while one of its games is still being played. Every day is in
+ * exactly one of the two lists.
+ */
+export function orderDaysForViewing<T extends { status: string | null }>(
+  days: GameDay<T>[],
+  todayKey: string
+): { upcoming: GameDay<T>[]; earlier: GameDay<T>[] } {
+  const isEarlier = (day: GameDay<T>) =>
+    day.key !== null && day.key < todayKey && !day.games.some((g) => g.status === 'in_progress')
+  return {
+    upcoming: days.filter((d) => !isEarlier(d)),
+    earlier: days.filter(isEarlier).reverse(),
+  }
+}

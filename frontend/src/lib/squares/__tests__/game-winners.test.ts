@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeGameWinners, countingScores, sameWinners, type WinnerSquare } from '../game-winners'
+import { computeGameWinners, countingScores, sameWinners, type WinnerSquare, winnerLines } from '../game-winners'
 
 // Identity numbers: row index = home digit, col index = away digit
 const ROWS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -140,5 +140,86 @@ describe('sameWinners', () => {
 
   it('matches two empty sets', () => {
     expect(sameWinners([], [])).toBe(true)
+  })
+})
+
+describe('winnerLines: the names shown on a game row', () => {
+  // Square at (row r, col c) is held by "r-c"; numbers are the identity, so the
+  // home digit picks the row and the away digit picks the column.
+  const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  const squares = digits.flatMap((r) =>
+    digits.map((c) => ({ id: `sq-${r}-${c}`, row_index: r, col_index: c, participant_name: `${r}-${c}` }))
+  )
+  const grid = { squares, rowNumbers: digits, colNumbers: digits, reverseScoring: false }
+  const game = {
+    status: 'scheduled' as string | null,
+    home_score: null as number | null,
+    away_score: null as number | null,
+    halftime_home_score: null as number | null,
+    halftime_away_score: null as number | null,
+    pays_halftime: false as boolean | null,
+  }
+
+  it('shows nothing for a game that has not started', () => {
+    expect(winnerLines(game, grid)).toEqual([])
+  })
+
+  it('shows the final winner once the game is final', () => {
+    const lines = winnerLines({ ...game, status: 'final', home_score: 27, away_score: 13 }, grid)
+    expect(lines).toEqual([{ key: 'normal', label: 'Final', name: '7-3', live: false }])
+  })
+
+  it('adds the reverse winner when the pool has reverse scoring', () => {
+    const lines = winnerLines(
+      { ...game, status: 'final', home_score: 27, away_score: 13 },
+      { ...grid, reverseScoring: true }
+    )
+    expect(lines.map((l) => [l.label, l.name])).toEqual([
+      ['Final', '7-3'],
+      ['Final reverse', '3-7'],
+    ])
+  })
+
+  it('lists a same-digit final twice with reverse scoring on: two wins', () => {
+    const lines = winnerLines(
+      { ...game, status: 'final', home_score: 17, away_score: 7 },
+      { ...grid, reverseScoring: true }
+    )
+    expect(lines.map((l) => l.name)).toEqual(['7-7', '7-7'])
+  })
+
+  it('shows the halftime winner only on a game that pays halftime', () => {
+    const scored = { ...game, status: 'final', home_score: 27, away_score: 13, halftime_home_score: 10, halftime_away_score: 6 }
+    expect(winnerLines(scored, grid).map((l) => l.label)).toEqual(['Final'])
+    expect(winnerLines({ ...scored, pays_halftime: true }, grid).map((l) => [l.label, l.name])).toEqual([
+      ['Half', '0-6'],
+      ['Final', '7-3'],
+    ])
+  })
+
+  it('marks who is winning right now while a game is being played', () => {
+    const lines = winnerLines({ ...game, status: 'in_progress', home_score: 14, away_score: 3 }, grid)
+    expect(lines).toEqual([{ key: 'live-normal', label: 'Winning now', name: '4-3', live: true }])
+  })
+
+  it('keeps the halftime winner next to the live one in the second half', () => {
+    const lines = winnerLines(
+      { ...game, status: 'in_progress', pays_halftime: true, home_score: 14, away_score: 3, halftime_home_score: 7, halftime_away_score: 3 },
+      grid
+    )
+    expect(lines.map((l) => [l.label, l.live])).toEqual([
+      ['Half', false],
+      ['Winning now', true],
+    ])
+  })
+
+  it('shows nothing for a game the commissioner left out', () => {
+    expect(winnerLines({ ...game, status: 'final', home_score: 27, away_score: 13, included: false }, grid)).toEqual([])
+  })
+
+  it('shows nothing until the numbers are drawn', () => {
+    expect(
+      winnerLines({ ...game, status: 'final', home_score: 27, away_score: 13 }, { ...grid, rowNumbers: null, colNumbers: null })
+    ).toEqual([])
   })
 })

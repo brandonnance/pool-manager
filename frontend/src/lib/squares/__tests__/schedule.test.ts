@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { centralDayKey, formatCentralDay, formatCentralTime, groupGamesByDay, NO_DATE_LABEL } from '../schedule'
+import { centralDayKey, formatCentralDay, formatCentralTime, groupGamesByDay, NO_DATE_LABEL, orderDaysForViewing } from '../schedule'
 
 describe('Central time formatting', () => {
   it('shows kickoff in Central time', () => {
@@ -50,5 +50,40 @@ describe('groupGamesByDay', () => {
 
   it('returns no groups for no games', () => {
     expect(groupGamesByDay([])).toEqual([])
+  })
+})
+
+describe('orderDaysForViewing', () => {
+  const day = (key: string | null, statuses: string[] = ['scheduled']) => ({
+    key,
+    label: key ?? 'Date to be announced',
+    games: statuses.map((status) => ({ status })),
+  })
+
+  it('puts today and later days first in date order, then earlier days most recent first', () => {
+    const days = [day('2026-12-19', ['final']), day('2026-12-20', ['final']), day('2026-12-26'), day('2026-12-27')]
+    const { upcoming, earlier } = orderDaysForViewing(days, '2026-12-26')
+    expect(upcoming.map((d) => d.key)).toEqual(['2026-12-26', '2026-12-27'])
+    expect(earlier.map((d) => d.key)).toEqual(['2026-12-20', '2026-12-19'])
+  })
+
+  it('keeps an earlier day on top while one of its games is still being played', () => {
+    const days = [day('2026-12-25', ['final', 'in_progress']), day('2026-12-26')]
+    const { upcoming, earlier } = orderDaysForViewing(days, '2026-12-26')
+    expect(upcoming.map((d) => d.key)).toEqual(['2026-12-25', '2026-12-26'])
+    expect(earlier).toEqual([])
+  })
+
+  it('lists games with no date after the upcoming days, never dropping them', () => {
+    const days = [day('2026-12-19', ['final']), day('2026-12-26'), day(null)]
+    const { upcoming, earlier } = orderDaysForViewing(days, '2026-12-26')
+    expect(upcoming.map((d) => d.key)).toEqual(['2026-12-26', null])
+    expect(earlier.map((d) => d.key)).toEqual(['2026-12-19'])
+    expect(upcoming.length + earlier.length).toBe(days.length)
+  })
+
+  it('before the season everything is upcoming', () => {
+    const days = [day('2026-12-19'), day('2026-12-20')]
+    expect(orderDaysForViewing(days, '2026-12-06').earlier).toEqual([])
   })
 })

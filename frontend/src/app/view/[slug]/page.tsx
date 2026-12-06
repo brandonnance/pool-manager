@@ -44,6 +44,9 @@ import { BRAND_NAME } from '@/components/brand/wordmark'
 import { shareMetadata } from '@/lib/share-metadata'
 import { squaresFormatLabel } from '@/lib/squares/labels'
 import { isBowlSeason } from '@/lib/squares/event-types'
+import { isIncluded } from '@/lib/squares/bowl-season'
+import { refreshBowlSeasonScoresSafely } from '@/lib/squares/refresh-scores'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -138,6 +141,10 @@ export default async function PublicViewPage({ params }: PageProps) {
     round: string
     current_period: number | null
     current_clock: string | null
+    pays_halftime: boolean | null
+    display_order: number | null
+    game_time: string | null
+    included?: boolean | null
   }> = []
   let winners: Array<{
     id: string
@@ -156,7 +163,21 @@ export default async function PublicViewPage({ params }: PageProps) {
     quarter_marker?: string[] | null
   }> = []
 
-  if (sqPool.numbers_locked) {
+  const bowlSeason = isBowlSeason(sqPool.event_type)
+
+  // Bowl season: scores come from ESPN when anyone views the pool. Throttled on
+  // the server (one ESPN call a minute per pool at most) and never fails the page.
+  if (bowlSeason && pool.status !== 'completed') {
+    try {
+      await refreshBowlSeasonScoresSafely(createAdminClient(), sqPool.id)
+    } catch (error) {
+      // No service key in this environment: show the scores already saved
+      console.error('Squares public page: score refresh unavailable', error)
+    }
+  }
+
+  // Games show once numbers are locked; a bowl-season pool shows its schedule before that too
+  if (sqPool.numbers_locked || bowlSeason) {
     // Fetch games
     const { data: gamesData } = await supabase
       .from('sq_games')
@@ -164,7 +185,8 @@ export default async function PublicViewPage({ params }: PageProps) {
       .eq('sq_pool_id', sqPool.id)
       .order('display_order')
 
-    games = gamesData ?? []
+    // A game the commissioner left out is not part of the pool
+    games = (gamesData ?? []).filter(isIncluded)
 
     // Fetch winners
     if (games.length > 0) {
@@ -205,7 +227,7 @@ export default async function PublicViewPage({ params }: PageProps) {
     ? 'score_change'
     : sqPool.event_type === 'march_madness'
       ? 'march_madness'
-      : isBowlSeason(sqPool.event_type)
+      : bowlSeason
         ? 'bowl_season'
         : 'full_playoff'
 
@@ -260,8 +282,8 @@ export default async function PublicViewPage({ params }: PageProps) {
           legendMode={legendMode}
         />
 
-        {/* Games and Scores - only show after lock */}
-        {sqPool.numbers_locked && games.length > 0 && (
+        {/* Games and Scores - after lock; a bowl-season pool lists its schedule before lock too */}
+        {(sqPool.numbers_locked || bowlSeason) && games.length > 0 && (
           <PublicRealtimeGames
             sqPoolId={sqPool.id}
             initialGames={games}
@@ -278,11 +300,12 @@ export default async function PublicViewPage({ params }: PageProps) {
             reverseScoring={sqPool.reverse_scoring ?? false}
             scoringMode={sqPool.scoring_mode}
             eventType={sqPool.event_type ?? 'nfl_playoffs'}
+            numbersLocked={sqPool.numbers_locked ?? false}
           />
         )}
 
         {/* Bowl season with no games loaded yet: say so plainly */}
-        {sqPool.numbers_locked && games.length === 0 && isBowlSeason(sqPool.event_type) && (
+        {sqPool.numbers_locked && games.length === 0 && bowlSeason && (
           <Card>
             <CardContent className="py-8 text-center">
               <p className="text-muted-foreground">
@@ -297,8 +320,10 @@ export default async function PublicViewPage({ params }: PageProps) {
           <Card>
             <CardContent className="py-8 text-center">
               <p className="text-muted-foreground">
-                {isBowlSeason(sqPool.event_type)
-                  ? 'The grid is still being filled. One grid covers every bowl game and every playoff game; the games and scores show here once the commissioner locks the numbers.'
+                {bowlSeason
+                  ? games.length > 0
+                    ? 'The grid is still being filled. One grid covers every bowl game and every playoff game; winners show here once the commissioner locks the numbers.'
+                    : 'The grid is still being filled. One grid covers every bowl game and every playoff game; the games will be added here before the season kicks off.'
                   : 'The grid is still being filled. Check back once the commissioner locks the numbers to see games and scores.'}
               </p>
             </CardContent>

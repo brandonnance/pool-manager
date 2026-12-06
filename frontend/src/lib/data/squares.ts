@@ -49,7 +49,8 @@ export async function getSquaresData(
         q3_home_score: number | null; q3_away_score: number | null;
         round: string; status: string | null; pays_halftime: boolean | null;
         display_order: number | null; espn_game_id: string | null;
-        current_period: number | null; current_clock: string | null
+        current_period: number | null; current_clock: string | null;
+        game_time: string | null; included: boolean
       }>,
       sqWinnersData: [] as Array<{
         id: string; sq_game_id: string; square_id: string | null;

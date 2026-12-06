@@ -1,36 +1,26 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import type { Database } from '@/types/database'
 import { SquaresGrid, type Square } from './squares-grid'
 import { PoolSettings } from './pool-settings'
 import { AssignNameDialog } from './assign-name-dialog'
+import { BowlSeasonGames } from './bowl-season-games'
 import { BulkAssignDialog } from './bulk-assign-dialog'
 import { EditGameTeamsButton } from './edit-game-teams-button'
 import { EspnLoadSquaresButton } from './espn-load-squares-button'
 import { LiveScoringControl } from './live-scoring-control'
 import { ParticipantSummaryPanel } from './participant-summary-panel'
-import { replaceGameWinners, type WinnerInsert } from '@/lib/squares/winners'
+import { PlayoffScoreEntry } from './playoff-score-entry'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
 import type { WinningRound } from './square-cell'
-import { validateScoreValue, validateStageProgression } from '@/lib/squares'
+import { winningRoundFor } from '@/lib/squares'
 import { isBowlSeason } from '@/lib/squares/event-types'
+import { gameCounts, isIncluded } from '@/lib/squares/bowl-season'
+import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import {
   getRoundConfig,
   getRoundLabel as getRoundLabelFromConfig,
@@ -53,6 +43,9 @@ interface SqGame {
   espn_game_id: string | null
   current_period: number | null
   current_clock: string | null
+  game_time: string | null
+  /** false = the commissioner left this game out (bowl season); undefined before the column exists */
+  included?: boolean | null
 }
 
 interface SqWinner {
@@ -92,330 +85,6 @@ function formatGameClock(period: number | null, clock: string | null): string | 
   return `${periodLabel} ${clock}`
 }
 
-// Score Entry Component for Playoff Games
-function PlayoffScoreEntry({
-  game,
-  sqPoolId,
-  reverseScoring,
-  squares,
-  rowNumbers,
-  colNumbers,
-}: {
-  game: SqGame
-  sqPoolId: string
-  reverseScoring: boolean
-  squares: Square[]
-  rowNumbers: number[]
-  colNumbers: number[]
-}) {
-  const router = useRouter()
-  const [isOpen, setIsOpen] = useState(false)
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const [finalHome, setFinalHome] = useState(game.home_score?.toString() ?? '')
-  const [finalAway, setFinalAway] = useState(game.away_score?.toString() ?? '')
-  const [halfHome, setHalfHome] = useState(game.halftime_home_score?.toString() ?? '')
-  const [halfAway, setHalfAway] = useState(game.halftime_away_score?.toString() ?? '')
-  const [status, setStatus] = useState(game.status ?? 'scheduled')
-
-  const isSuperBowl = game.round === 'super_bowl'
-  const isFinal = game.status === 'final'
-
-  const handleOpen = () => {
-    setFinalHome(game.home_score?.toString() ?? '')
-    setFinalAway(game.away_score?.toString() ?? '')
-    setHalfHome(game.halftime_home_score?.toString() ?? '')
-    setHalfAway(game.halftime_away_score?.toString() ?? '')
-    setStatus(game.status ?? 'scheduled')
-    setError(null)
-    setIsOpen(true)
-  }
-
-  const getWinnerName = (homeScore: number, awayScore: number, isReverse: boolean) => {
-    const homeDigit = homeScore % 10
-    const awayDigit = awayScore % 10
-
-    let rowIndex: number
-    let colIndex: number
-
-    if (isReverse) {
-      rowIndex = rowNumbers.findIndex((n) => n === awayDigit)
-      colIndex = colNumbers.findIndex((n) => n === homeDigit)
-    } else {
-      rowIndex = rowNumbers.findIndex((n) => n === homeDigit)
-      colIndex = colNumbers.findIndex((n) => n === awayDigit)
-    }
-
-    const square = squares.find((s) => s.row_index === rowIndex && s.col_index === colIndex)
-    return square?.participant_name ?? 'Unclaimed'
-  }
-
-  const getSquareId = (homeScore: number, awayScore: number, isReverse: boolean) => {
-    const homeDigit = homeScore % 10
-    const awayDigit = awayScore % 10
-
-    let rowIndex: number
-    let colIndex: number
-
-    if (isReverse) {
-      rowIndex = rowNumbers.findIndex((n) => n === awayDigit)
-      colIndex = colNumbers.findIndex((n) => n === homeDigit)
-    } else {
-      rowIndex = rowNumbers.findIndex((n) => n === homeDigit)
-      colIndex = colNumbers.findIndex((n) => n === awayDigit)
-    }
-
-    const square = squares.find((s) => s.row_index === rowIndex && s.col_index === colIndex)
-    return square?.id ?? null
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-
-    // Validate entered scores before writing anything
-    const scoreFields: Array<[string, string]> = [
-      [finalHome, `${game.home_team ?? 'Home'} final score`],
-      [finalAway, `${game.away_team ?? 'Away'} final score`],
-      ...(isSuperBowl
-        ? ([
-            [halfHome, `${game.home_team ?? 'Home'} halftime score`],
-            [halfAway, `${game.away_team ?? 'Away'} halftime score`],
-          ] as Array<[string, string]>)
-        : []),
-    ]
-    for (const [value, label] of scoreFields) {
-      if (value === '') continue
-      const result = validateScoreValue(parseInt(value, 10), label)
-      if (!result.isValid) {
-        setError(result.error)
-        return
-      }
-    }
-
-    // Cumulative scores: halftime cannot exceed final
-    if (isSuperBowl && halfHome !== '' && halfAway !== '' && finalHome !== '' && finalAway !== '') {
-      const progression = validateStageProgression([
-        { label: 'Halftime', home: parseInt(halfHome, 10), away: parseInt(halfAway, 10) },
-        { label: 'Final', home: parseInt(finalHome, 10), away: parseInt(finalAway, 10) },
-      ])
-      if (!progression.isValid) {
-        setError(progression.error)
-        return
-      }
-    }
-
-    setIsLoading(true)
-
-    const supabase = createClient()
-
-    // Build updates
-    const updates: Record<string, unknown> = {
-      status,
-      home_score: finalHome !== '' ? parseInt(finalHome, 10) : null,
-      away_score: finalAway !== '' ? parseInt(finalAway, 10) : null,
-    }
-
-    // Add halftime scores for Super Bowl
-    if (isSuperBowl) {
-      updates.halftime_home_score = halfHome !== '' ? parseInt(halfHome, 10) : null
-      updates.halftime_away_score = halfAway !== '' ? parseInt(halfAway, 10) : null
-    }
-
-    const { error: updateError } = await supabase
-      .from('sq_games')
-      .update(updates)
-      .eq('id', game.id)
-
-    if (updateError) {
-      setError(updateError.message)
-      setIsLoading(false)
-      return
-    }
-
-    // Recompute the full winner set and replace atomically (single transaction)
-    const winners: WinnerInsert[] = []
-
-    const collectWinner = (
-      homeScore: number,
-      awayScore: number,
-      winType: string,
-      reverseWinType: string
-    ) => {
-      const forwardSquareId = getSquareId(homeScore, awayScore, false)
-
-      if (forwardSquareId) {
-        winners.push({
-          square_id: forwardSquareId,
-          win_type: winType,
-          winner_name: getWinnerName(homeScore, awayScore, false),
-        })
-      }
-
-      if (reverseScoring) {
-        const reverseSquareId = getSquareId(homeScore, awayScore, true)
-
-        if (reverseSquareId && reverseSquareId !== forwardSquareId) {
-          winners.push({
-            square_id: reverseSquareId,
-            win_type: reverseWinType,
-            winner_name: getWinnerName(homeScore, awayScore, true),
-          })
-        }
-      }
-    }
-
-    // Halftime winner for Super Bowl
-    if (isSuperBowl && halfHome !== '' && halfAway !== '') {
-      collectWinner(parseInt(halfHome, 10), parseInt(halfAway, 10), 'halftime', 'halftime_reverse')
-    }
-
-    // Final winner (only when status is final)
-    if (status === 'final' && finalHome !== '' && finalAway !== '') {
-      collectWinner(parseInt(finalHome, 10), parseInt(finalAway, 10), 'normal', 'reverse')
-    }
-
-    const { error: winnersError } = await replaceGameWinners(supabase, game.id, winners)
-    if (winnersError) {
-      setError(winnersError.message)
-      setIsLoading(false)
-      return
-    }
-
-    setIsLoading(false)
-    setIsOpen(false)
-    router.refresh()
-  }
-
-  return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" onClick={handleOpen} className="h-6 text-xs">
-          {isFinal ? 'Edit' : 'Score'}
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Enter Score</DialogTitle>
-          <DialogDescription>
-            {game.game_name} - {game.away_team} @ {game.home_team}
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit}>
-          <div className="space-y-4 py-4">
-            {/* Super Bowl Halftime */}
-            {isSuperBowl && (
-              <div>
-                <Label className="text-sm font-medium mb-2 block">Halftime Score</Label>
-                <div className="grid grid-cols-3 gap-2 items-center">
-                  <div className="text-center">
-                    <div className="text-xs text-muted-foreground mb-1 truncate">{game.away_team}</div>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={halfAway}
-                      onChange={(e) => setHalfAway(e.target.value)}
-                      className="text-center"
-                    />
-                  </div>
-                  <div className="text-center text-muted-foreground text-sm pt-5">-</div>
-                  <div className="text-center">
-                    <div className="text-xs text-muted-foreground mb-1 truncate">{game.home_team}</div>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={halfHome}
-                      onChange={(e) => setHalfHome(e.target.value)}
-                      className="text-center"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Final Score */}
-            <div>
-              <Label className="text-sm font-medium mb-2 block">Final Score</Label>
-              <div className="grid grid-cols-3 gap-2 items-center">
-                <div className="text-center">
-                  <div className="text-xs text-muted-foreground mb-1 truncate">{game.away_team}</div>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={finalAway}
-                    onChange={(e) => setFinalAway(e.target.value)}
-                    className="text-center text-lg font-bold"
-                  />
-                </div>
-                <div className="text-center text-muted-foreground pt-5">-</div>
-                <div className="text-center">
-                  <div className="text-xs text-muted-foreground mb-1 truncate">{game.home_team}</div>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={finalHome}
-                    onChange={(e) => setFinalHome(e.target.value)}
-                    className="text-center text-lg font-bold"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Status */}
-            <div className="space-y-2">
-              <Label>Game Status</Label>
-              <div className="grid grid-cols-3 gap-2">
-                <Button
-                  type="button"
-                  variant={status === 'scheduled' ? 'default' : 'outline'}
-                  onClick={() => setStatus('scheduled')}
-                  size="sm"
-                >
-                  Scheduled
-                </Button>
-                <Button
-                  type="button"
-                  variant={status === 'in_progress' ? 'default' : 'outline'}
-                  onClick={() => setStatus('in_progress')}
-                  className={status === 'in_progress' ? 'bg-amber-500 hover:bg-amber-600' : ''}
-                  size="sm"
-                >
-                  In Progress
-                </Button>
-                <Button
-                  type="button"
-                  variant={status === 'final' ? 'default' : 'outline'}
-                  onClick={() => setStatus('final')}
-                  size="sm"
-                >
-                  Final
-                </Button>
-              </div>
-            </div>
-
-            {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => setIsOpen(false)} disabled={isLoading}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isLoading}>
-              {isLoading ? 'Saving...' : 'Save Score'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 // Simple game display component
 function SimplePlayoffGameCard({
   game,
@@ -448,7 +117,6 @@ function SimplePlayoffGameCard({
             <>
               <PlayoffScoreEntry
                 game={game}
-                sqPoolId={sqPoolId}
                 reverseScoring={reverseScoring}
                 squares={squares}
                 rowNumbers={rowNumbers}
@@ -548,8 +216,41 @@ export function PlayoffContent({
   isCommissioner,
   isSuperAdmin = false,
 }: PlayoffContentProps) {
+  const router = useRouter()
+  const bowlSeason = isBowlSeason(eventType)
+  const isCompleted = poolStatus === 'completed'
+
   // Local state for squares with realtime updates
   const [squares, setSquares] = useState<Square[]>(initialSquares)
+
+  // Bowl season: scores come from ESPN on the server while the page is open.
+  // Whoever's refresh did the work, the change to sq_games reaches every open
+  // page over realtime; a burst (40 games loaded at once) is one page refresh.
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useScoreRefresh(sqPoolId, {
+    enabled: bowlSeason && !isCompleted,
+    immediate: true,
+    onChanged: () => router.refresh(),
+  })
+  useEffect(() => {
+    if (!bowlSeason) return
+    const supabase = createClient()
+    const channel = supabase
+      .channel(`commissioner-bowl-games-${sqPoolId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'sq_games', filter: `sq_pool_id=eq.${sqPoolId}` },
+        () => {
+          if (refreshTimer.current) clearTimeout(refreshTimer.current)
+          refreshTimer.current = setTimeout(() => router.refresh(), 1500)
+        }
+      )
+      .subscribe()
+    return () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current)
+      supabase.removeChannel(channel)
+    }
+  }, [sqPoolId, bowlSeason, router])
 
   // Realtime subscription for instant updates
   useEffect(() => {
@@ -609,11 +310,13 @@ export function PlayoffContent({
     setSquares(initialSquares)
   }, [initialSquares])
 
-  // Game completion stats (for pool-settings complete button)
-  const totalGamesCount = games.length
-  const finalGamesCount = games.filter((g) => g.status === 'final').length
-  const allGamesFinal = totalGamesCount > 0 && finalGamesCount === totalGamesCount
-  const isCompleted = poolStatus === 'completed'
+  // Game completion stats (for pool-settings complete button). A game the
+  // commissioner left out never holds up completing the pool.
+  const {
+    total: totalGamesCount,
+    final: finalGamesCount,
+    allFinal: allGamesFinal,
+  } = gameCounts(games)
 
   // Dialog states
   const [assignDialogOpen, setAssignDialogOpen] = useState(false)
@@ -636,12 +339,8 @@ export function PlayoffContent({
       if (winner.square_id) {
         const game = gameById.get(winner.sq_game_id)
         if (game) {
-          // Super Bowl halftime gets its own color
-          const isHalftime = winner.win_type === 'halftime' || winner.win_type === 'halftime_reverse'
-          const round =
-            game.round === 'super_bowl' && isHalftime
-              ? 'super_bowl_halftime'
-              : (game.round as WinningRound)
+          // A halftime win takes its round's halftime color where one exists (the Super Bowl's)
+          const round = winningRoundFor(game.round, winner.win_type)
 
           // Only set if new round is higher in hierarchy than existing
           if (round) {
@@ -669,7 +368,7 @@ export function PlayoffContent({
 
     // Check each in-progress game
     for (const game of games) {
-      if (game.status !== 'in_progress') continue
+      if (game.status !== 'in_progress' || !isIncluded(game)) continue
       if (game.home_score === null || game.away_score === null) continue
 
       const homeDigit = game.home_score % 10
@@ -721,10 +420,7 @@ export function PlayoffContent({
       // Get the round from the game
       const game = gameById.get(winner.sq_game_id)
       if (game) {
-        const isHalftime = winner.win_type === 'halftime' || winner.win_type === 'halftime_reverse'
-        const roundKey = game.round === 'super_bowl' && isHalftime
-          ? 'super_bowl_halftime'
-          : game.round
+        const roundKey = winningRoundFor(game.round, winner.win_type) ?? game.round
         current.rounds[roundKey] = (current.rounds[roundKey] ?? 0) + 1
       }
 
@@ -735,6 +431,10 @@ export function PlayoffContent({
   const leaderboardEntries = Array.from(winsByName.entries())
     .map(([name, stats]) => ({ name, ...stats }))
     .sort((a, b) => b.total - a.total)
+
+  // Games in a round this pool type does not list still get shown, under
+  // "Other games": a game must never silently disappear from the page.
+  const otherGames = games.filter((g) => !roundOrder.includes(g.round))
 
   // Group games by round
   const gamesByRound = games.reduce(
@@ -817,31 +517,28 @@ export function PlayoffContent({
             <ParticipantSummaryPanel sqPoolId={sqPoolId} />
           )}
 
-          {/* Bowl season starts with no games: say so plainly instead of showing nothing */}
-          {isBowlSeason(eventType) && games.length === 0 && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg">Games</CardTitle>
-                <CardDescription>No games yet</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  The bowl games and playoff games will be added here before the season kicks off.
-                  {isCommissioner
-                    ? ' You can assign squares and share the pool link in the meantime.'
-                    : ''}
-                </p>
-              </CardContent>
-            </Card>
+          {/* Bowl season: the full list by date, before and after numbers are locked,
+              including when there are no games yet */}
+          {bowlSeason && (
+            <BowlSeasonGames
+              sqPoolId={sqPoolId}
+              games={games}
+              canManage={isCommissioner && !isCompleted}
+              numbersLocked={numbersLocked}
+              reverseScoring={reverseScoring}
+              squares={squares}
+              rowNumbers={rowNumbers}
+              colNumbers={colNumbers}
+            />
           )}
 
           {/* Games List - only show after numbers locked */}
-          {numbersLocked && games.length > 0 && (
+          {!bowlSeason && numbersLocked && games.length > 0 && (
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-lg">Games</CardTitle>
                 <CardDescription>
-                  {games.length} {isBowlSeason(eventType) ? 'games' : 'playoff games'}
+                  {games.length} playoff games
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
@@ -877,9 +574,26 @@ export function PlayoffContent({
                   )
                 })}
 
-                {games.length === 0 && (
-                  <div className="text-sm text-muted-foreground text-center py-4">
-                    No games added yet
+                {otherGames.length > 0 && (
+                  <div>
+                    <div className="text-sm font-medium text-muted-foreground uppercase tracking-wide mb-3">
+                      Other games
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {otherGames.map((game) => (
+                        <SimplePlayoffGameCard
+                          key={game.id}
+                          game={game}
+                          isCommissioner={isCommissioner && !isCompleted}
+                          sqPoolId={sqPoolId}
+                          reverseScoring={reverseScoring}
+                          squares={squares}
+                          rowNumbers={rowNumbers ?? []}
+                          colNumbers={colNumbers ?? []}
+                          eventType={eventType}
+                        />
+                      ))}
+                    </div>
                   </div>
                 )}
               </CardContent>
