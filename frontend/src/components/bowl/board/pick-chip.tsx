@@ -1,14 +1,45 @@
 import { cn } from '@/lib/utils'
 import type { Chip } from '@/lib/bowl/board-view'
 
-const TONE: Record<Chip['tone'], string> = {
-  win: 'border-hl-green bg-hl-green',
-  lose: 'border-hl-pink bg-hl-pink',
+/**
+ * What fills behind a pick, on the leaderboard's chips and the full sheet's cells alike: green
+ * ahead, pink behind (highlighter fills behind ink); no pick and a voided game are muted.
+ */
+export const PICK_TONE: Record<Chip['tone'], string> = {
+  win: 'bg-hl-green',
+  lose: 'bg-hl-pink',
+  even: '',
+  pending: '',
+  out: '',
+  none: 'text-ink-muted',
+  void: 'text-ink-muted',
+}
+
+export interface PickMarks {
+  readonly team: string
+  readonly points: string
+}
+
+const ALIVE: PickMarks = { team: 'font-bold', points: 'font-normal' }
+// On a white fill the struck team is muted and "out" is stamp red; on a pink fill both stay ink
+// so they keep 4.5:1.
+const STRUCK: PickMarks = { team: 'font-normal line-through', points: 'font-normal' }
+const OUT: PickMarks = { team: 'font-normal line-through text-ink-muted', points: 'font-bold text-stamp' }
+
+/** How a pick's team and its points text are inked. A playoff pick whose team is already out is struck through. */
+export function pickMarks(chip: Chip): PickMarks {
+  if (!chip.dead) return ALIVE
+  return chip.tone === 'out' ? OUT : STRUCK
+}
+
+const BORDER: Record<Chip['tone'], string> = {
+  win: 'border-hl-green',
+  lose: 'border-hl-pink',
   even: 'border-rule-strong',
   pending: 'border-rule-strong',
   out: 'border-rule-strong',
-  none: 'border-rule-strong text-ink-muted',
-  void: 'border-rule-strong text-ink-muted',
+  none: 'border-rule-strong',
+  void: 'border-rule-strong',
 }
 
 /**
@@ -18,21 +49,18 @@ const TONE: Record<Chip['tone'], string> = {
  * chip lays out in a row.
  */
 export function PickChip({ chip, roomy = false }: { chip: Chip; roomy?: boolean }) {
-  // On a white chip the struck team is muted and "out" is stamp red; on a pink chip both stay ink
-  // so they keep 4.5:1.
-  const plainFill = chip.tone === 'out'
+  const marks = pickMarks(chip)
   return (
     <span
       className={cn(
         'inline-flex min-h-11 items-center justify-center rounded-sm border px-0.5 text-xs font-bold leading-tight',
         roomy ? 'min-w-[76px] flex-row gap-1.5' : 'min-w-[43px] flex-col',
-        TONE[chip.tone],
+        BORDER[chip.tone],
+        PICK_TONE[chip.tone],
       )}
     >
-      <b className={cn('font-bold', chip.dead && 'font-normal line-through', chip.dead && plainFill && 'text-ink-muted')}>{chip.abbr}</b>
-      {chip.text && (
-        <small className={cn(roomy ? 'text-sm' : 'text-xs', chip.dead && plainFill ? 'font-bold text-stamp' : 'font-normal')}>{chip.text}</small>
-      )}
+      <b className={marks.team}>{chip.abbr}</b>
+      {chip.text && <small className={cn(roomy ? 'text-sm' : 'text-xs', marks.points)}>{chip.text}</small>}
     </span>
   )
 }

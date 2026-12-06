@@ -46,6 +46,10 @@ export const fmtDayHeading = (iso: string, timeZone = POOL_TIMEZONE) =>
 export const fmtShortDay = (iso: string, timeZone = POOL_TIMEZONE) =>
   fmt(iso, { weekday: 'short', month: 'short', day: 'numeric' }, timeZone)
 
+/** "12/27" (a game's date at the head of its column on the full sheet). */
+export const fmtMonthDay = (iso: string, timeZone = POOL_TIMEZONE) =>
+  fmt(iso, { month: 'numeric', day: 'numeric' }, timeZone)
+
 /** "11:00 AM" Central. */
 export const fmtKickoffTime = (iso: string) => fmt(iso, { hour: 'numeric', minute: '2-digit' })
 

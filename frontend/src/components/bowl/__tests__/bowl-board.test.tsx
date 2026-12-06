@@ -124,10 +124,13 @@ describe('BowlBoard', () => {
     expect(screen.getByText('25 entries · 1 of 4 games final · 2 live now')).toBeInTheDocument()
   })
 
-  it('shows the note and no tab bar while the leaderboard is the only view', () => {
+  it('opens on the Leaderboard tab, with its note', () => {
     renderBoard()
     expect(screen.getByText('Points count live games as if they ended right now. ▲▼ shows places gained or lost since those games kicked off.')).toBeInTheDocument()
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    const tabs = within(screen.getByRole('tablist')).getAllByRole('tab')
+    expect(tabs.map(t => t.textContent)).toEqual(['Leaderboard', 'The full sheet'])
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tabpanel', { name: 'Leaderboard' })).toContainElement(table())
   })
 
   it('ranks entries and shows total points with a real minus sign', () => {

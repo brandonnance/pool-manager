@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { TBD_DATE_TIMEZONE, dayKey, fmtDayHeading, fmtKickoffTime, fmtLockLabel } from '../format'
+import { TBD_DATE_TIMEZONE, dayKey, fmtDayHeading, fmtKickoffTime, fmtLockLabel, fmtMonthDay } from '../format'
 
 describe('bowl format', () => {
   it('lock label is the Central day and time', () => {
@@ -24,5 +24,12 @@ describe('bowl format', () => {
     expect(dayKey('2027-01-01T05:00:00Z')).toBe('2026-12-31')
     expect(dayKey('2027-01-01T05:00:00Z', TBD_DATE_TIMEZONE)).toBe('2027-01-01')
     expect(fmtDayHeading('2027-01-01T05:00:00Z', TBD_DATE_TIMEZONE)).toBe('Friday, Jan 1')
+  })
+
+  it('month and day are the Central date, or the Eastern one when asked', () => {
+    expect(fmtMonthDay('2026-12-28T01:00:00Z')).toBe('12/27')
+    expect(fmtMonthDay('2026-12-27T17:00:00Z')).toBe('12/27')
+    expect(fmtMonthDay('2027-01-01T05:00:00Z')).toBe('12/31')
+    expect(fmtMonthDay('2027-01-01T05:00:00Z', TBD_DATE_TIMEZONE)).toBe('1/1')
   })
 })

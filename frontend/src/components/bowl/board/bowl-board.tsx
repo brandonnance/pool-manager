@@ -2,7 +2,8 @@
 
 import { useEffect, useEffectEvent, useId, useMemo, useState, type JSX } from 'react'
 import { Search } from 'lucide-react'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 import type { Board, BoardGame } from '@/lib/bowl/board'
 import {
   boardColumns, chipFor, focusLines, gameCounts, gameStatusText, gameTitle, liveGames, matchEntries,
@@ -12,20 +13,23 @@ import { fmtKickoffTime } from '@/lib/bowl/format'
 import { eliminatedTeams, standings } from '@/lib/bowl/scoring'
 import { BoardTable, type ColumnView, type RowView, type SectionView } from './board-table'
 import { FocusPanel, type FocusSideView, type FocusView } from './focus-panel'
+import { FullSheet } from './full-sheet'
 import { GameStrip, type GameCardView, type GameSideView } from './game-strip'
+import { entriesText, groupRows } from './sections'
 import { useBoard } from './use-board'
 import { useMyEntries } from './use-my-entries'
 
-/** The views of the board. The full sheet joins this list later; one view shows no tab bar. */
-type TabId = 'board'
-const TABS: Array<{ id: TabId; label: string }> = [{ id: 'board', label: 'Leaderboard' }]
+/** The views of the board, one tab each; a single view would show no tab bar. */
+type TabId = 'board' | 'sheet'
+const TABS: Array<{ id: TabId; label: string }> = [
+  { id: 'board', label: 'Leaderboard' },
+  { id: 'sheet', label: 'The full sheet' },
+]
 
 /** A sync older than this while a game is in play earns the "last updated" line. */
 const SYNC_LATE_MS = 2 * 60_000
 /** pollDelayMs answers this while a game is in play (from 10 minutes before a kickoff to the final). */
 const IN_PLAY_POLL_MS = 30_000
-
-const entriesText = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`
 
 /** When the board on screen arrived: null on the server and the first render, so they match. */
 function useArrivedAt(board: Board): number | null {
@@ -134,14 +138,7 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
 
   const searching = query.trim() !== ''
   const matched = useMemo(() => matchEntries(board.entries, query), [board, query])
-  const sections: SectionView[] = searching
-    ? [{ key: 'all', label: null, rows: rowViews.filter(r => matched.has(r.entryId)) }]
-    : mine.length > 0
-      ? [
-          { key: 'mine', label: 'Your entries', rows: rowViews.filter(r => r.mine) },
-          { key: 'all', label: `Everyone · ${entriesText(rowViews.length)}`, rows: rowViews },
-        ]
-      : [{ key: 'all', label: null, rows: rowViews }]
+  const sections: SectionView[] = groupRows(rowViews, { searching, matched, mine })
   const shown = sections.reduce((n, s) => n + s.rows.length, 0)
 
   const counts = gameCounts(board.games)
@@ -165,7 +162,13 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
         )}
       </div>
 
-      <section className="rounded-md border border-rule bg-paper shadow-sheet">
+      {/* The full sheet runs edge to edge on a phone, as the mock does: it takes back the shell's 16px gutter. */}
+      <section
+        className={cn(
+          'rounded-md border border-rule bg-paper shadow-sheet',
+          tab === 'sheet' && 'max-[561px]:-mx-4 max-[561px]:rounded-none max-[561px]:border-x-0',
+        )}
+      >
         {total === 0 ? (
           <p className="p-4 text-ink-muted sm:p-6">No entries were in when picks locked.</p>
         ) : (
@@ -197,22 +200,25 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
               </span>
             </div>
 
-            {tab === 'board' && (
-              <>
-                <GameStrip liveCount={counts.live} cards={cards} focusId={focused?.id ?? null} onFocus={onFocus} />
-                {focus && <FocusPanel view={focus} />}
-                <p className="px-4 pt-2.5 text-xs text-ink-muted">
-                  Points count live games as if they ended right now. ▲▼ shows places gained or lost since those games kicked off.
-                </p>
-                {shown === 0 ? (
-                  <p className="px-4 py-6 text-sm text-ink-muted">No entry matches that name.</p>
-                ) : (
-                  <div className="pt-2.5">
-                    <BoardTable columns={columnViews} sections={sections} onToggle={toggle} />
-                  </div>
-                )}
-              </>
-            )}
+            <TabsContent value="board" className="mt-0">
+              <GameStrip liveCount={counts.live} cards={cards} focusId={focused?.id ?? null} onFocus={onFocus} />
+              {focus && <FocusPanel view={focus} />}
+              <p className="px-4 pt-2.5 text-xs text-ink-muted">
+                Points count live games as if they ended right now. ▲▼ shows places gained or lost since those games kicked off.
+              </p>
+              {shown === 0 ? (
+                <p className="px-4 py-6 text-sm text-ink-muted">No entry matches that name.</p>
+              ) : (
+                <div className="pt-2.5">
+                  <BoardTable columns={columnViews} sections={sections} onToggle={toggle} />
+                </div>
+              )}
+            </TabsContent>
+
+            {/* data-shell-wide lifts the page's 64rem cap (PublicShell, width="fluid"), only while the sheet shows. */}
+            <TabsContent value="sheet" className="mt-0" data-shell-wide={tab === 'sheet' ? '' : undefined}>
+              <FullSheet board={board} rows={rows} eliminated={eliminated} mine={mine} onToggleMine={toggle} query={query} />
+            </TabsContent>
           </Tabs>
         )}
       </section>
