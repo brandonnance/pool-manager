@@ -11,7 +11,8 @@
  * - action: 'confirm_change'  gameId, seen: what the commissioner saw ({ kind, home, away }); 409 if it changed
  * - action: 'void_game'       gameId, reason (after the lock only)
  * - action: 'unvoid_game'     gameId (after the lock only)
- * - action: 'set_seeds'       seeds: { '1'..'12': team id }  (refused once any entry exists)
+ * - action: 'set_seeds'       seeds: { '1'..'12': team id }  (refused once any entry exists; the playoff rows are detached and re-synced,
+ *     reply { success, synced })
  * - action: 'confirm_seeds'   seeds: { '1'..'12': team id } as the commissioner saw them (409 if they differ)
  * - action: 'open_entries'    (409 with blockers when it can't open yet)
  * - action: 'close_entries'
@@ -19,7 +20,8 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { errorMessage, requireBowlCommissioner } from '@/lib/bowl/server'
+import { errorMessage, requireBowlCommissioner, syncBowlPool } from '@/lib/bowl/server'
+import { detachedSlotPatch } from '@/lib/bowl/sync'
 import { planConfirmChange, planUnvoid, planVoid, type GameActionPlan } from '@/lib/bowl/game-actions'
 import { SEEDS_CHANGED_WHILE_CONFIRMING_ERROR, entryCountOrSome, planConfirmSeeds, planOpenEntries, planSetIncluded, planSetSeeds } from '@/lib/bowl/settings'
 import type { Database } from '@/types/database'
@@ -130,7 +132,28 @@ export async function POST(request: NextRequest) {
           pool: auth.bowlPool, games: gamesRes.data ?? [], entryCount: entryCountOrSome(entriesRes.count), seeds: body.seeds,
         })
         if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
-        return writePool(plan.patch)
+        const { error: seedsErr } = await admin.from('bowl_pools').update(plan.patch).eq('id', bowlPoolId)
+        if (seedsErr) return fail(seedsErr)
+        // Rows matched to ESPN events under the old seeds let go, one update per round (the placeholder
+        // name differs by round), then a sync matches them again under the new ones.
+        for (const round of ['r1', 'qf', 'sf', 'final'] as const) {
+          const { error: detachErr } = await admin
+            .from('bowl_games')
+            .update(detachedSlotPatch(round))
+            .eq('bowl_pool_id', bowlPoolId)
+            .eq('round', round)
+          if (detachErr) {
+            console.error('[bowl/settings] playoff games not reset', errorMessage(detachErr))
+            return NextResponse.json({ error: 'Seeds saved, but the playoff games could not be reset. Press Sync.' }, { status: 500 })
+          }
+        }
+        let synced = false
+        try {
+          synced = (await syncBowlPool(admin, bowlPoolId)).ok
+        } catch (e) {
+          console.error('[bowl/settings] sync after set_seeds', errorMessage(e))
+        }
+        return NextResponse.json({ success: true, synced })
       }
       case 'confirm_seeds': {
         const plan = planConfirmSeeds({ ...auth.bowlPool, shown: body.seeds })

@@ -19,7 +19,7 @@ interface Props {
 
 const NUMBERS = Array.from({ length: 12 }, (_, i) => i + 1)
 
-async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: string } }> {
+async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: string; synced?: boolean } }> {
   const res = await fetch('/api/bowl/settings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -51,7 +51,7 @@ export function BowlSeedsCard({ bowlPool, games, entryCount }: Props) {
     try {
       const { ok, data } = await postJson({ bowlPoolId: bowlPool.id, ...body })
       if (!ok) throw new Error(data.error ?? 'Could not update the seeds')
-      toast.success(success)
+      toast.success(kind === 'save' && data.synced === false ? 'Seeds saved. Press Sync to match the playoff games again.' : success)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not update the seeds')
     } finally {

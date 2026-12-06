@@ -151,7 +151,7 @@ describe('POST /api/bowl/entrants', () => {
 })
 
 /** A fake of the calls the settings route makes: reads return `tables`, writes are recorded. */
-function settingsAdmin(opts: { games?: unknown[]; entryCount: number | null; confirmMatches?: boolean }) {
+function settingsAdmin(opts: { games?: unknown[]; entryCount: number | null; confirmMatches?: boolean; failGames?: boolean }) {
   const writes: Array<{ table: string; values: unknown; where: Record<string, unknown> }> = []
   return {
     writes,
@@ -170,7 +170,7 @@ function settingsAdmin(opts: { games?: unknown[]; entryCount: number | null; con
         then(resolve: (v: unknown) => unknown) {
           if (op === 'update') writes.push({ table, values, where })
           const res = op === 'update'
-            ? { error: null }
+            ? { error: opts.failGames && table === 'bowl_games' ? { message: 'db down' } : null }
             : table === 'bowl_entries'
               ? { count: opts.entryCount, error: null }
               : { data: opts.games ?? [], error: null }
@@ -200,6 +200,59 @@ describe('POST /api/bowl/settings: an unknown entry count is treated as having e
     const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'set_included', gameId: bowl.id, included: false }))
     expect(res.status).toBe(200)
     expect(fake.calls.map(c => c.op + ' ' + c.table)).toEqual(['update bowl_games', 'delete bowl_picks', 'update bowl_pools'])
+  })
+})
+
+describe('POST /api/bowl/settings set_seeds re-matches the playoff games', () => {
+  const seeds = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [String(i + 1), (pool25.playoff_seeds as Record<string, { id: string }>)[String(i + 1)].id]))
+  const closed = { ...pool25, entries_open: false }
+  const run = async (fake: ReturnType<typeof settingsAdmin>) => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: closed })
+    return settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'set_seeds', seeds }))
+  }
+  const playoffPatches = (fake: ReturnType<typeof settingsAdmin>) => fake.writes.filter(w => w.table === 'bowl_games')
+
+  it('writes the seeds, then detaches each playoff round of this pool only (no bowl row), then syncs', async () => {
+    const fake = settingsAdmin({ games: rows2025, entryCount: 0 })
+    sync.mockImplementationOnce(async () => {
+      fake.writes.push({ table: 'SYNC', values: null, where: {} })
+      return { ok: true, games: 40, pending: 0 }
+    })
+    const res = await run(fake)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, synced: true })
+    expect(fake.writes.map(w => w.table)).toEqual(['bowl_pools', 'bowl_games', 'bowl_games', 'bowl_games', 'bowl_games', 'SYNC'])
+    expect(playoffPatches(fake).map(w => w.where)).toEqual([
+      { bowl_pool_id: 'bp-1', round: 'r1' },
+      { bowl_pool_id: 'bp-1', round: 'qf' },
+      { bowl_pool_id: 'bp-1', round: 'sf' },
+      { bowl_pool_id: 'bp-1', round: 'final' },
+    ])
+    expect(playoffPatches(fake).map(w => (w.values as { name: string }).name)).toEqual(['First Round', 'Quarterfinal', 'Semifinal', 'National Championship'])
+    expect(playoffPatches(fake).every(w => (w.values as { espn_event_id: null }).espn_event_id === null)).toBe(true)
+    expect(sync).toHaveBeenCalledWith(fake, 'bp-1')
+  })
+  it('a failed sync still answers success with synced: false', async () => {
+    const fake = settingsAdmin({ games: rows2025, entryCount: 0 })
+    sync.mockResolvedValueOnce({ ok: false, error: 'ESPN down' })
+    const res = await run(fake)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, synced: false })
+  })
+  it('a sync that throws still answers success with synced: false', async () => {
+    const fake = settingsAdmin({ games: rows2025, entryCount: 0 })
+    sync.mockRejectedValueOnce(new Error('boom'))
+    const res = await run(fake)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, synced: false })
+  })
+  it('a failed detach answers 500 saying the seeds are saved, and does not sync', async () => {
+    const fake = settingsAdmin({ games: rows2025, entryCount: 0, failGames: true })
+    const res = await run(fake)
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'Seeds saved, but the playoff games could not be reset. Press Sync.' })
+    expect(sync).not.toHaveBeenCalled()
   })
 })
 

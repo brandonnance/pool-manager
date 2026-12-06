@@ -10,7 +10,7 @@
 // A dropped row takes ESPN's teams directly and is never held; a voided row keeps its teams and is never held.
 
 import type { Database, Json } from '@/types/database'
-import { SLOTS, roundOf, slotForEvent, type Seeds, type Slot, type TeamSnap } from './bracket'
+import { SLOTS, roundOf, slotForEvent, type Round, type Seeds, type Slot, type TeamSnap } from './bracket'
 import { extractSeeds, type MappedBowlGame } from './espn'
 
 export type BowlGameRow = Database['public']['Tables']['bowl_games']['Row']
@@ -47,6 +47,29 @@ const toJson = (v: TeamSnap | PendingChange): Json => v as unknown as Json
 // ---- helpers ----
 
 const SLOT_NAMES = { r1: 'First Round', qf: 'Quarterfinal', sf: 'Semifinal', final: 'National Championship' } as const
+
+/**
+ * A playoff slot row let go of its ESPN event: the placeholder name and nothing else, so the next
+ * sync matches the slot again under the seeds then in force (used when the seeds are corrected).
+ */
+export function detachedSlotPatch(round: Exclude<Round, 'bowl'>): GameUpdate {
+  return {
+    name: SLOT_NAMES[round],
+    espn_event_id: null,
+    home_team: null,
+    away_team: null,
+    kickoff_at: null,
+    kickoff_tbd: false,
+    status: 'scheduled',
+    home_score: null,
+    away_score: null,
+    period: null,
+    clock: null,
+    odds_details: null,
+    odds_provider: null,
+    pending_change: null,
+  }
+}
 
 /** Earliest non-null kickoff among included, non-voided rows, compared as instants. */
 export function earliestIncludedKickoff(

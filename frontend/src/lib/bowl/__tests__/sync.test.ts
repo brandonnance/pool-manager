@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { extractSeeds } from '../espn'
-import { planSync, shouldLazySync, type BowlGameRow } from '../sync'
+import { planSync, shouldLazySync, detachedSlotPatch, asSeeds, type BowlGameRow } from '../sync'
 import { syncBowlPool, lazySyncBowlPool } from '../server'
 import type { TeamSnap } from '../bracket'
 import fx25 from './fixtures/espn-postseason-2025-final.json'
@@ -300,5 +300,65 @@ describe('syncBowlPool', () => {
     let fetched = 0
     expect(await lazySyncBowlPool(stub as never, 'p1', { fetch: async () => { fetched++; return { events: [] } } })).toBe(false)
     expect(fetched).toBe(0)
+  })
+})
+
+describe('detachedSlotPatch and a seed correction', () => {
+  it('lets a slot row go: placeholder name, no event, teams, kickoff, scores or pending change', () => {
+    expect(detachedSlotPatch('qf')).toEqual({
+      name: 'Quarterfinal',
+      espn_event_id: null,
+      home_team: null,
+      away_team: null,
+      kickoff_at: null,
+      kickoff_tbd: false,
+      status: 'scheduled',
+      home_score: null,
+      away_score: null,
+      period: null,
+      clock: null,
+      odds_details: null,
+      odds_provider: null,
+      pending_change: null,
+    })
+    expect(detachedSlotPatch('r1').name).toBe('First Round')
+    expect(detachedSlotPatch('sf').name).toBe('Semifinal')
+    expect(detachedSlotPatch('final').name).toBe('National Championship')
+  })
+
+  const detached = rows2025.map(r => (r.round === 'bowl' ? r : { ...r, ...detachedSlotPatch(r.round as 'r1' | 'qf' | 'sf' | 'final') }) as BowlGameRow)
+  const r1Events = y25.filter(g => g.round === 'r1')
+  const slotOf = (rows: BowlGameRow[], eventId: string) => rows.find(r => r.espn_event_id === eventId)?.bracket_slot
+  const swapped = (pairs: Array<[number, number]>) => {
+    let s = asSeeds(pool25.playoff_seeds)
+    const base = asSeeds(pool25.playoff_seeds)
+    for (const [a, b] of pairs) s = { ...s, [a]: { ...base[b]!, rank: a }, [b]: { ...base[a]!, rank: b } }
+    return s
+  }
+
+  it('with the same seeds every playoff event goes back to the slot it held', () => {
+    const plan = planSync(pool25, detached, y25, NOW, 0)
+    const after = apply(plan, detached)
+    for (const r of rows2025.filter(r => r.round !== 'bowl' && r.espn_event_id)) {
+      expect(slotOf(after, r.espn_event_id!)).toBe(r.bracket_slot)
+    }
+  })
+
+  it('with seeds 8 and 9 swapped the 8-v-9 event still lands in R1A', () => {
+    const p = { ...pool25, playoff_seeds: swapped([[8, 9]]) as never }
+    const after = apply(planSync(p, detached, y25, NOW, 0), detached)
+    const original = rows2025.filter(r => r.round === 'r1').find(r => r.bracket_slot === 'R1A')!
+    expect(slotOf(after, original.espn_event_id!)).toBe('R1A')
+  })
+
+  it('with 5<->6 and 11<->12 swapped the two First Round events trade R1D and R1C', () => {
+    const p = { ...pool25, playoff_seeds: swapped([[5, 6], [11, 12]]) as never }
+    const after = apply(planSync(p, detached, y25, NOW, 0), detached)
+    const was = (slot: string) => rows2025.find(r => r.bracket_slot === slot)!.espn_event_id!
+    expect(r1Events.length).toBe(4)
+    expect(slotOf(after, was('R1D'))).toBe('R1C')
+    expect(slotOf(after, was('R1C'))).toBe('R1D')
+    expect(slotOf(after, was('R1A'))).toBe('R1A')
+    expect(slotOf(after, was('R1B'))).toBe('R1B')
   })
 })
