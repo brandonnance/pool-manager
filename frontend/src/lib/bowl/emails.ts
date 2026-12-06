@@ -71,6 +71,9 @@ export function confirmationEmail(input: ConfirmationEmailInput): { subject: str
       <p style="font-size: 15px; line-height: 1.5; margin: 0 0 20px 0;">
         Your entry is in. Picks lock ${esc(fmt(input.lockAt))}.
       </p>
+      <p style="font-size: 15px; line-height: 1.5; margin: 0 0 20px 0;">
+        Keep this email. Once picks lock, the same button shows where you stand and takes you to the leaderboard: every entry and every pick, scored live.
+      </p>
       ${button(input.url, 'See your entries')}
       <p style="font-size: 15px; line-height: 1.5; margin: 24px 0 8px 0;">
         <strong>Champion:</strong> ${esc(input.champion)}<br>
