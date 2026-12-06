@@ -13,6 +13,7 @@ export function EntryProgressBar({
   progress,
   saved,
   submitting = false,
+  showSavedNote = true,
   submitLabel = { idle: 'Submit entry', busy: 'Submitting…' },
   banner,
   onNext,
@@ -23,6 +24,8 @@ export function EntryProgressBar({
   saved: boolean
   /** An entry is on its way: Submit reads "Submitting…" and can't be pressed again. */
   submitting?: boolean
+  /** False when nothing is kept on this device (editing a saved entry): the save note is left out. */
+  showSavedNote?: boolean
   /** The button's words while idle and while the request is out. */
   submitLabel?: { idle: string; busy: string }
   banner?: React.ReactNode
@@ -68,7 +71,9 @@ export function EntryProgressBar({
             <span className="tabular-nums">{picked} of {total} picked</span>{' '}
             <span className="text-xs font-normal text-ink-muted">
               <span className="tabular-nums">· {detail}</span>{' '}
-              <span className="whitespace-nowrap">· {saved ? 'saved on this device' : "couldn't save on this device"}</span>
+              {showSavedNote && (
+                <span className="whitespace-nowrap">· {saved ? 'saved on this device' : "couldn't save on this device"}</span>
+              )}
             </span>
           </p>
           <div aria-hidden="true" className="mt-1 h-1.5 border border-rule bg-paper-shade">

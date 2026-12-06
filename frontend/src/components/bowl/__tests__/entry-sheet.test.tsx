@@ -642,6 +642,14 @@ describe('EntrySheet: edit mode', () => {
     expect(screen.queryByRole('button', { name: 'Submit entry' })).not.toBeInTheDocument()
   })
 
+  it('does not claim the edit is kept on this device, and the public sheet still does', () => {
+    const { unmount } = renderSheet(editProps)
+    expect(screen.queryByText(/on this device/)).not.toBeInTheDocument()
+    unmount()
+    renderSheet()
+    expect(screen.getByText(/saved on this device/)).toBeInTheDocument()
+  })
+
   it('posts the edit to the entry route, and writes nothing to this device', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     save_(full)

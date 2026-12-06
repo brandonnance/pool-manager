@@ -297,6 +297,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref, e
       <EntryProgressBar
         progress={progress}
         saved={saved}
+        showSavedNote={!edit}
         submitting={submitting}
         submitLabel={edit ? { idle: 'Save changes', busy: 'Saving…' } : undefined}
         banner={
