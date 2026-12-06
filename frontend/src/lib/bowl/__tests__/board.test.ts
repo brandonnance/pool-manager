@@ -1,0 +1,187 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { BowlGameRow } from '../sync'
+import type { Seeds, TeamSnap } from '../bracket'
+import { pool, recordingAdmin } from './helpers'
+
+vi.mock('../server', async importActual => ({ ...(await importActual<typeof import('../server')>()), lazySyncBowlPool: vi.fn() }))
+vi.mock('../background-sync', () => ({ refreshBowlPoolInBackground: vi.fn() }))
+
+import { lazySyncBowlPool } from '../server'
+import { refreshBowlPoolInBackground } from '../background-sync'
+import { assembleBoard, loadBoard, type BoardEntryRow } from '../board'
+
+const sync = vi.mocked(lazySyncBowlPool)
+const refresh = vi.mocked(refreshBowlPoolInBackground)
+
+const team = (id: string): TeamSnap => ({ id, abbr: id.toUpperCase(), name: `Team ${id}`, rank: null, logo: null })
+const ENTRANT_EMAIL = 'pat.person@example.com'
+const ENTRANT_NAME = 'Patricia Personson'
+const ENTRANT_TOKEN = 'tok_0123456789abcdef0123456789abcdef'
+const ENTRANT_ID = 'entrant-uuid-777'
+
+function game(over: Partial<BowlGameRow> & { id: string }): BowlGameRow {
+  return {
+    away_score: null, away_team: team('b') as never, bowl_pool_id: 'p1', bracket_slot: null, clock: null,
+    espn_event_id: null, home_score: null, home_team: team('a') as never, included: true,
+    kickoff_at: '2026-12-20T17:00:00Z', kickoff_tbd: false, last_synced_at: null, name: 'Some Bowl',
+    odds_details: null, odds_provider: null, pending_change: null, period: null, reopened_at: null,
+    round: 'bowl', status: 'scheduled', void_reason: null, voided: false, ...over,
+  }
+}
+
+const seeds = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, team(`s${i + 1}`)])) as unknown as Seeds
+const lockedPool = pool({ lock_at: '2026-12-12T17:00:00.000Z', entries_open: true, playoff_seeds: seeds as never, last_synced_at: '2026-12-13T00:00:00Z', season_year: 2026 })
+const entry = (id: string, name: string, picks: Array<[string, string]> = []): BoardEntryRow => ({
+  id, entry_name: name, tiebreaker: 50, picks: picks.map(([game_id, team_id]) => ({ game_id, team_id })),
+})
+
+describe('assembleBoard', () => {
+  const base = { pool: lockedPool, poolName: 'Office Pool' }
+
+  it('lists included games in kickoff order with unscheduled playoff rows last', () => {
+    const games = [
+      game({ id: 'sf', round: 'sf', bracket_slot: 'SFB', name: 'Semifinal B', kickoff_at: null, home_team: null, away_team: null }),
+      game({ id: 'late', name: 'Late Bowl', kickoff_at: '2026-12-30T01:00:00Z' }),
+      game({ id: 'qf', round: 'qf', bracket_slot: 'QFA', name: 'Quarterfinal A', kickoff_at: null, home_team: null, away_team: null }),
+      game({ id: 'early-b', name: 'B Bowl', kickoff_at: '2026-12-20T17:00:00Z' }),
+      game({ id: 'early-a', name: 'A Bowl', kickoff_at: '2026-12-20T17:00:00Z' }),
+    ]
+    const board = assembleBoard({ ...base, games, entries: [] })
+    expect(board.games.map(g => g.id)).toEqual(['early-a', 'early-b', 'late', 'qf', 'sf'])
+    expect(board.games[3]).toMatchObject({ slot: 'QFA', home: null, away: null, kickoffAt: null })
+  })
+
+  it('leaves out dropped games and any pick on them', () => {
+    const games = [game({ id: 'g1' }), game({ id: 'dropped', included: false })]
+    const board = assembleBoard({ ...base, games, entries: [entry('e1', 'Alpha', [['g1', 'a'], ['dropped', 'a']])] })
+    expect(board.games.map(g => g.id)).toEqual(['g1'])
+    expect(board.entries[0].picks).toEqual({ g1: 'a' })
+  })
+
+  it('keeps a voided game, flagged, with its reason', () => {
+    const board = assembleBoard({ ...base, games: [game({ id: 'v', voided: true, void_reason: 'Canceled' })], entries: [] })
+    expect(board.games[0]).toMatchObject({ id: 'v', voided: true, voidReason: 'Canceled' })
+  })
+
+  it('carries every team on the board and the 12 seeds in `teams`', () => {
+    const games = [game({ id: 'g1', home_team: team('x') as never, away_team: team('y') as never })]
+    const board = assembleBoard({ ...base, games, entries: [] })
+    expect(board.teams.x).toEqual({ abbr: 'X', name: 'Team x' })
+    expect(board.teams.y).toEqual({ abbr: 'Y', name: 'Team y' })
+    for (let i = 1; i <= 12; i++) expect(board.teams[`s${i}`]).toEqual({ abbr: `S${i}`, name: `Team s${i}` })
+  })
+
+  it('carries the pool facts and each game as the scoring code reads it', () => {
+    const board = assembleBoard({ ...base, games: [game({ id: 'g1', status: 'in_progress', home_score: 10, away_score: 7, period: 3, clock: '4:12' })], entries: [] })
+    expect(board).toMatchObject({ poolName: 'Office Pool', slug: 'slug', seasonYear: 2026, lockAt: '2026-12-12T17:00:00.000Z', syncedAt: '2026-12-13T00:00:00Z' })
+    expect(board.games[0]).toMatchObject({ status: 'in_progress', homeScore: 10, awayScore: 7, period: 3, clock: '4:12', home: { id: 'a' }, away: { id: 'b' } })
+  })
+
+  it('orders entries by name', () => {
+    const board = assembleBoard({ ...base, games: [], entries: [entry('2', 'Zed'), entry('1', 'alpha')] })
+    expect(board.entries.map(e => e.name)).toEqual(['alpha', 'Zed'])
+  })
+
+  const dirty = () => assembleBoard({
+    ...base,
+    games: [game({ id: 'g1' })],
+    entries: [{ ...entry('e1', 'Pat Picks', [['g1', 'a']]), entrant_id: ENTRANT_ID, email: ENTRANT_EMAIL, name: ENTRANT_NAME, access_token: ENTRANT_TOKEN, active: false } as BoardEntryRow],
+  })
+
+  it('gives each entry exactly id, name, tiebreaker and picks', () => {
+    for (const e of dirty().entries) expect(Object.keys(e).sort()).toEqual(['id', 'name', 'picks', 'tiebreaker'])
+  })
+
+  it('never carries a person: no email, token or entrant id anywhere in the payload', () => {
+    const text = JSON.stringify(dirty())
+    for (const needle of [ENTRANT_EMAIL, ENTRANT_NAME, ENTRANT_TOKEN, ENTRANT_ID, 'entrant', 'email', 'token', 'active']) expect(text).not.toContain(needle)
+  })
+})
+
+describe('loadBoard', () => {
+  const NOW_LOCKED = new Date('2026-12-13T12:00:00Z')
+  const poolsRow = { id: 'pool-1', name: 'Office Pool', status: 'open' }
+  const entries = [
+    { id: 'e1', entry_name: 'One', tiebreaker: 40, bowl_picks: [{ game_id: 'g1', team_id: 'a' }] },
+    { id: 'e2', entry_name: 'Two (turned off)', tiebreaker: 41, bowl_picks: [] },
+  ]
+  let errSpy: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    sync.mockReset()
+    refresh.mockReset()
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => errSpy.mockRestore())
+
+  it('returns not_locked before the lock and never reads entries or picks', async () => {
+    const admin = recordingAdmin({ pool: lockedPool, games: [game({ id: 'g1' })], poolsRow, entries })
+    const res = await loadBoard(admin as never, 'slug', new Date('2026-12-01T00:00:00Z'))
+    expect(res).toEqual({ state: 'not_locked', entryState: 'open' })
+    expect(admin.reads).not.toContain('bowl_entries')
+    expect(admin.reads).not.toContain('bowl_picks')
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('returns null for an unknown slug', async () => {
+    const admin = recordingAdmin({ pool: lockedPool, games: [], poolsRow, unknownSlug: true })
+    expect(await loadBoard(admin as never, 'nope', NOW_LOCKED)).toBeNull()
+  })
+
+  it('includes the entries of a person who was turned off', async () => {
+    // The read never filters on the entrant's `active` flag; the fake returns every row it is given.
+    const admin = recordingAdmin({ pool: lockedPool, games: [game({ id: 'g1' })], poolsRow, entries })
+    const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)
+    expect(res?.state).toBe('locked')
+    if (res?.state !== 'locked') return
+    expect(res.board.entries.map(e => e.name)).toEqual(['One', 'Two (turned off)'])
+    expect(res.board.entries[0].picks).toEqual({ g1: 'a' })
+  })
+
+  it('reads every page of entries', async () => {
+    const many = Array.from({ length: 450 }, (_, i) => ({ id: `e${i}`, entry_name: `E${String(i).padStart(3, '0')}`, tiebreaker: 1, bowl_picks: [] }))
+    const admin = recordingAdmin({ pool: lockedPool, games: [], poolsRow, entries: many })
+    const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)
+    expect(res?.state === 'locked' && res.board.entries.length).toBe(450)
+  })
+
+  const live = () => game({ id: 'g1', status: 'in_progress', home_score: 0, away_score: 0, kickoff_at: '2026-12-13T11:30:00Z' })
+
+  it('syncs first when a game is in play and the last sync is over 30 seconds old, then serves the fresh rows', async () => {
+    const games = [live()]
+    const p = { ...lockedPool, last_synced_at: '2026-12-13T11:00:00Z' }
+    const admin = recordingAdmin({ pool: p, games, poolsRow, entries })
+    sync.mockImplementation(async () => {
+      games[0] = { ...games[0], home_score: 14, away_score: 3 }
+      p.last_synced_at = '2026-12-13T11:59:59Z'
+      return true
+    })
+    const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)
+    expect(sync).toHaveBeenCalledWith(expect.anything(), 'p1', { claimTtlMs: 25_000 })
+    expect(refresh).not.toHaveBeenCalled()
+    if (res?.state !== 'locked') throw new Error('expected locked')
+    expect(res.board.games[0]).toMatchObject({ homeScore: 14, awayScore: 3 })
+    expect(res.board.syncedAt).toBe('2026-12-13T11:59:59Z')
+  })
+
+  it('serves the stored rows when that sync fails', async () => {
+    const admin = recordingAdmin({ pool: { ...lockedPool, last_synced_at: '2026-12-13T11:00:00Z' }, games: [live()], poolsRow, entries })
+    sync.mockRejectedValue(new Error('espn down'))
+    const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)
+    if (res?.state !== 'locked') throw new Error('expected locked')
+    expect(res.board.games[0]).toMatchObject({ homeScore: 0, awayScore: 0 })
+    expect(errSpy).toHaveBeenCalledWith('[bowl/board] live sync failed:', 'espn down')
+
+    sync.mockResolvedValue(false) // skipped: another request holds the claim
+    const again = await loadBoard(admin as never, 'slug', NOW_LOCKED)
+    expect(again?.state).toBe('locked')
+  })
+
+  it('does not wait on ESPN when nothing is in play', async () => {
+    const admin = recordingAdmin({ pool: lockedPool, games: [game({ id: 'g1', status: 'final', home_score: 3, away_score: 1 })], poolsRow, entries })
+    const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)
+    expect(res?.state).toBe('locked')
+    expect(sync).not.toHaveBeenCalled()
+    expect(refresh).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }))
+  })
+})
+

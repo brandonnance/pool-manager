@@ -1,0 +1,170 @@
+// The Bowl Buster board: the one reader that hands every entry's picks to a browser, and only
+// once the pool is locked. Public, so it carries entry names and picks and nothing about a person.
+import { SLOTS, type Slot, type TeamSnap } from './bracket'
+import { entryState, type EntryState } from './entry-rules'
+import { refreshBowlPoolInBackground } from './background-sync'
+import type { ScoreEntry, ScoreGame } from './scoring'
+import { errorMessage, getPublicPool, lazySyncBowlPool, type Admin } from './server'
+import { asSeeds, asTeam, liveSyncDue, type BowlGameRow, type BowlPoolRow } from './sync'
+
+export interface BoardGame extends ScoreGame {
+  slot: Slot | null
+  name: string
+  home: TeamSnap | null
+  away: TeamSnap | null
+  kickoffAt: string | null
+  kickoffTbd: boolean
+  period: number | null
+  clock: string | null
+  voidReason: string | null
+}
+
+export interface Board {
+  poolName: string
+  slug: string
+  seasonYear: number
+  lockAt: string
+  /** bowl_pools.last_synced_at */
+  syncedAt: string | null
+  /** Included rows only; by kickoff, then name; rows with no kickoff last, in SLOTS order. */
+  games: BoardGame[]
+  /** Every team on a game row, plus the 12 seeds. */
+  teams: Record<string, { abbr: string; name: string }>
+  /** By name; picks only for games in `games`. */
+  entries: ScoreEntry[]
+}
+
+export interface BoardEntryRow {
+  id: string
+  entry_name: string
+  tiebreaker: number
+  picks: Array<{ game_id: string; team_id: string }>
+}
+
+const slotOf = (s: string | null): Slot | null => (s && (SLOTS as string[]).includes(s) ? (s as Slot) : null)
+const slotRank = (g: BowlGameRow) => {
+  const i = SLOTS.indexOf(g.bracket_slot as Slot)
+  return i < 0 ? SLOTS.length : i
+}
+
+export function assembleBoard(args: { pool: BowlPoolRow; poolName: string; games: BowlGameRow[]; entries: BoardEntryRow[] }): Board {
+  const { pool, poolName, entries } = args
+  const included = args.games.filter(g => g.included)
+  included.sort((a, b) => {
+    if (a.kickoff_at && b.kickoff_at) {
+      const d = Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at)
+      if (d !== 0) return d
+      return a.name.localeCompare(b.name)
+    }
+    if (a.kickoff_at) return -1
+    if (b.kickoff_at) return 1
+    return slotRank(a) - slotRank(b) || a.name.localeCompare(b.name)
+  })
+
+  const teams: Board['teams'] = {}
+  const note = (t: TeamSnap | null) => { if (t) teams[t.id] = { abbr: t.abbr, name: t.name } }
+  for (const t of Object.values(asSeeds(pool.playoff_seeds))) note(t ?? null)
+
+  const games: BoardGame[] = included.map(g => {
+    const home = asTeam(g.home_team)
+    const away = asTeam(g.away_team)
+    note(home)
+    note(away)
+    return {
+      id: g.id,
+      round: g.round as BoardGame['round'],
+      status: g.status as BoardGame['status'],
+      voided: g.voided,
+      home,
+      away,
+      homeScore: g.home_score,
+      awayScore: g.away_score,
+      slot: slotOf(g.bracket_slot),
+      name: g.name,
+      kickoffAt: g.kickoff_at,
+      kickoffTbd: g.kickoff_tbd,
+      period: g.period,
+      clock: g.clock,
+      voidReason: g.void_reason,
+    }
+  })
+
+  const counted = new Set(games.map(g => g.id))
+  // Built field by field: a person's name, email, token or entrant id can never ride along.
+  const out: ScoreEntry[] = entries
+    .map(e => ({
+      id: e.id,
+      name: e.entry_name,
+      tiebreaker: e.tiebreaker,
+      picks: Object.fromEntries(e.picks.filter(p => counted.has(p.game_id)).map(p => [p.game_id, p.team_id])),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+
+  return {
+    poolName,
+    slug: pool.public_slug,
+    seasonYear: pool.season_year,
+    lockAt: pool.lock_at ?? '',
+    syncedAt: pool.last_synced_at,
+    games,
+    teams,
+    entries: out,
+  }
+}
+
+export type BoardLoad = { state: 'locked'; board: Board } | { state: 'not_locked'; entryState: EntryState }
+
+/** Entries read per request. Each carries its picks (about 25), so a page stays far under any row cap. */
+const ENTRY_PAGE = 200
+
+async function readGames(admin: Admin, bowlPoolId: string): Promise<BowlGameRow[]> {
+  const { data, error } = await admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId)
+  if (error) throw new Error(errorMessage(error))
+  return data ?? []
+}
+
+/** null for an unknown slug. Reads no entry and no pick unless the pool is locked. */
+export async function loadBoard(admin: Admin, slug: string, now: Date = new Date()): Promise<BoardLoad | null> {
+  const found = await getPublicPool(admin, slug)
+  if (!found) return null
+  const state = entryState(found.bowlPool, found.pool.status, now)
+  if (state !== 'locked') return { state: 'not_locked', entryState: state }
+
+  let bowlPool = found.bowlPool
+  let games = await readGames(admin, bowlPool.id)
+
+  if (liveSyncDue(bowlPool, games, now)) {
+    // A game is in play: refresh first so the board is live, but never let ESPN fail the page.
+    try {
+      if (await lazySyncBowlPool(admin, bowlPool.id, { claimTtlMs: 25_000 })) {
+        const { data: fresh, error } = await admin.from('bowl_pools').select('*').eq('id', bowlPool.id).single()
+        if (error) throw new Error(errorMessage(error))
+        const freshGames = await readGames(admin, bowlPool.id)
+        bowlPool = fresh
+        games = freshGames
+      }
+    } catch (e) {
+      console.error('[bowl/board] live sync failed:', errorMessage(e))
+    }
+  } else {
+    refreshBowlPoolInBackground(bowlPool)
+  }
+
+  // One query per page of entries with each entry's picks embedded: no separate picks read, and
+  // no entry (or its picks) can fall past the API's 1,000-row cap. Ordered by id so no page skips
+  // or repeats a row. Every entry is read, including those of a person whose link was turned off.
+  const entries: BoardEntryRow[] = []
+  for (let from = 0; ; from += ENTRY_PAGE) {
+    const { data, error } = await admin
+      .from('bowl_entries')
+      .select('id, entry_name, tiebreaker, bowl_picks(game_id, team_id)')
+      .eq('bowl_pool_id', bowlPool.id)
+      .order('id')
+      .range(from, from + ENTRY_PAGE - 1)
+    if (error) throw new Error(errorMessage(error))
+    for (const r of data ?? []) entries.push({ id: r.id, entry_name: r.entry_name, tiebreaker: r.tiebreaker, picks: r.bowl_picks })
+    if ((data?.length ?? 0) < ENTRY_PAGE) break
+  }
+
+  return { state: 'locked', board: assembleBoard({ pool: bowlPool, poolName: found.pool.name, games, entries }) }
+}

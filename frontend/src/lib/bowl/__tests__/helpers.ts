@@ -70,27 +70,42 @@ export function recordingAdmin(opts: {
   entryCount?: number; entriesError?: { message: string }
   /** The count comes back null with no error (an unknown count). */
   entryCountNull?: boolean
+  /** The `pools` row getPublicPool reads (null without it, as before). */
+  poolsRow?: { id: string; name: string; status: string }
+  /** A bowl_pools lookup by public_slug finds nothing. */
+  unknownSlug?: boolean
+  /** Rows a non-count read of bowl_entries returns, each with its picks embedded as `bowl_picks`. */
+  entries?: Array<{ id: string; entry_name: string; tiebreaker: number; bowl_picks: Array<{ game_id: string; team_id: string }> }>
 }) {
   const writes: Write[] = []
-  const rowsFor = (table: string) => (table === 'bowl_pools' ? opts.pool : table === 'bowl_games' ? opts.games : null)
+  /** Every select that ran, by table. */
+  const reads: string[] = []
+  const rowsFor = (table: string) => (
+    table === 'bowl_pools' ? opts.pool : table === 'bowl_games' ? opts.games : table === 'pools' ? (opts.poolsRow ?? null) : null
+  )
   return {
     writes,
+    reads,
     from(table: string) {
       let op: 'select' | 'update' | 'insert' = 'select'
       let values: unknown
       const where: Record<string, unknown> = {}
       let claimCutoff: string | null = null // from the `sync_claimed_at.lt.<cutoff>` arm of an or() filter
-      const record = () => { if (op !== 'select') writes.push({ table, op, values, where }) }
+      let head = false
+      let window: [number, number] | null = null
+      const record = () => { if (op !== 'select') writes.push({ table, op, values, where }); else reads.push(table) }
       const b = {
-        select() { return b },
+        select(_cols?: string, o?: { head?: boolean }) { head = !!o?.head; return b },
+        range(from: number, to: number) { window = [from, to]; return b },
         update(v: unknown) { op = 'update'; values = v; return b },
         insert(v: unknown) { op = 'insert'; values = v; return b },
         eq(col: string, val: unknown) { where[col] = val; return b },
         or(f: string) { claimCutoff = /sync_claimed_at\.lt\.([^,]+)/.exec(f)?.[1] ?? null; return b },
         order() { return b },
-        single: async () => ({ data: rowsFor(table), error: null }),
+        single: async () => { reads.push(table); return { data: rowsFor(table), error: null } },
         maybeSingle: async () => {
           record()
+          if (op === 'select' && table === 'bowl_pools' && opts.unknownSlug && 'public_slug' in where) return { data: null, error: null }
           if (op === 'update') {
             // A claim filter is honored: a claim stamped at or after the cutoff is still held.
             const held = claimCutoff !== null && opts.pool.sync_claimed_at !== null && Date.parse(opts.pool.sync_claimed_at) >= Date.parse(claimCutoff)
@@ -102,6 +117,10 @@ export function recordingAdmin(opts: {
           record()
           if (op === 'select' && table === 'bowl_games' && opts.gamesError) {
             return Promise.resolve({ data: null, error: opts.gamesError }).then(resolve)
+          }
+          if (op === 'select' && table === 'bowl_entries' && !head && opts.entries) {
+            const all = opts.entries
+            return Promise.resolve({ data: window ? all.slice(window[0], window[1] + 1) : all, error: null }).then(resolve)
           }
           if (op === 'select' && table === 'bowl_entries') {
             const res = opts.entriesError ? { count: null, error: opts.entriesError } : { count: opts.entryCountNull ? null : (opts.entryCount ?? 0), error: null }
