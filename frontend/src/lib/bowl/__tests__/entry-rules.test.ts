@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  ENTRY_STATE_LABEL, beforeLock, bowlStatusTag, buildSheet, entryState, missingPicks, normalizeEmail, normalizeEntryName, openEntriesBlockers, reconcileDraft,
+  ENTRY_STALE_SHEET_MESSAGE, ENTRY_STATE_LABEL, beforeLock, bowlStatusTag, buildSheet, entryState, missingPicks, normalizeEmail, normalizeEntryName, openEntriesBlockers, reconcileDraft,
   sheetVersion, validateRepick, validateSubmission,
   type Sheet, type SubmissionInput,
 } from '../entry-rules'
@@ -291,10 +291,10 @@ describe('validateRepick', () => {
       expect(validateRepick(input, sheet, saved)).toMatchObject({ ok: false })
     }
   })
-  it('reports a stale sheet before anything else, in the words validateSubmission uses', () => {
+  it('reports a stale sheet before anything else, in the private link\'s words (nothing there is kept on the device)', () => {
     const r = validateRepick({ picks: { g3: '60' }, version: 'old' }, sheet, saved)
-    expect(r).toMatchObject({ ok: false, errors: [{ code: 'stale_sheet' }] })
+    expect(r).toEqual({ ok: false, errors: [{ code: 'stale_sheet', message: ENTRY_STALE_SHEET_MESSAGE }] })
     const submit = validateSubmission({ version: 'old' } as never, sheet)
-    if (!r.ok && !submit.ok) expect(r.errors[0].message).toBe(submit.errors[0].message)
+    if (!r.ok && !submit.ok) expect(r.errors[0].message).not.toBe(submit.errors[0].message)
   })
 })

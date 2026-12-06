@@ -14,7 +14,7 @@ export function EntryProgressBar({
   saved,
   submitting = false,
   showSavedNote = true,
-  submitLabel = { idle: 'Submit entry', busy: 'Submitting…' },
+  submitLabel = { idle: 'Submit entry', busy: 'Submitting…', ready: 'ready to submit' },
   banner,
   onNext,
   onSubmit,
@@ -26,8 +26,8 @@ export function EntryProgressBar({
   submitting?: boolean
   /** False when nothing is kept on this device (editing a saved entry): the save note is left out. */
   showSavedNote?: boolean
-  /** The button's words while idle and while the request is out. */
-  submitLabel?: { idle: string; busy: string }
+  /** The button's words while idle and while the request is out, and the progress note once the sheet is complete. */
+  submitLabel?: { idle: string; busy: string; ready: string }
   banner?: React.ReactNode
   onNext: () => void
   onSubmit: () => void
@@ -70,7 +70,7 @@ export function EntryProgressBar({
           <p className="text-sm font-bold leading-snug">
             <span className="tabular-nums">{picked} of {total} picked</span>{' '}
             <span className="text-xs font-normal text-ink-muted">
-              <span className="tabular-nums">· {detail}</span>{' '}
+              <span className="tabular-nums">· {complete ? submitLabel.ready : detail}</span>{' '}
               {showSavedNote && (
                 <span className="whitespace-nowrap">· {saved ? 'saved on this device' : "couldn't save on this device"}</span>
               )}

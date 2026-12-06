@@ -4,7 +4,7 @@
  * and is never logged or returned.
  */
 import { getEntrantByToken, errorMessage, isEntrantToken, type Admin } from './server'
-import { STALE_SHEET_MESSAGE, validateRepick, validateSubmission, type SubmissionError, type SubmissionInput } from './entry-rules'
+import { ENTRY_STALE_SHEET_MESSAGE, validateRepick, validateSubmission, type SubmissionError, type SubmissionInput } from './entry-rules'
 
 export type SaveErrorCode = 'not_found' | 'locked' | 'edits_off' | 'not_needed' | 'entry_name_taken'
 
@@ -34,8 +34,12 @@ const RAISED: Array<[string, () => SaveResult]> = [
   ['edits_off', () => saveRefusal('edits_off')],
   ['not_needed', () => saveRefusal('not_needed')],
   ['entry_name_taken', () => saveRefusal('entry_name_taken')],
-  ['stale_sheet', () => ({ ok: false, status: 400, errors: [{ code: 'stale_sheet', message: STALE_SHEET_MESSAGE }] })],
+  ['stale_sheet', () => ({ ok: false, status: 400, errors: [{ code: 'stale_sheet', message: ENTRY_STALE_SHEET_MESSAGE }] })],
 ]
+
+/** The private link keeps nothing on the device, so a stale sheet gets its own message here. */
+const forEntryRoute = (errors: SubmissionError[]): SubmissionError[] =>
+  errors.map(e => (e.code === 'stale_sheet' ? { ...e, message: ENTRY_STALE_SHEET_MESSAGE } : e))
 
 /** Map a raised bowl_save_entry_picks message to a result. Null for anything else: that is a real failure. */
 export function mapSaveError(message: string): SaveResult | null {
@@ -64,7 +68,7 @@ export async function saveEntry(admin: Admin, slug: string, token: string, body:
   let args: { replace: boolean; entryName: string; tiebreaker: number; picks: Array<{ gameId: string; teamId: string }> }
   if (body.action === 'repick') {
     const checked = validateRepick(body, view.sheet, entry.saved.bowlPicks)
-    if (!checked.ok) return { ok: false, status: 400, errors: checked.errors }
+    if (!checked.ok) return { ok: false, status: 400, errors: forEntryRoute(checked.errors) }
     args = { replace: false, entryName: entry.entryName, tiebreaker: entry.tiebreaker, picks: checked.picks }
   } else if (body.action === 'edit') {
     if (!view.allowEdits) return saveRefusal('edits_off')
@@ -74,7 +78,7 @@ export async function saveEntry(admin: Admin, slug: string, token: string, body:
       entryName: body.entryName, tiebreaker: body.tiebreaker, bowlPicks: body.bowlPicks, bracket: body.bracket, version: body.version,
     } as SubmissionInput
     const checked = validateSubmission(input, view.sheet)
-    if (!checked.ok) return { ok: false, status: 400, errors: checked.errors }
+    if (!checked.ok) return { ok: false, status: 400, errors: forEntryRoute(checked.errors) }
     args = { replace: true, entryName: checked.value.entryName, tiebreaker: checked.value.tiebreaker, picks: checked.value.picks }
   } else {
     return notFound

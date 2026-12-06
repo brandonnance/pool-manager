@@ -299,7 +299,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref, e
         saved={saved}
         showSavedNote={!edit}
         submitting={submitting}
-        submitLabel={edit ? { idle: 'Save changes', busy: 'Saving…' } : undefined}
+        submitLabel={edit ? { idle: 'Save changes', busy: 'Saving…', ready: 'ready to save' } : undefined}
         banner={
           shown && (
             // Focusable so a failed Submit can leave focus on the message that explains it.

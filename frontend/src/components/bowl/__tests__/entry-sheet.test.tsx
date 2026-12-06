@@ -642,6 +642,15 @@ describe('EntrySheet: edit mode', () => {
     expect(screen.queryByRole('button', { name: 'Submit entry' })).not.toBeInTheDocument()
   })
 
+  it('a complete edit reads "ready to save" beside Save changes; the public sheet still reads "ready to submit"', () => {
+    const { unmount } = renderSheet(editProps)
+    expect(screen.getByRole('region', { name: 'Entry progress' })).toHaveTextContent(/ready to save/)
+    expect(screen.queryByText(/ready to submit/)).not.toBeInTheDocument()
+    unmount()
+    renderSheet({ initial })
+    expect(screen.getByRole('region', { name: 'Entry progress' })).toHaveTextContent(/ready to submit/)
+  })
+
   it('does not claim the edit is kept on this device, and the public sheet still does', () => {
     const { unmount } = renderSheet(editProps)
     expect(screen.queryByText(/on this device/)).not.toBeInTheDocument()

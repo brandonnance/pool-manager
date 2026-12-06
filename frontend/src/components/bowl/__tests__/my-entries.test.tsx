@@ -225,6 +225,38 @@ describe('MyEntries: a game the entry owes', () => {
     expect(press('Save pick')).toBeEnabled()
   })
 
+  it('after saving one of two owed games, the next save carries only the game still owed', async () => {
+    const { rerender } = render(<MyEntries {...base} entries={owing([g1, g2])} />)
+    fireEvent.click(press(new RegExp(g1.away!.name)))
+    await act(async () => { fireEvent.click(press('Save picks')) })
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    // The refresh lands: the entry now owes only g2, and the form is still mounted.
+    rerender(<MyEntries {...base} entries={owing([g2])} />)
+    expect(press('Save pick')).toBeDisabled()
+    fireEvent.click(press(new RegExp(g2.home!.name)))
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    const [, init] = vi.mocked(globalThis.fetch).mock.calls[1]
+    expect(JSON.parse((init as RequestInit).body as string).picks).toEqual({ [g2.id]: g2.home!.id })
+  })
+
+  it('after Reload drops a game, the stale notice goes and the request carries only the games still listed', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(reply(400, { errors: [{ code: 'stale_sheet', message: 'The games changed.' }] }))
+    const { rerender } = render(<MyEntries {...base} entries={owing([g1, g2])} />)
+    fireEvent.click(press(new RegExp(g1.away!.name)))
+    fireEvent.click(press(new RegExp(g2.away!.name)))
+    await act(async () => { fireEvent.click(press('Save picks')) })
+    expect(screen.getByText('The games changed.')).toBeInTheDocument()
+    fireEvent.click(press('Reload'))
+    // The reloaded sheet has a new version and no longer lists g1 (it was dropped).
+    rerender(<MyEntries {...base} version="v-after" entries={owing([g2])} />)
+    expect(screen.queryByText('The games changed.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reload' })).not.toBeInTheDocument()
+    await act(async () => { fireEvent.click(press('Save pick')) })
+    const [, init] = vi.mocked(globalThis.fetch).mock.calls[1]
+    expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({ picks: { [g2.id]: g2.away!.id }, version: 'v-after' })
+  })
+
   it('links to the first entry that owes a pick from the top of the page', () => {
     // The page's line is rendered by MyEntries' caller; the entry carries the anchor.
     render(<MyEntries {...base} entries={owing()} />)

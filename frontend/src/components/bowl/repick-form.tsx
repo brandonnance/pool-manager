@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import type { SheetGame } from '@/lib/bowl/entry-rules'
+import { bowlPicked } from '@/lib/bowl/sheet-view'
 import { SUBMIT_FAILED_MESSAGE, SUBMIT_TIMEOUT_MS, readSubmitResponse } from '@/lib/bowl/submit-view'
 import { Button } from '@/components/ui/button'
 import { Stamp } from '@/components/brand/stamp'
@@ -14,6 +15,10 @@ const ENTRY_URL = '/api/bowl/entry'
  * The games an entry has no pick for (a bowl whose teams changed, or one added late): the
  * person picks just those. Saved on its own; the rest of the entry is untouched.
  * The token is the one in this page's URL; it goes only in the request body.
+ *
+ * The form stays mounted across a refresh while the entry still owes something, so what it
+ * sends is worked out from the games listed now: a pick for a game that is gone (saved, or
+ * dropped) or for a team no longer in it is never sent.
  */
 export function RepickForm({
   slug, token, entryId, version, games, lockLabel,
@@ -28,7 +33,9 @@ export function RepickForm({
   const router = useRouter()
   const [picks, setPicks] = useState<Record<string, string>>({})
   const [sending, setSending] = useState(false)
-  const [notice, setNotice] = useState<{ message: string; reload: boolean } | null>(null)
+  // `version`: the sheet version the notice was shown under; a stale notice goes once Reload brings a new one.
+  const [notice, setNotice] = useState<{ message: string; reload: boolean; version: string } | null>(null)
+  const [refreshing, startRefresh] = useTransition()
   const inFlight = useRef(false) // one request per press, even before `sending` re-renders the button
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const mounted = useRef(true)
@@ -37,7 +44,12 @@ export function RepickForm({
     return () => { mounted.current = false; clearTimeout(timer.current) }
   }, [])
 
-  const picked = Object.keys(picks).length
+  // Only picks on a team still in a game still listed count, and only those are sent.
+  const current: Record<string, string> = {}
+  for (const g of games) if (bowlPicked(picks, g)) current[g.id] = picks[g.id]
+  const picked = Object.keys(current).length
+  const shown = notice && (!notice.reload || notice.version === version) ? notice : null
+  const refresh = () => startRefresh(() => router.refresh())
 
   const pick = (gameId: string, teamId: string) => setPicks(p => {
     if (p[gameId] !== teamId) return { ...p, [gameId]: teamId }
@@ -51,6 +63,7 @@ export function RepickForm({
     inFlight.current = true
     setSending(true)
     setNotice(null)
+    const sentVersion = version
     const timeout = new AbortController()
     timer.current = setTimeout(() => timeout.abort(), SUBMIT_TIMEOUT_MS)
     let message: string | null = null
@@ -59,7 +72,7 @@ export function RepickForm({
       const res = await fetch(ENTRY_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, token, entryId, action: 'repick', picks, version }),
+        body: JSON.stringify({ slug, token, entryId, action: 'repick', picks: current, version: sentVersion }),
         signal: timeout.signal,
       })
       // The reader needs only the games, to place errors; here the first error is shown as text.
@@ -84,8 +97,13 @@ export function RepickForm({
     }
     if (!mounted.current) return
     setSending(false)
-    if (message === null) router.refresh()
-    else setNotice({ message, reload })
+    if (message === null) {
+      // Saved: nothing picked here is owed any more. The button stays busy until the refresh lands.
+      setPicks({})
+      refresh()
+    } else {
+      setNotice({ message, reload, version: sentVersion })
+    }
   }
 
   return (
@@ -94,16 +112,16 @@ export function RepickForm({
       <p className="mt-3 max-w-[60ch]">
         This entry has no pick for {games.length} {games.length === 1 ? 'game' : 'games'}. Pick before {lockLabel}.
       </p>
-      <BowlPicks bowls={games} picks={picks} onPick={pick} />
-      {notice && (
+      <BowlPicks bowls={games} picks={current} onPick={pick} />
+      {shown && (
         <p role="alert" className="mt-3 text-sm text-stamp">
-          {notice.message}
-          {notice.reload && (
-            <Button type="button" variant="outline" className="ml-3" onClick={() => router.refresh()}>Reload</Button>
+          {shown.message}
+          {shown.reload && (
+            <Button type="button" variant="outline" className="ml-3" disabled={refreshing} onClick={refresh}>Reload</Button>
           )}
         </p>
       )}
-      <Button type="button" onClick={save} disabled={picked === 0 || sending} className="mt-4 w-full md:w-auto">
+      <Button type="button" onClick={save} disabled={picked === 0 || sending || refreshing} className="mt-4 w-full md:w-auto">
         {games.length === 1 ? 'Save pick' : 'Save picks'}
       </Button>
     </div>

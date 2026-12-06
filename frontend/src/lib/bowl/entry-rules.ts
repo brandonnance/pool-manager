@@ -152,7 +152,10 @@ export type SubmissionError =
   | { code: 'missing_pick' | 'invalid_pick'; message: string; gameId: string }
   | { code: 'bracket'; message: string; slot: Slot }
 
+/** The public sheet's stale message: its draft is kept on the device. */
 export const STALE_SHEET_MESSAGE = 'The sheet changed since you opened it. Reload to see the latest games. Your picks are saved on this device.'
+/** The private link's stale message (re-pick and edit): nothing there is kept on the device. */
+export const ENTRY_STALE_SHEET_MESSAGE = 'The games changed since you opened this. Press Reload, then check your picks and save again.'
 
 const ROUND_LABEL: Record<Round, string> = {
   bowl: 'Bowl games', r1: 'First round', qf: 'Quarterfinals', sf: 'Semifinals', final: 'Championship',
@@ -282,7 +285,7 @@ export function validateRepick(
   saved: Record<string, string>,
 ): { ok: true; picks: Array<{ gameId: string; teamId: string }> } | { ok: false; errors: SubmissionError[] } {
   const o: Record<string, unknown> = isRecord(input) ? input : {}
-  if (o.version !== sheet.version) return { ok: false, errors: [{ code: 'stale_sheet', message: STALE_SHEET_MESSAGE }] }
+  if (o.version !== sheet.version) return { ok: false, errors: [{ code: 'stale_sheet', message: ENTRY_STALE_SHEET_MESSAGE }] }
 
   const requested = isRecord(o.picks) ? Object.entries(o.picks) : []
   if (requested.length === 0) return { ok: false, errors: [NOTHING_TO_SAVE] }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mapSaveError, saveEntry, saveRefusal } from '../entry-save'
 import type { Admin } from '../server'
-import { buildSheet } from '../entry-rules'
+import { ENTRY_STALE_SHEET_MESSAGE, STALE_SHEET_MESSAGE, buildSheet, validateSubmission } from '../entry-rules'
 import type { SlotPicks } from '../bracket'
 import type { BowlGameRow, BowlPoolRow } from '../sync'
 import { pool25, rows2025 } from './helpers'
@@ -181,6 +181,24 @@ describe('saveEntry: edit', () => {
     expect(r).toMatchObject({ ok: false, status: 400 })
     expect(r.ok === false && r.status === 400 && r.errors[0].code).toBe('stale_sheet')
     expect(rpc).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveEntry: the stale-sheet message', () => {
+  // Nothing on the private page is kept on the device, so the message must not say it is.
+  it('re-pick, edit and a raised stale_sheet all say to press Reload and save again, never "saved on this device"', async () => {
+    const stale = { ok: false, status: 400, errors: [{ code: 'stale_sheet', message: ENTRY_STALE_SHEET_MESSAGE }] }
+    expect(ENTRY_STALE_SHEET_MESSAGE).toBe('The games changed since you opened this. Press Reload, then check your picks and save again.')
+    expect(await saveEntry(fake({ picks: owedFirst() }).admin, 'pool-a', TOKEN, repick({ version: 'old' }), NOW)).toEqual(stale)
+    expect(await saveEntry(fake().admin, 'pool-a', TOKEN, edit({ version: 'old' }), NOW)).toEqual(stale)
+    const raised = fake({ picks: owedFirst(), rpc: { error: { message: 'stale_sheet' } } }).admin
+    expect(await saveEntry(raised, 'pool-a', TOKEN, repick(), NOW)).toEqual(stale)
+    expect(mapSaveError('stale_sheet')).toEqual(stale)
+  })
+
+  it('the public sheet keeps its own message', () => {
+    expect(STALE_SHEET_MESSAGE).toBe('The sheet changed since you opened it. Reload to see the latest games. Your picks are saved on this device.')
+    expect(validateSubmission({ version: 'old' } as never, sheet)).toEqual({ ok: false, errors: [{ code: 'stale_sheet', message: STALE_SHEET_MESSAGE }] })
   })
 })
 
