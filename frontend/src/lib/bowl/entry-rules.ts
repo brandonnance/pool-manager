@@ -20,6 +20,11 @@ export function entryState(
   return 'not_open'
 }
 
+/** True while picks can still be changed: the pool is open and its lock time is in the future. Entries being open plays no part. */
+export function beforeLock(pool: Pick<BowlPoolRow, 'lock_at'>, poolStatus: string, now: Date): boolean {
+  return poolStatus === 'open' && !!pool.lock_at && now.getTime() < Date.parse(pool.lock_at)
+}
+
 /** How each entry state reads: the one map behind the settings card and the pool page's header tag. */
 export const ENTRY_STATE_LABEL: Record<EntryState, string> = {
   open: 'Accepting entries',
@@ -147,6 +152,8 @@ export type SubmissionError =
   | { code: 'missing_pick' | 'invalid_pick'; message: string; gameId: string }
   | { code: 'bracket'; message: string; slot: Slot }
 
+const STALE_SHEET_MESSAGE = 'The sheet changed since you opened it. Reload to see the latest games. Your picks are saved on this device.'
+
 const ROUND_LABEL: Record<Round, string> = {
   bowl: 'Bowl games', r1: 'First round', qf: 'Quarterfinals', sf: 'Semifinals', final: 'Championship',
 }
@@ -168,6 +175,15 @@ export const normalizeEntryName = (raw: string): string =>
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
+/** The trimmed, lower-cased address, or null when it is not a string, is too long, has a control character, or is not shaped like an address. */
+export function normalizeEmail(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const email = raw.trim().toLowerCase()
+  // Length and control characters are checked before the regex so it never sees a huge string.
+  if (raw.length > 254 || HAS_CONTROL_RE.test(raw) || !EMAIL_RE.test(email)) return null
+  return email
+}
+
 function parseTiebreaker(v: unknown): number | null {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.length <= 10 && /^\s*\d+\s*$/.test(v) ? Number(v) : NaN
   return Number.isInteger(n) && n >= 0 && n <= 200 ? n : null
@@ -184,7 +200,7 @@ export function validateSubmission(
       ok: false,
       errors: [{
         code: 'stale_sheet',
-        message: 'The sheet changed since you opened it. Reload to see the latest games. Your picks are saved on this device.',
+        message: STALE_SHEET_MESSAGE,
       }],
     }
   }
@@ -194,10 +210,8 @@ export function validateSubmission(
   const name = rawName.length > 200 ? '' : normalizeEntryName(rawName)
   if (name.length < 1 || name.length > 60) errors.push({ code: 'name', message: 'Enter your name.' })
 
-  const rawEmail = str(o.email)
-  const email = rawEmail.trim().toLowerCase()
-  // Length and control characters are checked before the regex so it never sees a huge string.
-  if (rawEmail.length > 254 || HAS_CONTROL_RE.test(rawEmail) || !EMAIL_RE.test(email)) errors.push({ code: 'email', message: "That doesn't look like an email address." })
+  const email = normalizeEmail(o.email)
+  if (email === null) errors.push({ code: 'email', message: "That doesn't look like an email address." })
 
   const rawEntryName = str(o.entryName)
   const entryName = rawEntryName.length > 200 ? '' : normalizeEntryName(rawEntryName)
@@ -239,10 +253,55 @@ export function validateSubmission(
     })
   }
 
-  if (errors.length > 0 || tiebreaker === null) return { ok: false, errors }
+  if (errors.length > 0 || tiebreaker === null || email === null) return { ok: false, errors }
 
   for (const g of sheet.playoff) picks.push({ gameId: g.id, teamId: bracket[g.slot as Slot] as string })
   return { ok: true, value: { name, email, entryName, tiebreaker, picks } }
+}
+
+// ---- Changing picks before the lock ----
+
+/** The sheet's bowls, in sheet order, that have both teams and where `bowlPicks` holds no pick on either team. The one rule for whether a bowl pick counts. */
+export function missingPicks(sheet: Sheet, bowlPicks: Record<string, string>): SheetGame[] {
+  return sheet.bowls.filter(g => {
+    if (!g.home || !g.away) return false
+    const pick = bowlPicks[g.id]
+    return pick !== g.home.id && pick !== g.away.id
+  })
+}
+
+const NOTHING_TO_SAVE: SubmissionError = { code: 'invalid_pick', gameId: '', message: 'Nothing to save.' }
+
+/**
+ * Picks for games the entry still owes. `input` is the request body: only `picks` (game id -> team id)
+ * and `version` are read; every other key is ignored. `saved` is the entry's current bowl picks.
+ */
+export function validateRepick(
+  input: unknown,
+  sheet: Sheet,
+  saved: Record<string, string>,
+): { ok: true; picks: Array<{ gameId: string; teamId: string }> } | { ok: false; errors: SubmissionError[] } {
+  const o: Record<string, unknown> = isRecord(input) ? input : {}
+  if (o.version !== sheet.version) return { ok: false, errors: [{ code: 'stale_sheet', message: STALE_SHEET_MESSAGE }] }
+
+  const requested = isRecord(o.picks) ? Object.entries(o.picks) : []
+  if (requested.length === 0) return { ok: false, errors: [NOTHING_TO_SAVE] }
+
+  const owed = new Map(missingPicks(sheet, saved).map(g => [g.id, g]))
+  const errors: SubmissionError[] = []
+  const picks: Array<{ gameId: string; teamId: string }> = []
+  for (const [gameId, teamId] of requested) {
+    const game = owed.get(gameId)
+    if (!game) {
+      const onSheet = sheet.bowls.some(g => g.id === gameId)
+      errors.push({ code: 'invalid_pick', gameId, message: onSheet ? 'That game already has your pick.' : "That game isn't on the sheet." })
+    } else if (typeof teamId !== 'string' || (teamId !== game.home?.id && teamId !== game.away?.id)) {
+      errors.push({ code: 'invalid_pick', gameId, message: `That pick isn't one of the two teams in ${game.name}.` })
+    } else {
+      picks.push({ gameId, teamId })
+    }
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, picks }
 }
 
 // ---- Browser-saved draft ----

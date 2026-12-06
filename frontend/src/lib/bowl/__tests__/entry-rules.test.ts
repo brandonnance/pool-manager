@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  ENTRY_STATE_LABEL, bowlStatusTag, buildSheet, entryState, normalizeEntryName, openEntriesBlockers, reconcileDraft, validateSubmission,
-  type SubmissionInput,
+  ENTRY_STATE_LABEL, beforeLock, bowlStatusTag, buildSheet, entryState, missingPicks, normalizeEmail, normalizeEntryName, openEntriesBlockers, reconcileDraft,
+  sheetVersion, validateRepick, validateSubmission,
+  type Sheet, type SubmissionInput,
 } from '../entry-rules'
 import { SLOTS, type SlotPicks, type TeamSnap } from '../bracket'
 import { pool, pool25, rows2025, seeds25 } from './helpers'
@@ -215,5 +216,85 @@ describe('entry rules', () => {
         }
       })
     })
+  })
+})
+
+// ---- Changing picks before the lock ----
+
+const team = (id: string): TeamSnap => ({ id, abbr: id, name: `Team ${id}`, rank: null, logo: null })
+const threeBowls = (): Sheet => {
+  const base = buildSheet(pool25, 'P', rows2025, 0)
+  const bowls = [['g1', '10', '20'], ['g2', '30', '40'], ['g3', '50', '60']].map(([id, a, b], i) => ({
+    ...base.bowls[i], id, home: team(a), away: team(b),
+  }))
+  return { ...base, bowls, version: sheetVersion(bowls, base.seeds) }
+}
+
+describe('beforeLock', () => {
+  it('is true before the lock even with entries closed', () =>
+    expect(beforeLock({ lock_at: '2026-12-20T18:00:00Z' }, 'open', new Date('2026-12-20T17:59:59Z'))).toBe(true))
+  it('is false at the lock instant, with no lock time, and when the pool is not open', () => {
+    expect(beforeLock({ lock_at: '2026-12-20T18:00:00Z' }, 'open', new Date('2026-12-20T18:00:00Z'))).toBe(false)
+    expect(beforeLock({ lock_at: null }, 'open', new Date())).toBe(false)
+    expect(beforeLock({ lock_at: '2026-12-20T18:00:00Z' }, 'completed', new Date('2026-12-01T00:00:00Z'))).toBe(false)
+  })
+})
+
+describe('missingPicks', () => {
+  const sheet = threeBowls()
+  it('lists nothing for a complete entry', () =>
+    expect(missingPicks(sheet, { g1: '10', g2: '40', g3: '50' })).toEqual([]))
+  it('lists a game with no pick and a game whose pick is on a team that left, in sheet order', () =>
+    expect(missingPicks(sheet, { g1: '99', g3: '50' }).map(g => g.id)).toEqual(['g1', 'g2']))
+  it('ignores a pick for a game that is not on the sheet', () =>
+    expect(missingPicks(sheet, { g1: '10', g2: '40', g3: '50', gone: '1' })).toEqual([]))
+  it('skips a game that does not have both teams yet', () => {
+    const tbd = { ...sheet, bowls: [{ ...sheet.bowls[0], away: null }, ...sheet.bowls.slice(1)] }
+    expect(missingPicks(tbd, {}).map(g => g.id)).toEqual(['g2', 'g3'])
+  })
+})
+
+describe('normalizeEmail', () => {
+  it('trims and lower-cases', () => expect(normalizeEmail('  Pat@Example.COM ')).toBe('pat@example.com'))
+  it('rejects junk', () => {
+    for (const bad of ['', 'pat', 'pat@x', 'a b@x.co', 'pat@x.co\n', 'x'.repeat(250) + '@x.co', 42, null]) {
+      expect(normalizeEmail(bad)).toBeNull()
+    }
+  })
+})
+
+describe('validateRepick', () => {
+  const sheet = threeBowls()
+  const saved = { g1: '99', g3: '50' } // owes g1 (team left) and g2 (no pick)
+  it('accepts a pick for a game the entry owes', () =>
+    expect(validateRepick({ picks: { g1: '20' }, version: sheet.version }, sheet, saved))
+      .toEqual({ ok: true, picks: [{ gameId: 'g1', teamId: '20' }] }))
+  it('accepts several at once', () =>
+    expect(validateRepick({ picks: { g1: '10', g2: '30' }, version: sheet.version }, sheet, saved))
+      .toMatchObject({ ok: true, picks: [{ gameId: 'g1', teamId: '10' }, { gameId: 'g2', teamId: '30' }] }))
+  it('ignores the other keys of the request body', () =>
+    expect(validateRepick({ slug: 's', token: 't', entryId: 'e', action: 'repick', picks: { g2: '40' }, version: sheet.version }, sheet, saved))
+      .toEqual({ ok: true, picks: [{ gameId: 'g2', teamId: '40' }] }))
+  it('refuses a game that already has a good pick', () =>
+    expect(validateRepick({ picks: { g3: '60' }, version: sheet.version }, sheet, saved))
+      .toMatchObject({ ok: false, errors: [{ code: 'invalid_pick', gameId: 'g3', message: 'That game already has your pick.' }] }))
+  it('refuses a team that is not in the game, a playoff game, and an unknown game', () => {
+    for (const picks of [{ g1: '30' }, { [sheet.playoff[0].id]: sheet.seeds[8].id }, { nope: '10' }]) {
+      expect(validateRepick({ picks, version: sheet.version }, sheet, saved)).toMatchObject({ ok: false })
+    }
+  })
+  it('refuses an empty or malformed request', () => {
+    for (const input of [{ picks: {}, version: sheet.version }, { version: sheet.version }, { picks: ['g1'], version: sheet.version }]) {
+      expect(validateRepick(input, sheet, saved)).toEqual({ ok: false, errors: [{ code: 'invalid_pick', gameId: '', message: 'Nothing to save.' }] })
+    }
+    for (const input of [null, 'x', { picks: { g1: 20 }, version: sheet.version }]) {
+      expect(validateRepick(input, sheet, saved)).toMatchObject({ ok: false })
+    }
+  })
+  it('reports a stale sheet before anything else, in the words validateSubmission uses', () => {
+    const r = validateRepick({ picks: { g3: '60' }, version: 'old' }, sheet, saved)
+    expect(r).toMatchObject({ ok: false, errors: [{ code: 'stale_sheet' }] })
+    const submit = validateSubmission({ version: 'old' } as never, sheet)
+    if (!r.ok && !submit.ok) expect(r.errors[0].message).toBe(submit.errors[0].message)
   })
 })
