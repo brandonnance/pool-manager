@@ -567,6 +567,8 @@ export type Database = {
           id: string
           last_seen_at: string | null
           name: string
+          repick_notice_error: string | null
+          repick_notice_sent_at: string | null
         }
         Insert: {
           access_token?: string
@@ -579,6 +581,8 @@ export type Database = {
           id?: string
           last_seen_at?: string | null
           name: string
+          repick_notice_error?: string | null
+          repick_notice_sent_at?: string | null
         }
         Update: {
           access_token?: string
@@ -591,6 +595,8 @@ export type Database = {
           id?: string
           last_seen_at?: string | null
           name?: string
+          repick_notice_error?: string | null
+          repick_notice_sent_at?: string | null
         }
         Relationships: [
           {
@@ -2442,6 +2448,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      bowl_save_entry_picks: {
+        Args: {
+          p_entrant_id: string
+          p_entry_id: string
+          p_entry_name: string
+          p_picks: Json
+          p_replace: boolean
+          p_tiebreaker: number
+        }
+        Returns: Json
+      }
       bowl_submit_entry: {
         Args: {
           p_bowl_pool_id: string
