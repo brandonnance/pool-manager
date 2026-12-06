@@ -112,6 +112,15 @@ describe('BowlGamesCard: held changes, the Include dialogs and voids', () => {
     await closed()
   })
 
+  it('after the lock, a bowl with a held change has Void this game and no plain Void', () => {
+    vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
+    const [g, games] = withBowl({ pending_change: swap(MIAMI, IOWA_ST) })
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={5} />)
+    expect(screen.getAllByRole('button', { name: 'Void this game' })).toHaveLength(2) // table + phone list
+    const others = rows2025.filter(r => r.round === 'bowl' && !r.voided && r.id !== g.id)
+    expect(screen.getAllByRole('button', { name: 'Void' })).toHaveLength(others.length * 2)
+  })
+
   it('offers Drop this game for a held cancellation, and posts the canceled seen', async () => {
     const fetchMock = mockFetch()
     const [g, games] = withBowl({ pending_change: CANCELED })
@@ -169,6 +178,13 @@ describe('BowlGamesCard: held changes, the Include dialogs and voids', () => {
     await closed()
   })
 
+  it('says "The 1 entry" when a single entry will owe the pick', () => {
+    const [g, games] = withBowl({ included: false })
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={1} />)
+    fireEvent.click(screen.getAllByRole('checkbox', { name: `Include ${g.name}` })[0])
+    expect(within(dialog()).getByText(`The 1 entry will owe a pick for ${g.name}. You can email them from the Entries card.`)).toBeInTheDocument()
+  })
+
   it('asks before dropping a bowl when entries are in', async () => {
     const fetchMock = mockFetch()
     const [g, games] = withBowl({ included: true })
@@ -219,6 +235,8 @@ describe('BowlGamesCard: held changes, the Include dialogs and voids', () => {
     const fetchMock = mockFetch()
     render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={2} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Void' })[0])
+    expect(within(dialog()).getByText('The game is voided: it scores 0 for everyone.')).toBeInTheDocument()
+    expect(within(dialog()).queryByText(/people will see/)).not.toBeInTheDocument()
     fireEvent.change(within(dialog()).getByLabelText('Reason'), { target: { value: 'no' } })
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Void game' }))
     expect(within(dialog()).getByText('Say why in 3 to 120 characters.')).toBeInTheDocument()

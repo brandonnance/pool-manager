@@ -283,7 +283,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         {locked && isBowl && g.voided && (
           <Button variant="outline" disabled={busy} onClick={() => void undoVoid(g)}>Undo void</Button>
         )}
-        {locked && isBowl && !g.voided && (
+        {locked && isBowl && !g.voided && !pending && (
           <Button variant="outline" disabled={busy} onClick={() => openDialog({ kind: 'void', game: g })}>Void</Button>
         )}
         {includeReason && <p id={reasonId(g, layout)} className="text-ink-muted">{includeReason}</p>}
@@ -384,9 +384,9 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
                 ? { title: confirmLabel(g, dialog.pending, dialog.locked) ?? '', body: confirmBody(g, dialog.pending, dialog.locked, entryCount), action: confirmLabel(g, dialog.pending, dialog.locked) ?? '' }
                 : dialog.kind === 'include'
                   ? dialog.included
-                    ? { title: `Add ${g.name}?`, body: `All ${entryCount} entries will owe a pick for ${g.name}. You can email them from the Entries card.`, action: 'Add game' }
+                    ? { title: `Add ${g.name}?`, body: `${entryCount === 1 ? 'The 1 entry' : `All ${entryCount} entries`} will owe a pick for ${g.name}. You can email them from the Entries card.`, action: 'Add game' }
                     : { title: `Drop ${g.name}?`, body: `Everyone's pick for ${g.name} is deleted. This can't be undone.`, action: 'Drop game' }
-                  : { title: `Void ${g.name}?`, body: 'The game scores 0 for everyone. Say why: people will see the reason.', action: 'Void game' }
+                  : { title: `Void ${g.name}?`, body: 'The game is voided: it scores 0 for everyone.', action: 'Void game' }
             return (
               <AlertDialogContent>
                 <AlertDialogHeader>
