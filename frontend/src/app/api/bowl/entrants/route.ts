@@ -24,7 +24,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { errorMessage, requireBowlCommissioner, type Admin, type BowlCommissionerCheck } from '@/lib/bowl/server'
 import { buildConfirmationInput, canResendNow } from '@/lib/bowl/emails'
-import { newAccessToken, REPICK_SEND_BUDGET_MS, REPICK_SEND_GAP_MS, sendConfirmation, sendRepickNotice } from '@/lib/bowl/send'
+import { newAccessToken, REPICK_REMIND_COOLDOWN_MS, REPICK_SEND_BUDGET_MS, REPICK_SEND_GAP_MS, sendConfirmation, sendRepickNotice } from '@/lib/bowl/send'
 import { EMAIL_IN_USE_ERROR, planEntrantUpdate } from '@/lib/bowl/entrant-admin'
 import { beforeLock, buildSheet } from '@/lib/bowl/entry-rules'
 import { noticeTargets, owedPicks, reopenedGameIds, type NoticeMode } from '@/lib/bowl/repick'
@@ -112,11 +112,18 @@ async function notifyRepick(admin: Admin, auth: Commissioner, bowlPoolId: string
   let last: string | null = null
   let attempted = 0
   const started = Date.now()
+  // Who counts as already told: 'new' = stamped since their newest reopen; 'all' = stamped within the cooldown.
+  const newest = new Map<string, number>()
+  for (const o of owed) newest.set(o.entrantId, Math.max(newest.get(o.entrantId) ?? -Infinity, Date.parse(o.reopenedAt)))
+  const remindSince = new Date(started - REPICK_REMIND_COOLDOWN_MS).toISOString()
+  let gap = false // a gap is owed only after something was actually sent
   for (const id of targets) {
     if (attempted > 0) {
       if (Date.now() - started >= REPICK_SEND_BUDGET_MS) break
-      await new Promise(resolve => setTimeout(resolve, REPICK_SEND_GAP_MS))
-      if (Date.now() - started >= REPICK_SEND_BUDGET_MS) break
+      if (gap) {
+        await new Promise(resolve => setTimeout(resolve, REPICK_SEND_GAP_MS))
+        if (Date.now() - started >= REPICK_SEND_BUDGET_MS) break
+      }
     }
     const byEntry = new Map<string, { entryName: string; games: string[] }>()
     for (const o of owed) {
@@ -131,10 +138,12 @@ async function notifyRepick(admin: Admin, auth: Commissioner, bowlPoolId: string
       admin, id,
       { poolName: auth.pool.name, name: names.get(id) ?? '', lockAt: auth.bowlPool.lock_at!, entries: [...byEntry.values()] },
       auth.bowlPool.public_slug,
+      mode === 'new' ? new Date(newest.get(id) ?? started).toISOString() : remindSince,
     )
+    gap = outcome !== 'already'
     if (outcome === 'sent') sent++
     else if (outcome === 'failed') failed++
-    else { quota = true; break }
+    else if (outcome === 'quota') { quota = true; break }
   }
   return NextResponse.json({ success: true, sent, failed, remaining: targets.length - attempted, skipped: skipped.length, quota, last })
 }

@@ -69,46 +69,67 @@ export async function sendConfirmation(
   }
 }
 
-export type NoticeOutcome = 'sent' | 'failed' | 'quota'
+export type NoticeOutcome = 'sent' | 'failed' | 'quota' | 'already'
 
 /** Pause between notices, and the longest a run keeps sending (the route has 30 seconds in all). */
 export const REPICK_SEND_GAP_MS = 250
 export const REPICK_SEND_BUDGET_MS = 18_000
+/** A reminder to everyone skips anyone already emailed within this long of the request. */
+export const REPICK_REMIND_COOLDOWN_MS = 10 * 60_000
 
 /**
- * Email one person that a game on their sheet needs a pick, then stamp repick_notice_sent_at
- * (clearing repick_notice_error) or store repick_notice_error. 'quota' means the email service's
- * daily limit is used up: the caller stops. Never throws; logs only the person's id and a fixed
- * phrase, never the address, the link or the provider's message (which can repeat them).
+ * Email one person that a game on their sheet needs a pick. The person is claimed first: their
+ * repick_notice_sent_at is swapped to now only if it still holds what was read, so two runs
+ * overlapping never both email them ('already': nothing was written or sent). Anyone stamped at
+ * or after `sentSince` is already. A failed send puts the earlier stamp back and stores
+ * repick_notice_error; 'quota' means the daily limit is used up and the caller stops. Never
+ * throws; logs only the person's id and a fixed phrase, never the address, the link or the
+ * provider's message (which can repeat them).
  */
 export async function sendRepickNotice(
   admin: Admin,
   entrantId: string,
   input: RepickNoticeInput,
   slug: string,
+  sentSince: string,
 ): Promise<NoticeOutcome> {
-  const record = async (message: string): Promise<void> => {
+  let claimed = false
+  let prev: string | null = null
+  const fail = async (message: string, outcome: 'failed' | 'quota' = 'failed'): Promise<NoticeOutcome> => {
+    console.error('[bowl/notice]', entrantId, outcome === 'quota' ? 'daily quota used up' : 'not sent')
     try {
-      const { error } = await admin.from('bowl_entrants').update({ repick_notice_error: message.slice(0, 300) }).eq('id', entrantId)
+      const patch = claimed
+        ? { repick_notice_sent_at: prev, repick_notice_error: message.slice(0, 300) }
+        : { repick_notice_error: message.slice(0, 300) }
+      const { error } = await admin.from('bowl_entrants').update(patch).eq('id', entrantId)
       if (error) console.error('[bowl/notice]', entrantId, 'could not record error')
     } catch {
       console.error('[bowl/notice]', entrantId, 'could not record error')
     }
-  }
-  const fail = async (message: string, outcome: NoticeOutcome = 'failed'): Promise<NoticeOutcome> => {
-    console.error('[bowl/notice]', entrantId, outcome === 'quota' ? 'daily quota used up' : 'not sent')
-    await record(message)
     return outcome
   }
 
   try {
     const { data: entrant, error: loadErr } = await admin
-      .from('bowl_entrants').select('email, access_token').eq('id', entrantId).maybeSingle()
+      .from('bowl_entrants').select('email, access_token, repick_notice_sent_at').eq('id', entrantId).maybeSingle()
     if (loadErr) return await fail(`Could not load the entrant: ${errorMessage(loadErr)}`)
     if (!entrant) return await fail('Entrant not found')
 
     const key = process.env.RESEND_API_KEY
     if (!key) return await fail('Email is not configured (no API key)')
+
+    prev = entrant.repick_notice_sent_at ?? null
+    if (prev !== null && Date.parse(prev) >= Date.parse(sentSince)) return 'already'
+
+    const claim = admin.from('bowl_entrants')
+      .update({ repick_notice_sent_at: new Date().toISOString() })
+      .eq('id', entrantId)
+    const { data: won, error: claimErr } = await (prev === null
+      ? claim.is('repick_notice_sent_at', null)
+      : claim.eq('repick_notice_sent_at', prev)).select('id')
+    if (claimErr) return await fail(`Could not claim the entrant: ${errorMessage(claimErr)}`)
+    if (!won || won.length === 0) return 'already'
+    claimed = true
 
     const { subject, html } = repickNoticeEmail(input, bowlEntryUrl(slug, entrant.access_token))
     const sending = new Resend(key).emails.send({ from: FROM, to: entrant.email, subject, html })
@@ -122,11 +143,8 @@ export async function sendRepickNotice(
       return await fail(errorMessage(outcome.error), quota ? 'quota' : 'failed')
     }
 
-    const { error: stampErr } = await admin
-      .from('bowl_entrants')
-      .update({ repick_notice_sent_at: new Date().toISOString(), repick_notice_error: null })
-      .eq('id', entrantId)
-    if (stampErr) console.error('[bowl/notice]', entrantId, 'sent, but could not stamp')
+    const { error: clearErr } = await admin.from('bowl_entrants').update({ repick_notice_error: null }).eq('id', entrantId)
+    if (clearErr) console.error('[bowl/notice]', entrantId, 'sent, but could not clear the error')
     return 'sent'
   } catch {
     return await fail('The email could not be sent')

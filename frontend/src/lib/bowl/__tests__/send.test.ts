@@ -4,7 +4,7 @@ import type { Admin } from '../server'
 const sendMock = vi.fn()
 vi.mock('resend', () => ({ Resend: class { emails = { send: sendMock } } }))
 
-import { EMAIL_SEND_TIMEOUT_MS, REPICK_SEND_BUDGET_MS, REPICK_SEND_GAP_MS, sendConfirmation, sendRepickNotice } from '../send'
+import { EMAIL_SEND_TIMEOUT_MS, REPICK_REMIND_COOLDOWN_MS, REPICK_SEND_BUDGET_MS, REPICK_SEND_GAP_MS, sendConfirmation, sendRepickNotice } from '../send'
 
 const input = { poolName: 'P', entryName: 'Pat Picks', lockAt: '2026-12-12T17:00:00.000Z', tiebreaker: 50, picks: [], champion: 'Indiana' }
 
@@ -97,61 +97,133 @@ describe('sendConfirmation', () => {
   })
 })
 
+/** An admin for the notice: one entrant whose stamp is compared and swapped atomically; every step is logged in order. */
+function noticeAdmin(stamp: string | null, opts: { claimRows?: boolean } = {}) {
+  const log: string[] = []
+  const updates: Array<{ values: Record<string, unknown>; eq: Record<string, unknown>; is: Record<string, unknown>; selected: boolean }> = []
+  const state = { stamp }
+  const admin = {
+    from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { email: 'pat@example.com', access_token: 'a'.repeat(48), repick_notice_sent_at: state.stamp }, error: null }) }) }),
+      update: (values: Record<string, unknown>) => {
+        const u = { values, eq: {} as Record<string, unknown>, is: {} as Record<string, unknown>, selected: false }
+        const b = {
+          eq: (c: string, v: unknown) => { u.eq[c] = v; return b },
+          is: (c: string, v: unknown) => { u.is[c] = v; return b },
+          select: () => { u.selected = true; return b },
+          then: (resolve: (v: unknown) => unknown) => {
+            updates.push(u)
+            log.push(`update ${JSON.stringify(Object.keys(values))}`)
+            const matches = ('repick_notice_sent_at' in u.eq ? u.eq.repick_notice_sent_at === state.stamp : true) &&
+              ('repick_notice_sent_at' in u.is ? state.stamp === null : true)
+            if (matches && 'repick_notice_sent_at' in values) state.stamp = values.repick_notice_sent_at as string | null
+            const rows = u.selected ? (matches && opts.claimRows !== false ? [{ id: 'e1' }] : []) : null
+            return Promise.resolve({ data: rows, error: null }).then(resolve)
+          },
+        }
+        return b
+      },
+    }),
+  }
+  return { admin: admin as unknown as Admin, updates, log, state }
+}
+
 describe('sendRepickNotice', () => {
   const notice = { poolName: 'P', name: 'Pat', lockAt: '2026-12-12T17:00:00.000Z', entries: [{ entryName: 'Pat Picks', games: ['A: B vs C'] }] }
   const ADDRESS = 'pat@example.com'
   const TOKEN = 'a'.repeat(48)
+  const SINCE = '2026-12-08T12:00:00.000Z'
+  const send = (admin: Admin) => sendRepickNotice(admin, 'e1', notice, 'pool', SINCE)
 
-  it('stamps repick_notice_sent_at, nulls the error, and returns sent', async () => {
-    sendMock.mockResolvedValue({ error: null })
-    const { admin, updates } = fakeAdmin()
-    expect(await sendRepickNotice(admin, 'e1', notice, 'pool')).toBe('sent')
-    expect(updates).toHaveLength(1)
-    expect(updates[0]).toMatchObject({ repick_notice_error: null })
-    expect(updates[0].repick_notice_sent_at).toEqual(expect.any(String))
-    expect(updates[0]).not.toHaveProperty('confirmation_sent_at')
+  it('claims the stamp first, then sends, then clears the error; returns sent', async () => {
+    const { admin, updates, log, state } = noticeAdmin(null)
+    sendMock.mockImplementation(async () => { log.push('send'); return { error: null } })
+    expect(await send(admin)).toBe('sent')
+    expect(log).toEqual(['update ["repick_notice_sent_at"]', 'send', 'update ["repick_notice_error"]'])
+    expect(updates[0]).toMatchObject({ eq: { id: 'e1' }, is: { repick_notice_sent_at: null }, selected: true })
+    expect(updates[0].values.repick_notice_sent_at).toEqual(expect.any(String))
+    expect(updates[1].values).toEqual({ repick_notice_error: null })
+    expect(state.stamp).toEqual(updates[0].values.repick_notice_sent_at)
     const arg = sendMock.mock.calls[0][0]
     expect(arg.to).toBe(ADDRESS)
     expect(arg.subject).toBe('Pick needed: P')
     expect(arg.html).toContain(`/bowls/pool/e/${TOKEN}`)
   })
 
-  it('returns quota when the provider says the daily quota is used, and records the error', async () => {
-    sendMock.mockResolvedValue({ error: { name: 'daily_quota_exceeded', message: 'You have reached your daily email sending quota.' } })
-    const { admin, updates } = fakeAdmin()
-    expect(await sendRepickNotice(admin, 'e1', notice, 'pool')).toBe('quota')
-    expect(updates).toEqual([{ repick_notice_error: expect.any(String) }])
+  it('a person stamped at or after sentSince is already: nothing written, nothing sent', async () => {
+    for (const stamp of [SINCE, '2026-12-08T13:00:00.000Z']) {
+      const { admin, updates } = noticeAdmin(stamp)
+      expect(await send(admin)).toBe('already')
+      expect(updates).toEqual([])
+    }
+    expect(sendMock).not.toHaveBeenCalled()
   })
 
-  it('returns failed for any other provider error, recording it and not stamping a send', async () => {
+  it('a person stamped before sentSince is claimed on that exact stamp, then emailed', async () => {
+    const old = '2026-12-08T11:00:00.000Z'
+    const { admin, updates } = noticeAdmin(old)
+    sendMock.mockResolvedValue({ error: null })
+    expect(await send(admin)).toBe('sent')
+    expect(updates[0]).toMatchObject({ eq: { id: 'e1', repick_notice_sent_at: old }, selected: true })
+    expect(updates[0].is).toEqual({})
+  })
+
+  it('a claim that matches no row is already, and nothing is sent', async () => {
+    const { admin, updates } = noticeAdmin(null, { claimRows: false })
+    expect(await send(admin)).toBe('already')
+    expect(updates).toHaveLength(1)
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('a failure after the claim puts a null stamp back to null and records the error', async () => {
+    const { admin, updates, state } = noticeAdmin(null)
     sendMock.mockResolvedValue({ error: { name: 'validation_error', message: 'bad address' } })
-    const { admin, updates } = fakeAdmin()
-    expect(await sendRepickNotice(admin, 'e1', notice, 'pool')).toBe('failed')
-    expect(updates).toEqual([{ repick_notice_error: expect.stringContaining('bad address') }])
+    expect(await send(admin)).toBe('failed')
+    expect(updates[1].values).toEqual({ repick_notice_sent_at: null, repick_notice_error: expect.stringContaining('bad address') })
+    expect(state.stamp).toBeNull()
   })
 
-  it('returns failed after the timeout, with a timeout reason', async () => {
+  it('a failure after the claim puts an older stamp back as it was', async () => {
+    const old = '2026-12-08T11:00:00.000Z'
+    const { admin, updates, state } = noticeAdmin(old)
+    sendMock.mockResolvedValue({ error: { name: 'validation_error', message: 'nope' } })
+    expect(await send(admin)).toBe('failed')
+    expect(updates[1].values).toMatchObject({ repick_notice_sent_at: old })
+    expect(state.stamp).toBe(old)
+  })
+
+  it('returns quota when the daily quota is used, restoring the stamp and recording the error', async () => {
+    const { admin, updates, state } = noticeAdmin(null)
+    sendMock.mockResolvedValue({ error: { name: 'daily_quota_exceeded', message: 'You have reached your daily email sending quota.' } })
+    expect(await send(admin)).toBe('quota')
+    expect(updates[1].values).toEqual({ repick_notice_sent_at: null, repick_notice_error: expect.any(String) })
+    expect(state.stamp).toBeNull()
+  })
+
+  it('returns failed after the timeout, restoring the stamp, with a timeout reason', async () => {
     sendMock.mockImplementation(() => new Promise(() => {}))
-    const { admin, updates } = fakeAdmin()
-    const p = sendRepickNotice(admin, 'e1', notice, 'pool')
+    const { admin, updates, state } = noticeAdmin(null)
+    const p = send(admin)
     await vi.advanceTimersByTimeAsync(EMAIL_SEND_TIMEOUT_MS)
     expect(await p).toBe('failed')
-    expect(updates).toEqual([{ repick_notice_error: expect.stringMatching(/timed out/i) }])
+    expect(updates[1].values).toEqual({ repick_notice_sent_at: null, repick_notice_error: expect.stringMatching(/timed out/i) })
+    expect(state.stamp).toBeNull()
   })
 
-  it('does not let a throwing provider escape', async () => {
+  it('does not let a throwing provider escape, and restores the stamp', async () => {
     sendMock.mockImplementation(() => { throw new Error('boom') })
-    const { admin } = fakeAdmin()
-    expect(await sendRepickNotice(admin, 'e1', notice, 'pool')).toBe('failed')
+    const { admin, state } = noticeAdmin(null)
+    expect(await send(admin)).toBe('failed')
+    expect(state.stamp).toBeNull()
   })
 
   it('logs neither the address nor the token, even when the provider error contains them', async () => {
     const spies = (['error', 'warn', 'log', 'info'] as const).map(m => vi.spyOn(console, m).mockImplementation(() => {}))
     sendMock.mockResolvedValue({ error: { name: 'validation_error', message: `rejected ${ADDRESS} ${TOKEN}` } })
-    const { admin } = fakeAdmin()
-    await sendRepickNotice(admin, 'e1', notice, 'pool')
+    await send(noticeAdmin(null).admin)
     sendMock.mockImplementation(() => { throw new Error(`boom ${ADDRESS} ${TOKEN}`) })
-    await sendRepickNotice(admin, 'e1', notice, 'pool')
+    await send(noticeAdmin(null).admin)
+    await send(noticeAdmin(SINCE).admin)
     for (const spy of spies) {
       for (const call of spy.mock.calls) {
         const text = JSON.stringify(call)
@@ -164,5 +236,6 @@ describe('sendRepickNotice', () => {
   it('exports the pacing constants', () => {
     expect(REPICK_SEND_GAP_MS).toBe(250)
     expect(REPICK_SEND_BUDGET_MS).toBe(18_000)
+    expect(REPICK_REMIND_COOLDOWN_MS).toBe(600_000)
   })
 })

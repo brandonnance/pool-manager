@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireBowlCommissioner, syncBowlPool, type BowlCommissionerCheck } from '@/lib/bowl/server'
-import { sendConfirmation, sendRepickNotice, REPICK_SEND_BUDGET_MS } from '@/lib/bowl/send'
+import { sendConfirmation, sendRepickNotice, REPICK_SEND_BUDGET_MS, REPICK_REMIND_COOLDOWN_MS } from '@/lib/bowl/send'
 import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import { POST as syncPOST, maxDuration as syncMaxDuration } from '../sync/route'
 import { POST as settingsPOST } from '../settings/route'
@@ -621,7 +621,9 @@ describe('POST /api/bowl/entrants notify_repick', () => {
 
   /** A sender that records who it was called for and stamps them, as the real one does. */
   const stampingSender = (fake: ReturnType<typeof noticeAdmin>, ms = 0, outcomes: Record<string, 'sent' | 'failed' | 'quota'> = {}) => {
-    notice.mockImplementation(async (_a, id) => {
+    notice.mockImplementation(async (_a, id, _i, _s, sentSince) => {
+      const row = fake.tables.bowl_entrants.find(e => e.id === id)!
+      if (row.repick_notice_sent_at && Date.parse(row.repick_notice_sent_at as string) >= Date.parse(sentSince)) return 'already'
       if (ms) await new Promise(r => setTimeout(r, ms))
       const outcome = outcomes[id] ?? 'sent'
       if (outcome === 'sent') fake.tables.bowl_entrants.find(e => e.id === id)!.repick_notice_sent_at = new Date().toISOString()
@@ -700,6 +702,43 @@ describe('POST /api/bowl/entrants notify_repick', () => {
     expect(REPICK_SEND_BUDGET_MS).toBe(18_000)
     expect(await res.json()).toEqual({ success: true, sent: 2, failed: 0, remaining: 2, skipped: 0, quota: false, last: 'en-2' })
     expect(sentTo()).toEqual(['en-1', 'en-2'])
+  })
+
+  it('mode new passes each person\'s newest reopen time as sentSince', async () => {
+    const later = { ...reopenedGame, id: 'g2', name: 'Second Bowl', reopened_at: '2026-12-09T08:00:00Z' }
+    const fake = noticeAdmin({ games: [reopenedGame, later], entries: [{ id: 'ey-1', entrant_id: 'en-1', entry_name: 'Entry 1' }] })
+    stampingSender(fake)
+    await run(fake, { mode: 'new' })
+    expect(notice.mock.calls.map(c => c[4])).toEqual(['2026-12-09T08:00:00.000Z'])
+  })
+
+  it('mode all passes the request time minus the cooldown as sentSince', async () => {
+    const fake = noticeAdmin()
+    stampingSender(fake)
+    await run(fake, { mode: 'all' })
+    const expected = new Date(Date.parse('2026-12-08T13:00:00Z') - REPICK_REMIND_COOLDOWN_MS).toISOString()
+    expect(notice.mock.calls.map(c => c[4])).toEqual([expected, expected, expected])
+  })
+
+  it('an already outcome counts as neither sent nor failed, advances last, and waits no gap', async () => {
+    const fake = noticeAdmin()
+    const at: number[] = []
+    notice.mockImplementation(async (_a, id) => { at.push(Date.now()); return id === 'en-2' ? 'already' : 'sent' })
+    const res = await run(fake)
+    expect(await res.json()).toEqual({ success: true, sent: 2, failed: 0, remaining: 0, skipped: 0, quota: false, last: 'en-3' })
+    expect(sentTo()).toEqual(['en-1', 'en-2', 'en-3'])
+    expect(at.map(t => t - at[0])).toEqual([0, 250, 250])
+  })
+
+  it('two back-to-back reminders over the same three people send three emails, not six', async () => {
+    const fake = noticeAdmin()
+    let real = 0
+    stampingSender(fake)
+    const inner = notice.getMockImplementation()!
+    notice.mockImplementation(async (...a) => { const o = await inner(...a); if (o === 'sent') real++; return o })
+    await run(fake, { mode: 'all' })
+    await run(fake, { mode: 'all' })
+    expect(real).toBe(3)
   })
 
   it('mode new again after a full run sends nothing', async () => {
