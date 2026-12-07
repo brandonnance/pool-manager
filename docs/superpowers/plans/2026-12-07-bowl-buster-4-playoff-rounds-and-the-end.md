@@ -127,7 +127,7 @@ export async function claimBowlSync(admin: Admin, bowlPoolId: string, now: Date,
 
 **New `POST /api/bowl/settings` actions** (document them in the route's header comment):
 - `slot_options { gameId }` → `200 { options: SlotOption[] }`. Fetches ESPN (`fetchPostseason(auth.bowlPool.season_year)`, mapped with `mapBowlEvent`); a fetch failure → `502 { error: MATCH_ERRORS.espnDown }`.
-- `match_slot { gameId, espnEventId }` → fetch ESPN (502 as above), `planMatch`, then write `espn_event_id` on the row with the write itself requiring `espn_event_id` still null (no row written → `409 alreadyMatched`). Then re-read the pool's rows: if another row holds the same `espn_event_id`, set this row's back to null and answer `409 takenElsewhere`. Then run `syncBowlPool` (a failure is not an error of the match) and answer `200 { success: true, synced: boolean }`.
+- `match_slot { gameId, espnEventId }` → fetch ESPN (502 as above), `planMatch`, then write `espn_event_id` on the row with the write itself requiring `espn_event_id` still null (no row written → `409 alreadyMatched`). `bowl_games` has `unique (bowl_pool_id, espn_event_id)`: a unique violation on this write (Postgres error code `23505`) answers `409 takenElsewhere` and nothing is written. Then run `syncBowlPool` (a failure is not an error of the match) and answer `200 { success: true, synced: boolean }`.
 - `unmatch_slot { gameId }` → `planUnmatch`, then write the patch with the write itself requiring `home_team` and `away_team` still null (no row written → `409 backedByTeams`). `200 { success: true }`.
 
 **The Sync button.** `lazySyncBowlPool` calls `claimBowlSync` (its behavior, including the default 60-second claim and the `claimTtlMs` option, does not change). `POST /api/bowl/sync` calls `claimBowlSync(admin, bowlPoolId, new Date(), MANUAL_SYNC_CLAIM_TTL_MS)` first: `'busy'` → `409 { error: SYNC_BUSY_ERROR }`; `'error'` → `500 { error: 'Sync failed' }`; `'claimed'` → today's behavior.
@@ -149,7 +149,7 @@ it('slot_options returns the options and answers 502 when ESPN fails', ...)
 it('match_slot writes the event id, syncs, and replies { success: true, synced: true }', ...)
 it('match_slot writes nothing when ESPN fails (502)', ...)
 it('match_slot answers 409 when the row was matched since the page loaded', ...)        // the guarded write returns no row
-it('match_slot undoes its write and answers 409 when another row holds the same ESPN game afterwards', ...)
+it('match_slot answers 409 takenElsewhere when the write hits the unique constraint (error code 23505)', ...)
 it('match_slot still replies success with synced false when the sync after it fails', ...)
 it('unmatch_slot writes the detached patch, and answers 409 when a team was named since', ...)
 it('every new action is refused for a non-commissioner', ...)                           // same assertion the file makes for the other actions
