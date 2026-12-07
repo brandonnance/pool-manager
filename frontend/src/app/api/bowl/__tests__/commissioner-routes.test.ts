@@ -6,7 +6,7 @@ import { sendConfirmation, sendRepickNotice, REPICK_SEND_BUDGET_MS, REPICK_REMIN
 import { placeholderSlotRows, pool25, recordingAdmin, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import fx26 from '@/lib/bowl/__tests__/fixtures/espn-postseason-2026-tbd.json'
 import { MATCH_ERRORS } from '@/lib/bowl/slot-match'
-import { detachedSlotPatch, type BowlGameRow } from '@/lib/bowl/sync'
+import { asSeeds, detachedSlotPatch, type BowlGameRow } from '@/lib/bowl/sync'
 import type { TeamSnap } from '@/lib/bowl/bracket'
 import { POST as syncPOST, maxDuration as syncMaxDuration } from '../sync/route'
 import { POST as settingsPOST, maxDuration as settingsMaxDuration } from '../settings/route'
@@ -550,7 +550,7 @@ describe('POST /api/bowl/settings: matching a playoff game by hand', () => {
     return settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', ...body }))
   }
 
-  it('has 30 seconds, since a match waits on ESPN twice', () => {
+  it('has 30 seconds, for a slow ESPN', () => {
     expect(settingsMaxDuration).toBe(30)
   })
 
@@ -580,10 +580,12 @@ describe('POST /api/bowl/settings: matching a playoff game by hand', () => {
     expect(await res.json()).toEqual({ error: MATCH_ERRORS.notFound })
   })
 
-  it('match_slot writes the event id, syncs, and replies { success: true, synced: true }', async () => {
+  it('match_slot writes the event id, syncs, and replies { success: true, synced: true }, asking ESPN once', async () => {
     espnAnswers()
     const fake = matchAdmin({ games: placeholderSlotRows })
-    sync.mockImplementationOnce(async () => {
+    let deps: Parameters<typeof syncBowlPool>[2]
+    sync.mockImplementationOnce(async (_admin, _id, d) => {
+      deps = d
       fake.writes.push({ table: 'SYNC', values: null, eq: {}, is: {} })
       return { ok: true, games: 48, pending: 0 }
     })
@@ -594,7 +596,52 @@ describe('POST /api/bowl/settings: matching a playoff game by hand', () => {
       { table: 'bowl_games', values: { espn_event_id: ORANGE }, eq: { id: 'slot-SFA', bowl_pool_id: 'bp-1' }, is: { espn_event_id: null } },
       { table: 'SYNC', values: null, eq: {}, is: {} },
     ])
-    expect(sync).toHaveBeenCalledWith(fake, 'bp-1')
+    // The sync is handed the events the check already fetched, so ESPN is asked once.
+    expect(sync).toHaveBeenCalledWith(fake, 'bp-1', { fetch: expect.any(Function) })
+    expect((await deps!.fetch!(2026)).events).toEqual(fx26.events)
+    expect(espn).toHaveBeenCalledTimes(1)
+  })
+
+  it('slot_options and match_slot answer 502, and write nothing, when ESPN answers with no game', async () => {
+    espn = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ events: [] }) }))
+    vi.stubGlobal('fetch', espn)
+    for (const body of [{ action: 'slot_options', gameId: 'slot-SFA' }, { action: 'match_slot', gameId: 'slot-SFA', espnEventId: ORANGE }]) {
+      const fake = matchAdmin({ games: placeholderSlotRows })
+      const res = await run(fake, body)
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({ error: MATCH_ERRORS.espnDown })
+      expect(fake.writes).toEqual([])
+    }
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('match_slot answers 409 wrongSide, and writes nothing, for an ESPN game naming a team from the other side of the bracket', async () => {
+    // ESPN names seed 2 (the 2-and-3 side) in the Orange Bowl: it can be the SFB row's game, never SFA's.
+    const seed2 = asSeeds(pool26.playoff_seeds)[2]!
+    const events = structuredClone(fx26.events) as unknown as Array<{ id: string; competitions: Array<{ competitors: Array<{ homeAway: string; team: unknown }> }> }>
+    const home = events.find(e => e.id === ORANGE)!.competitions[0].competitors.find(c => c.homeAway === 'home')!
+    home.team = { id: seed2.id, abbreviation: seed2.abbr, displayName: seed2.name, shortDisplayName: seed2.name }
+    const answer = () => {
+      espn = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ events }) }))
+      vi.stubGlobal('fetch', espn)
+    }
+    answer()
+    const fake = matchAdmin({ games: placeholderSlotRows })
+    const res = await run(fake, { action: 'match_slot', gameId: 'slot-SFA', espnEventId: ORANGE })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: MATCH_ERRORS.wrongSide })
+    expect(fake.writes).toEqual([])
+    expect(sync).not.toHaveBeenCalled()
+
+    // The same game is the SFB row's to take: the seeds decide, not the round alone.
+    answer()
+    sync.mockResolvedValueOnce({ ok: true, games: 48, pending: 0 })
+    const other = matchAdmin({ games: placeholderSlotRows })
+    const ok = await run(other, { action: 'match_slot', gameId: 'slot-SFB', espnEventId: ORANGE })
+    expect(ok.status).toBe(200)
+    expect(other.writes).toEqual([
+      { table: 'bowl_games', values: { espn_event_id: ORANGE }, eq: { id: 'slot-SFB', bowl_pool_id: 'bp-1' }, is: { espn_event_id: null } },
+    ])
   })
 
   it('match_slot writes nothing when ESPN fails (502)', async () => {

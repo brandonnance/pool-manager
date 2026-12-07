@@ -127,7 +127,7 @@ export function SlotMatchDialog({ bowlPoolId, game, onClose, onMatched }: Props)
                 role="radio"
                 aria-checked={chosen === o.espnEventId}
                 disabled={saving}
-                onClick={() => setChosen(o.espnEventId)}
+                onClick={() => { setChosen(o.espnEventId); setError(null) }}
                 className={cn(
                   'min-h-11 w-full rounded-sm border px-3 py-2 text-left text-sm',
                   chosen === o.espnEventId ? 'border-ink bg-paper-shade font-semibold' : 'border-rule',

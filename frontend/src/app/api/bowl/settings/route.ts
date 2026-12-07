@@ -18,10 +18,10 @@
  * - action: 'close_entries'
  * - action: 'set_allow_edits' value: boolean
  * - action: 'slot_options'    gameId  (a playoff row; reply { options: SlotOption[] }, ESPN's playoff games of its round it
- *     can be matched to; 502 when ESPN can't be reached)
+ *     can be matched to; 502 when ESPN can't be reached or lists no game)
  * - action: 'match_slot'      gameId, espnEventId  (checked against ESPN's current list by `planMatch`, 502 when ESPN can't be
- *     reached; written only while the row is still unmatched, 409 otherwise or when another row took that game; then a sync,
- *     reply { success, synced })
+ *     reached or lists no game; written only while the row is still unmatched, 409 otherwise or when another row took that
+ *     game; then a sync from the same ESPN reply, reply { success, synced })
  * - action: 'unmatch_slot'    gameId  (`planUnmatch`; written only while the row still names no team, 409 otherwise)
  * - action: 'finish_pool'    (409 NOT_OVER_ERROR until every counted game is voided or final with a result; then sets pools.status to
  *     'completed'; a pool already completed answers success and writes nothing)
@@ -41,7 +41,7 @@ import type { Database } from '@/types/database'
 
 type PoolPatch = Database['public']['Tables']['bowl_pools']['Update']
 
-/** match_slot can wait on ESPN twice (the check, then the sync), up to 8 seconds each. */
+/** match_slot and set_seeds each wait on ESPN once (up to 8 seconds) besides their database work. */
 export const maxDuration = 30
 
 export async function POST(request: NextRequest) {
@@ -101,11 +101,20 @@ export async function POST(request: NextRequest) {
       }
       return NextResponse.json(plan.lockAt === undefined ? { success: true } : { success: true, lockAt: plan.lockAt })
     }
-    /** ESPN's postseason games as the sync maps them; null when ESPN can't be reached. Read before the rows, so the check sees the latest rows. */
-    const espnGames = async (): Promise<MappedBowlGame[] | null> => {
+    /**
+     * ESPN's postseason as fetched (`events`, handed on to the sync after a match so ESPN is asked once)
+     * and as the sync maps it (`mapped`); null when ESPN can't be reached or its reply maps to no game,
+     * which the sync treats as a failure too. Read before the rows, so the check sees the latest rows.
+     */
+    const espnGames = async (): Promise<{ events: unknown[]; mapped: MappedBowlGame[] } | null> => {
       try {
         const { events } = await fetchPostseason(auth.bowlPool.season_year)
-        return events.map(mapBowlEvent).filter((g): g is MappedBowlGame => g !== null)
+        const mapped = events.map(mapBowlEvent).filter((g): g is MappedBowlGame => g !== null)
+        if (mapped.length === 0) {
+          console.error('[bowl/settings] ESPN listed no postseason games')
+          return null
+        }
+        return { events, mapped }
       } catch (e) {
         console.error('[bowl/settings] ESPN', errorMessage(e))
         return null
@@ -218,24 +227,24 @@ export async function POST(request: NextRequest) {
       case 'slot_options': {
         const gameId = typeof body.gameId === 'string' ? body.gameId : ''
         if (!gameId) return NextResponse.json({ error: 'gameId required' }, { status: 400 })
-        const mapped = await espnGames()
-        if (!mapped) return espnDown()
+        const espn = await espnGames()
+        if (!espn) return espnDown()
         const gamesRes = await loadGames()
         if (gamesRes.error) return fail(gamesRes.error)
         const games = gamesRes.data ?? []
         const row = games.find(g => g.id === gameId)
         if (!row) return NextResponse.json({ error: MATCH_ERRORS.notFound }, { status: 404 })
-        return NextResponse.json({ options: slotOptions(row, games, mapped, asSeeds(auth.bowlPool.playoff_seeds)) })
+        return NextResponse.json({ options: slotOptions(row, games, espn.mapped, asSeeds(auth.bowlPool.playoff_seeds)) })
       }
       case 'match_slot': {
         const gameId = typeof body.gameId === 'string' ? body.gameId : ''
         const espnEventId = typeof body.espnEventId === 'string' ? body.espnEventId : ''
         if (!gameId || !espnEventId) return NextResponse.json({ error: 'gameId and espnEventId required' }, { status: 400 })
-        const mapped = await espnGames()
-        if (!mapped) return espnDown()
+        const espn = await espnGames()
+        if (!espn) return espnDown()
         const gamesRes = await loadGames()
         if (gamesRes.error) return fail(gamesRes.error)
-        const plan = planMatch({ games: gamesRes.data ?? [], gameId, espnEventId, mapped, seeds: asSeeds(auth.bowlPool.playoff_seeds) })
+        const plan = planMatch({ games: gamesRes.data ?? [], gameId, espnEventId, mapped: espn.mapped, seeds: asSeeds(auth.bowlPool.playoff_seeds) })
         if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
         // The write rides on the row still being unmatched, so a match made since the read is never
         // overwritten. (bowl_pool_id, espn_event_id) is unique: the same game matched to another row
@@ -251,10 +260,11 @@ export async function POST(request: NextRequest) {
         if (matchErr?.code === '23505') return NextResponse.json({ error: MATCH_ERRORS.takenElsewhere }, { status: 409 })
         if (matchErr) return fail(matchErr)
         if (!matched) return NextResponse.json({ error: MATCH_ERRORS.alreadyMatched }, { status: 409 })
-        // The sync fills the name, the kickoff and any teams. The match stands whether or not it runs.
+        // The sync fills the name, the kickoff and any teams, from the reply the check used (ESPN is
+        // asked once, and the sync sees exactly what was checked). The match stands whether or not it runs.
         let synced = false
         try {
-          synced = (await syncBowlPool(admin, bowlPoolId)).ok
+          synced = (await syncBowlPool(admin, bowlPoolId, { fetch: async () => ({ events: espn.events }) })).ok
         } catch (e) {
           console.error('[bowl/settings] sync after match_slot', errorMessage(e))
         }

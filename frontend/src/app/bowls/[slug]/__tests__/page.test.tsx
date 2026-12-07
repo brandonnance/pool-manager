@@ -3,15 +3,15 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { pool } from '@/lib/bowl/__tests__/helpers'
 
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => ({})) }))
-vi.mock('@/lib/bowl/server', async importActual => ({ ...(await importActual<typeof import('@/lib/bowl/server')>()), getSheet: vi.fn(), getPublicPool: vi.fn(), isBowlPoolOver: vi.fn(async () => false) }))
-vi.mock('@/lib/bowl/board', () => ({ loadBoard: vi.fn() }))
+vi.mock('@/lib/bowl/server', async importActual => ({ ...(await importActual<typeof import('@/lib/bowl/server')>()), getSheet: vi.fn(), getPublicPool: vi.fn(), getEntrantByToken: vi.fn(), isBowlPoolOver: vi.fn(async () => false) }))
+vi.mock('@/lib/bowl/board', () => ({ loadBoard: vi.fn(), entryStandings: vi.fn(() => ({})) }))
 vi.mock('@/lib/bowl/background-sync', () => ({ refreshBowlPoolInBackground: vi.fn() }))
 vi.mock('@/components/bowl/board/bowl-board', () => ({ BowlBoard: () => <p>The leaderboard</p> }))
 
-import { getPublicPool, getSheet, isBowlPoolOver } from '@/lib/bowl/server'
+import { getEntrantByToken, getPublicPool, getSheet, isBowlPoolOver, type EntrantView } from '@/lib/bowl/server'
 import { loadBoard, type Board } from '@/lib/bowl/board'
 import BowlBusterPage, { generateMetadata, maxDuration } from '../page'
-import { maxDuration as entrantMaxDuration } from '../e/[token]/page'
+import BowlEntrantPage, { maxDuration as entrantMaxDuration } from '../e/[token]/page'
 
 const SLUG = 'office-pool'
 const sheet = vi.mocked(getSheet)
@@ -102,5 +102,35 @@ describe('the public Bowl Buster page', () => {
     expect(screen.queryByText('The leaderboard')).not.toBeInTheDocument()
     expect(errSpy).toHaveBeenCalledWith('[bowl/public] board unavailable:', 'statement timeout')
     expect(JSON.stringify(errSpy.mock.calls)).not.toContain(SLUG)
+  })
+})
+
+// The private link page has no test file of its own; this file already loads it (its maxDuration above).
+describe('the private link page after the lock', () => {
+  const TOKEN = '0123456789abcdef0123456789abcdef0123456789abcdef'
+  const view: EntrantView = {
+    entrant: { id: 'en-1', name: 'Pat', email: 'pat@example.com' },
+    poolName: 'Office Pool', seasonYear: 2026, pool: { id: 'p1', last_synced_at: null },
+    state: 'locked', beforeLock: false, allowEdits: false, sheet: null, entries: [],
+  }
+  const title = { id: 'f', round: 'final', voided: false, home: { id: 'h' }, away: { id: 'a' }, homeScore: 28, awayScore: 20 }
+  const renderPrivate = async () => render(await BowlEntrantPage({ params: Promise.resolve({ slug: SLUG, token: TOKEN }) }))
+
+  it('stamps the page Final once the loaded board says the pool is over, and Locked before or when the board cannot be read', async () => {
+    vi.mocked(getEntrantByToken).mockResolvedValue(view)
+    load.mockResolvedValue({ state: 'locked', board: { games: [{ ...title, status: 'in_progress' }], entries: [] } as unknown as Board })
+    await renderPrivate()
+    expect(screen.getByText('Locked')).toBeInTheDocument()
+    cleanup()
+    load.mockResolvedValue({ state: 'locked', board: { games: [{ ...title, status: 'final' }], entries: [] } as unknown as Board })
+    await renderPrivate()
+    expect(screen.getByText('Final')).toBeInTheDocument()
+    expect(screen.queryByText('Locked')).not.toBeInTheDocument()
+    expect(errSpy).not.toHaveBeenCalled()
+    cleanup()
+    load.mockRejectedValue(new Error('statement timeout'))
+    await renderPrivate()
+    expect(screen.getByText('Locked')).toBeInTheDocument()
+    expect(screen.queryByText('Final')).not.toBeInTheDocument()
   })
 })

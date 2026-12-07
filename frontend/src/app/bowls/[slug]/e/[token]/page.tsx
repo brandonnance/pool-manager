@@ -17,6 +17,7 @@ import { getEntrantByToken, getPublicPool } from '@/lib/bowl/server'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { entryStandings, loadBoard, type EntryStanding } from '@/lib/bowl/board'
+import { poolOver } from '@/lib/bowl/scoring'
 import { fmtLockLabel } from '@/lib/bowl/format'
 import { shareMetadata } from '@/lib/share-metadata'
 import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
@@ -68,13 +69,18 @@ export default async function BowlEntrantPage({ params }: PageProps) {
   if (view.beforeLock) refreshBowlPoolInBackground(view.pool)
   const { entrant, state, sheet, entries } = view
 
-  // After the lock: each entry's place and points. loadBoard refreshes the scores itself, so no
-  // second refresh starts here. If it fails the entries still show, without standings.
+  // After the lock: each entry's place and points, and whether the pool is over (the stamp reads
+  // Final, as the public page's does). loadBoard refreshes the scores itself, so no second refresh
+  // starts here. If it fails the entries still show, without standings, and the stamp reads Locked.
   let standings: Record<string, EntryStanding> | undefined
+  let over = false
   if (state === 'locked') {
     try {
       const loaded = await loadBoard(createAdminClient(), slug)
-      if (loaded?.state === 'locked') standings = entryStandings(loaded.board, entries.map(e => e.id))
+      if (loaded?.state === 'locked') {
+        standings = entryStandings(loaded.board, entries.map(e => e.id))
+        over = poolOver(loaded.board.games)
+      }
     } catch (e) {
       console.error('[bowl/entrant] board unavailable:', e instanceof Error ? e.message : 'unknown error')
     }
@@ -86,7 +92,7 @@ export default async function BowlEntrantPage({ params }: PageProps) {
       kicker={`Bowl Buster · ${view.seasonYear} season`}
       title={view.poolName}
       width="xl"
-      aside={state === 'locked' ? <Stamp>Locked</Stamp> : undefined}
+      aside={state === 'locked' ? <Stamp>{over ? 'Final' : 'Locked'}</Stamp> : undefined}
     >
       <section aria-labelledby="entrant-heading" className={sheetClass}>
         <h2 id="entrant-heading" className={`${sheetHeadingClass} max-w-full break-words`}>

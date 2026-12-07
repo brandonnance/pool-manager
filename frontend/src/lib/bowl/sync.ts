@@ -9,6 +9,9 @@
 // of ESPN's two, whether the same two teams flipped or one known team moved as ESPN named the second
 // (the later playoff rounds fill one team at a time). A changed team is a stored team ESPN replaced or
 // now lists as TBD. A cancellation is always held.
+// The teams overrule a match (spec §12.4): a playoff game whose named teams belong to another row moves
+// to that row, with entries in or not, and the row it leaves lets go of it through `detachedSlotPatch`,
+// which clears that row's stored teams too. No pick is touched: picks are kept by row and team.
 // A bowl ESPN adds later joins the sheet only while entries are closed and there are none.
 // A dropped row takes ESPN's teams directly and is never held; a voided row keeps its teams and is never held.
 
@@ -103,8 +106,11 @@ export function countedScoreGames(rows: ScoreRow[]): ScoreGame[] {
 const SLOT_NAMES = { r1: 'First Round', qf: 'Quarterfinal', sf: 'Semifinal', final: 'National Championship' } as const
 
 /**
- * A playoff slot row let go of its ESPN event: the placeholder name and nothing else, so the next
- * sync matches the slot again under the seeds then in force (used when the seeds are corrected).
+ * A playoff slot row let go of its ESPN event: the placeholder name and nothing else (no teams, scores,
+ * kickoff or held change), so the next sync matches the slot again under the seeds then in force. Used
+ * when the seeds are corrected, when the commissioner unmatches a row, and as the let-go write when the
+ * teams overrule a match: a row that gives its game up to another row is written with this patch first,
+ * so its stored teams are cleared, with entries in or not.
  */
 export function detachedSlotPatch(round: Exclude<Round, 'bowl'>): GameUpdate {
   return {

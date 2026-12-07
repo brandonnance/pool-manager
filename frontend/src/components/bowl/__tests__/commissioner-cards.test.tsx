@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { pool25, rows2025, rowsPlaceholders } from '@/lib/bowl/__tests__/helpers'
 import { toast } from 'sonner'
 import { BowlGamesCard } from '../bowl-games-card'
@@ -990,6 +990,22 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     expect(within(matchDialog()).getByRole('button', { name: 'Match' })).toBeEnabled()
   })
 
+  it('clears a refusal once another game is chosen', async () => {
+    routeFetch({
+      slot_options: { ok: true, body: { options: OPTIONS } },
+      match_slot: { ok: false, body: { error: 'That ESPN game is already matched to another row.' } },
+    })
+    const [, games] = slotRow('SFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    await openDialog()
+    fireEvent.click(within(matchDialog()).getAllByRole('radio')[0])
+    fireEvent.click(within(matchDialog()).getByRole('button', { name: 'Match' }))
+    expect(await within(matchDialog()).findByText('That ESPN game is already matched to another row.')).toBeInTheDocument()
+    fireEvent.click(within(matchDialog()).getAllByRole('radio')[1])
+    expect(within(matchDialog()).queryByText('That ESPN game is already matched to another row.')).not.toBeInTheDocument()
+    expect(within(matchDialog()).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('closes the dialog on Cancel without writing', async () => {
     const fetchMock = routeFetch({ slot_options: { ok: true, body: { options: OPTIONS } } })
     const [, games] = slotRow('SFA')
@@ -1016,6 +1032,12 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     const named = { id: 'mi', abbr: 'MI', name: 'Miami', rank: null, logo: null }
     const [, games] = slotRow('QFA', { espn_event_id: '401', home_team: named as never })
     render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    expect(screen.queryByRole('button', { name: 'Unmatch' })).not.toBeInTheDocument()
+    cleanup()
+    // A matched championship with no team named yet: still no Unmatch (the sync matches it by its round alone).
+    const [, final] = slotRow('F', { espn_event_id: '401769076' })
+    render(<BowlGamesCard bowlPool={pool25} games={final} entryCount={0} />)
+    expect(screen.getAllByText('Matched to an ESPN game.')).toHaveLength(22)
     expect(screen.queryByRole('button', { name: 'Unmatch' })).not.toBeInTheDocument()
   })
 
