@@ -23,6 +23,8 @@
  *     reached; written only while the row is still unmatched, 409 otherwise or when another row took that game; then a sync,
  *     reply { success, synced })
  * - action: 'unmatch_slot'    gameId  (`planUnmatch`; written only while the row still names no team, 409 otherwise)
+ * - action: 'finish_pool'    (409 NOT_OVER_ERROR until every counted game is final or voided; then sets pools.status to
+ *     'completed'; a pool already completed answers success and writes nothing)
  *   Matching works before and after the lock: a match is not a pick change (spec §12.4).
  */
 import { NextRequest, NextResponse } from 'next/server'
@@ -31,6 +33,9 @@ import { errorMessage, requireBowlCommissioner, syncBowlPool } from '@/lib/bowl/
 import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from '@/lib/bowl/espn'
 import { asSeeds, detachedSlotPatch } from '@/lib/bowl/sync'
 import { MATCH_ERRORS, planMatch, planUnmatch, slotOptions } from '@/lib/bowl/slot-match'
+import { NOT_OVER_ERROR } from '@/lib/bowl/entry-rules'
+import { poolOver, type ScoreGame } from '@/lib/bowl/scoring'
+import type { Round } from '@/lib/bowl/bracket'
 import { planConfirmChange, planUnvoid, planVoid, type GameActionPlan } from '@/lib/bowl/game-actions'
 import { SEEDS_CHANGED_WHILE_CONFIRMING_ERROR, entryCountOrSome, planConfirmSeeds, planOpenEntries, planSetIncluded, planSetSeeds } from '@/lib/bowl/settings'
 import type { Database } from '@/types/database'
@@ -275,6 +280,17 @@ export async function POST(request: NextRequest) {
           .maybeSingle()
         if (unmatchErr) return fail(unmatchErr)
         if (!unmatched) return NextResponse.json({ error: MATCH_ERRORS.backedByTeams }, { status: 409 })
+        return NextResponse.json({ success: true })
+      }
+      case 'finish_pool': {
+        if (auth.pool.status === 'completed') return NextResponse.json({ success: true })
+        const gamesRes = await loadGames()
+        if (gamesRes.error) return fail(gamesRes.error)
+        const counted = (gamesRes.data ?? []).filter(g => g.included)
+          .map(g => ({ round: g.round as Round, status: g.status as ScoreGame['status'], voided: g.voided }))
+        if (!poolOver(counted)) return NextResponse.json({ error: NOT_OVER_ERROR }, { status: 409 })
+        const { error: finishErr } = await admin.from('pools').update({ status: 'completed' }).eq('id', auth.pool.id)
+        if (finishErr) return fail(finishErr)
         return NextResponse.json({ success: true })
       }
       default:

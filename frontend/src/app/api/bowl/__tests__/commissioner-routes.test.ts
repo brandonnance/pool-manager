@@ -11,6 +11,7 @@ import type { TeamSnap } from '@/lib/bowl/bracket'
 import { POST as syncPOST, maxDuration as syncMaxDuration } from '../sync/route'
 import { POST as settingsPOST, maxDuration as settingsMaxDuration } from '../settings/route'
 import { EMAIL_IN_USE_ERROR } from '@/lib/bowl/entrant-admin'
+import { NOT_OVER_ERROR } from '@/lib/bowl/entry-rules'
 import { POST as entrantsPOST, maxDuration as entrantsMaxDuration } from '../entrants/route'
 
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }))
@@ -68,6 +69,7 @@ const requests: Array<[string, (r: NextRequest) => Promise<Response>, string, Re
   ['settings slot_options', settingsPOST, '/api/bowl/settings', { action: 'slot_options', gameId: 'slot-SFA' }],
   ['settings match_slot', settingsPOST, '/api/bowl/settings', { action: 'match_slot', gameId: 'slot-SFA', espnEventId: '401874300' }],
   ['settings unmatch_slot', settingsPOST, '/api/bowl/settings', { action: 'unmatch_slot', gameId: 'slot-SFA' }],
+  ['settings finish_pool', settingsPOST, '/api/bowl/settings', { action: 'finish_pool' }],
   ['entrants resend', entrantsPOST, '/api/bowl/entrants', { action: 'resend', entrantId: 'en-1' }],
   ['entrants update_entrant', entrantsPOST, '/api/bowl/entrants', { action: 'update_entrant', entrantId: 'en-1', email: 'new@example.com' }],
   ['entrants remove_entry', entrantsPOST, '/api/bowl/entrants', { action: 'remove_entry', entryId: 'ey-1' }],
@@ -679,6 +681,59 @@ describe('POST /api/bowl/settings: matching a playoff game by hand', () => {
       expect(fake.writes).toEqual([])
     }
     expect(espn).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /api/bowl/settings finish_pool', () => {
+  const finished = rows2025.map(r => ({ ...r, status: 'final' as const }))
+  const run = async (games: BowlGameRow[], status = 'open') => {
+    const fake = recordingAdmin({ pool: pool25, games })
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, pool: { ...allowed.pool, status } })
+    const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'finish_pool' }))
+    return { res, fake }
+  }
+
+  it('answers 409 with NOT_OVER_ERROR while a counted game is unfinished, and writes nothing', async () => {
+    const games = finished.map((r, i) => (i === 0 ? { ...r, status: 'in_progress' as const } : r))
+    const { res, fake } = await run(games)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: NOT_OVER_ERROR })
+    expect(fake.writes).toEqual([])
+  })
+
+  it('ignores a dropped bowl that never played', async () => {
+    const dropped = { ...finished.find(r => r.round === 'bowl')!, included: false, status: 'scheduled' as const }
+    const games = finished.map(r => (r.id === dropped.id ? dropped : r))
+    const { res } = await run(games)
+    expect(res.status).toBe(200)
+  })
+
+  it('sets pools.status to completed once every counted game is final or voided', async () => {
+    const bowl = finished.find(r => r.round === 'bowl')!
+    const games = finished.map(r => (r.id === bowl.id ? { ...r, status: 'scheduled' as const, voided: true } : r))
+    const { res, fake } = await run(games)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true })
+    expect(fake.writes).toEqual([{ table: 'pools', op: 'update', values: { status: 'completed' }, where: { id: 'pool-1' } }])
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('on a completed pool answers success and writes nothing', async () => {
+    const { res, fake } = await run(finished, 'completed')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true })
+    expect(fake.writes).toEqual([])
+  })
+
+  it('is refused for a non-commissioner', async () => {
+    const fake = recordingAdmin({ pool: pool25, games: finished })
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ok: false, status: 403, error: 'Commissioner access required' })
+    const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'finish_pool' }))
+    expect(res.status).toBe(403)
+    expect(fake.writes).toEqual([])
+    expect(fake.reads).toEqual([])
   })
 })
 

@@ -215,6 +215,14 @@ describe('loadBoard', () => {
     expect(count(admin.reads, 'bowl_games') - before.games).toBe(1)
   })
 
+  it('returns the locked board for a completed pool without syncing or queueing a refresh', async () => {
+    const admin = recordingAdmin({ pool: { ...lockedPool, last_synced_at: '2026-12-13T11:00:00Z' }, games: [live()], poolsRow: { ...poolsRow, status: 'completed' }, entries })
+    const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)
+    expect(res?.state).toBe('locked')
+    expect(sync).not.toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
   it('does not wait on ESPN when nothing is in play', async () => {
     const admin = recordingAdmin({ pool: lockedPool, games: [game({ id: 'g1', status: 'final', home_score: 3, away_score: 1 })], poolsRow, entries })
     const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)

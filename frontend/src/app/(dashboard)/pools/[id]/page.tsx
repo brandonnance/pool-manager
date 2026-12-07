@@ -123,7 +123,8 @@ export default async function PoolDetailPage({ params }: PageProps) {
   const bowlData = pool.type === 'bowl_buster' && isCommissioner
     ? await getBowlData(id) : null
   // A commissioner's visit keeps the schedule fresh without the Sync button (at most every 15 minutes).
-  if (bowlData) refreshBowlPoolInBackground(bowlData.bowlPool)
+  // A finished pool makes no ESPN call from a page load.
+  if (bowlData && pool.status !== 'completed') refreshBowlPoolInBackground(bowlData.bowlPool)
   const bowlPublic = pool.type === 'bowl_buster' && !isCommissioner
     ? (await supabase.from('bowl_pools').select('public_slug, entries_open, lock_at').eq('pool_id', id).maybeSingle()).data
     : null

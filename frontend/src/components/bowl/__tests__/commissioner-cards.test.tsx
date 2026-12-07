@@ -347,6 +347,65 @@ describe('BowlSettingsCard: opening the public sheet', () => {
   })
 })
 
+describe('BowlSettingsCard: finishing the pool', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-30T12:00:00Z')) })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+  const HEADLINE = 'Winner: Alpha · 12 points'
+  const DETAIL = 'On the tiebreaker: guessed 50, the game had 48.'
+  const over = { over: true, headline: HEADLINE, detail: DETAIL }
+  const finishCard = (finish: { over: boolean; headline: string | null; detail: string | null }, poolStatus = 'open', entryCount = 3) =>
+    render(<BowlSettingsCard bowlPool={pool25} games={rows2025} poolStatus={poolStatus} entryCount={entryCount} finish={finish} />)
+
+  it('shows no Result section while games remain', () => {
+    finishCard({ over: false, headline: null, detail: null })
+    expect(screen.queryByText('Result')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Finish the pool' })).not.toBeInTheDocument()
+  })
+
+  it('shows the winner and "Finish the pool" once the pool is over, and posts finish_pool only after the confirmation', async () => {
+    const fetchMock = mockFetch()
+    finishCard(over)
+    expect(screen.getByText('Result')).toBeInTheDocument()
+    expect(screen.getByText(HEADLINE)).toBeInTheDocument()
+    expect(screen.getByText(DETAIL)).toBeInTheDocument()
+    expect(screen.getByText('Marks the pool finished so it can be archived. Scores stop updating from ESPN.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Finish the pool' }))
+    expect(within(dialog()).getByText('Finish the pool?')).toBeInTheDocument()
+    expect(within(dialog()).getByText('This cannot be undone. Scores stop updating from ESPN, so wait until the final score is right.')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
+    await closed()
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Finish the pool' }))
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Finish the pool' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(lastBody(fetchMock)).toEqual({ bowlPoolId: pool25.id, action: 'finish_pool' })
+  })
+
+  it('shows a refusal in the toast', async () => {
+    mockFetch({ ok: false, body: { error: 'The pool is not over yet. Every game must be final or voided.' } })
+    finishCard(over)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish the pool' }))
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Finish the pool' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The pool is not over yet. Every game must be final or voided.'))
+  })
+
+  it('says "No entries were in when picks locked." when the pool is over with no entries', () => {
+    finishCard({ over: true, headline: null, detail: null }, 'open', 0)
+    expect(screen.getByText('No entries were in when picks locked.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Finish the pool' })).toBeInTheDocument()
+  })
+
+  it('shows "Finished." and no button, and "Final" in the Entries line, once the pool is completed', () => {
+    finishCard(over, 'completed')
+    expect(screen.getByText('Finished.')).toBeInTheDocument()
+    expect(screen.getByText(HEADLINE)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Finish the pool' })).not.toBeInTheDocument()
+    expect(screen.getByText('Final')).toBeInTheDocument()
+    expect(screen.queryByText('Locked')).not.toBeInTheDocument()
+  })
+})
+
 describe('BowlEntrantsCard: fixing people and entries', () => {
   const pat = {
     id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],

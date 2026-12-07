@@ -1,5 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { BowlGameRow, BowlPoolRow } from '@/lib/bowl/sync'
+import { loadBoard } from '@/lib/bowl/board'
+import { outcome, poolOver, type ScoreGame } from '@/lib/bowl/scoring'
+import { winnerLines } from '@/lib/bowl/board-view'
+import type { Round } from '@/lib/bowl/bracket'
 import { noticeTargets, owedPicks, reopenedGameIds } from '@/lib/bowl/repick'
 
 /** Rows a request for picks returns at most. */
@@ -23,6 +27,8 @@ export interface BowlDashboardData {
   }>
   /** people: active people who owe at least one pick; entries: distinct entries owing among them; notEmailed: who 'new' would email; skipped: owe but their confirmation never went out. */
   owed: { people: number; entries: number; notEmailed: number; skipped: number }
+  /** over: every counted game is final or voided. headline/detail: the winner lines once over; null with no entries or when the board could not be read. */
+  finish: { over: boolean; headline: string | null; detail: string | null }
 }
 
 function fail(what: string, error: { message?: string }): never {
@@ -86,6 +92,21 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
   const activeIds = new Set(entrants.filter(e => e.active).map(e => e.id))
   const owingActive = owed.filter(o => activeIds.has(o.entrantId))
 
+  const over = poolOver(games.filter(g => g.included).map(g => ({ round: g.round as Round, status: g.status as ScoreGame['status'], voided: g.voided })))
+  let headline: string | null = null
+  let detail: string | null = null
+  if (over) {
+    try {
+      const load = await loadBoard(admin, bowlPool.public_slug)
+      if (load?.state === 'locked') {
+        const o = outcome(load.board.games, load.board.entries)
+        if (o) ({ headline, detail } = winnerLines(o, load.board.entries))
+      }
+    } catch {
+      console.error('[bowl/data] the winner could not be read')
+    }
+  }
+
   return {
     bowlPool,
     poolStatus: poolRes.data.status,
@@ -105,5 +126,6 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
       notEmailed: targets.send.length,
       skipped: targets.skipped.length,
     },
+    finish: { over, headline, detail },
   }
 }

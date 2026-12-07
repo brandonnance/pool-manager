@@ -32,6 +32,9 @@ export const ENTRY_STATE_LABEL: Record<EntryState, string> = {
   locked: 'Locked',
 }
 
+/** Why the commissioner can't finish the pool yet. */
+export const NOT_OVER_ERROR = 'The pool is not over yet. Every game must be final or voided.'
+
 /**
  * The pool page's header tag for a Bowl Buster pool. Its generic status is 'open' from creation,
  * so the tag shows the entry state instead, in the settings card's words, with the look of the
@@ -41,7 +44,9 @@ export function bowlStatusTag(
   pool: Pick<BowlPoolRow, 'entries_open' | 'lock_at'>,
   poolStatus: string,
   now: Date,
-): { status: 'draft' | 'open' | 'locked'; label: string } {
+): { status: 'draft' | 'open' | 'locked' | 'completed'; label: string } {
+  // A finished pool (the commissioner marked it done) reads Final, with the generic completed look.
+  if (poolStatus === 'completed') return { status: 'completed', label: 'Final' }
   const state = entryState(pool, poolStatus, now)
   return { status: state === 'not_open' ? 'draft' : state, label: ENTRY_STATE_LABEL[state] }
 }

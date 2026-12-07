@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   ENTRY_STALE_SHEET_MESSAGE, ENTRY_STATE_LABEL, beforeLock, bowlStatusTag, buildSheet, entryState, missingPicks, normalizeEmail, normalizeEntryName, openEntriesBlockers, reconcileDraft,
-  sheetVersion, validateRepick, validateSubmission,
+  NOT_OVER_ERROR, sheetVersion, validateRepick, validateSubmission,
   type Sheet, type SubmissionInput,
 } from '../entry-rules'
 import { SLOTS, type SlotPicks, type TeamSnap } from '../bracket'
@@ -28,6 +28,11 @@ describe('entry rules', () => {
     expect(bowlStatusTag({ entries_open: true, lock_at: lock }, 'open', new Date(lock))).toEqual({ status: 'locked', label: 'Locked' })
     // The words are the settings card's, from the one map.
     expect(ENTRY_STATE_LABEL).toEqual({ open: 'Accepting entries', not_open: 'Not open yet', locked: 'Locked' })
+  })
+
+  it('bowlStatusTag reads Final with the completed look for a completed pool', () => {
+    expect(bowlStatusTag({ entries_open: true, lock_at: lock }, 'completed', new Date('2026-12-30T00:00:00Z'))).toEqual({ status: 'completed', label: 'Final' })
+    expect(NOT_OVER_ERROR).toBe('The pool is not over yet. Every game must be final or voided.')
   })
 
   it('openEntriesBlockers', () => {

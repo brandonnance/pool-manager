@@ -24,6 +24,7 @@ export function BowlContent({ data, poolName }: Props) {
         games={data.games}
         poolStatus={data.poolStatus}
         entryCount={data.entryCount}
+        finish={data.finish}
       />
       <BowlEntrantsCard
         bowlPoolId={data.bowlPool.id}

@@ -7,6 +7,10 @@ import { Copy, ExternalLink, Loader2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { ENTRY_STATE_LABEL, entryState, openEntriesBlockers } from '@/lib/bowl/entry-rules'
 import type { BowlGameRow, BowlPoolRow } from '@/lib/bowl/sync'
 
@@ -15,6 +19,8 @@ interface Props {
   games: BowlGameRow[]
   poolStatus: string
   entryCount: number
+  /** Left out: nothing to finish yet. */
+  finish?: { over: boolean; headline: string | null; detail: string | null }
 }
 
 async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: string; blockers?: string[] } }> {
@@ -28,14 +34,16 @@ async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: s
 }
 
 /** Public link, entries open/close, allow-edits toggle, entry count. */
-export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Props) {
+export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount, finish = { over: false, headline: null, detail: null } }: Props) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
+  const [finishing, setFinishing] = useState(false)
 
   const now = new Date()
   const state = entryState(bowlPool, poolStatus, now)
   const blockers = openEntriesBlockers(bowlPool, games, now)
   const path = `/bowls/${bowlPool.public_slug}`
+  const finished = poolStatus === 'completed'
   const accepting = bowlPool.entries_open && state !== 'locked'
 
   const act = async (body: Record<string, unknown>) => {
@@ -91,7 +99,7 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
         <div className="space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Entries</p>
           <p>
-            <span className="font-semibold">{ENTRY_STATE_LABEL[state]}</span>
+            <span className="font-semibold">{finished ? 'Final' : ENTRY_STATE_LABEL[state]}</span>
             <span className="text-ink-muted"> · {entryCount} {entryCount === 1 ? 'entry' : 'entries'} so far</span>
           </p>
           {state !== 'locked' && (
@@ -116,6 +124,28 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
           )}
         </div>
 
+        {finish.over && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Result</p>
+            {finish.headline ? (
+              <>
+                <p className="font-semibold">{finish.headline}</p>
+                {finish.detail && <p className="text-ink-muted">{finish.detail}</p>}
+              </>
+            ) : entryCount === 0 ? (
+              <p>No entries were in when picks locked.</p>
+            ) : null}
+            {finished ? (
+              <p className="text-ink-muted">Finished.</p>
+            ) : (
+              <>
+                <p className="text-ink-muted">Marks the pool finished so it can be archived. Scores stop updating from ESPN.</p>
+                <Button variant="outline" disabled={busy} onClick={() => setFinishing(true)}>Finish the pool</Button>
+              </>
+            )}
+          </div>
+        )}
+
         <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
           <span>
             Let people change their picks until the lock
@@ -130,6 +160,26 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
           />
         </label>
       </CardContent>
+      <AlertDialog open={finishing} onOpenChange={open => { if (!open && !busy) setFinishing(false) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Finish the pool?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This cannot be undone. Scores stop updating from ESPN, so wait until the final score is right.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              onClick={e => { e.preventDefault(); void act({ action: 'finish_pool' }).then(() => setFinishing(false)) }}
+            >
+              {busy && <Loader2 className="size-4 animate-spin" />}
+              Finish the pool
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   )
 }

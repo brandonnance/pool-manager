@@ -190,7 +190,9 @@ export async function loadBoard(admin: Admin, slug: string, now: Date = new Date
   let bowlPool = found.bowlPool
   let games = await readGames(admin, bowlPool.id)
 
-  if (liveSyncDue(bowlPool, games, now)) {
+  // A finished pool is final: a page load never calls ESPN for it (the commissioner's Sync button still can).
+  const finished = found.pool.status === 'completed'
+  if (!finished && liveSyncDue(bowlPool, games, now)) {
     // A game is in play: refresh first so the board is live, but never let ESPN fail the page.
     try {
       if (await lazySyncBowlPool(admin, bowlPool.id, { claimTtlMs: 25_000 })) {
@@ -203,7 +205,7 @@ export async function loadBoard(admin: Admin, slug: string, now: Date = new Date
     } catch (e) {
       console.error('[bowl/board] live sync failed:', errorMessage(e))
     }
-  } else {
+  } else if (!finished) {
     refreshBowlPoolInBackground(bowlPool)
   }
 
