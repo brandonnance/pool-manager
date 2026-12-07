@@ -472,12 +472,27 @@ describe('syncBowlPool', () => {
     const E_SFA = sfa.espn_event_id!
     const E_SFB = sfb.espn_event_id!
     const holding = (over: Record<string, Partial<BowlGameRow>>) => rows2025.map(r => (over[r.id] ? ({ ...r, ...over[r.id] } as BowlGameRow) : r))
-    const RELEASE = { espn_event_id: null }
+    // Each row holds the other's game and, synced from it, the other's teams.
+    const swapped = holding({
+      [sfa.id]: { espn_event_id: E_SFB, home_team: sfb.home_team, away_team: sfb.away_team },
+      [sfb.id]: { espn_event_id: E_SFA, home_team: sfa.home_team, away_team: sfa.away_team },
+    })
+    // The let-go write leaves a semifinal row fully unmatched.
+    const RELEASE = detachedSlotPatch('sf')
+    const isRelease = (w: { values: unknown }) => JSON.stringify(w.values) === JSON.stringify(RELEASE)
+    const isTake = (w: { table: string; values: unknown }) =>
+      w.table === 'bowl_games' && typeof (w.values as { espn_event_id?: unknown }).espn_event_id === 'string'
     const gameWrites = (stub: ReturnType<typeof recordingAdmin>) => stub.writes.filter(w => w.table === 'bowl_games' && w.op === 'update')
     const releaseAt = (stub: ReturnType<typeof recordingAdmin>, id: string) =>
-      stub.writes.findIndex(w => w.table === 'bowl_games' && w.where.id === id && JSON.stringify(w.values) === JSON.stringify(RELEASE))
+      stub.writes.findIndex(w => w.table === 'bowl_games' && w.where.id === id && isRelease(w))
     const takeAt = (stub: ReturnType<typeof recordingAdmin>, id: string, event: string) =>
       stub.writes.findIndex(w => w.table === 'bowl_games' && w.where.id === id && (w.values as { espn_event_id?: string | null }).espn_event_id === event)
+    const TAKE_FAILED = 'network error'
+    /** The swap, with the first write that takes a game failing: both rows have let go, neither has taken. */
+    const halfAppliedSwap = async () => {
+      const stub = recordingAdmin({ pool: pool25, games: swapped, entryCount: 5, writeError: w => (isTake(w) ? { message: TAKE_FAILED } : null) })
+      return { stub, result: await syncBowlPool(stub as never, pool25.id, espn) }
+    }
 
     it('a move to an unmatched row: the old row lets go before the receiving row is written', async () => {
       // SFA holds SFB's game, SFB is unmatched, and ESPN no longer lists SFA's own game.
@@ -491,8 +506,7 @@ describe('syncBowlPool', () => {
     })
 
     it('a swap of two rows: both let go before either takes the other\'s game', async () => {
-      const games = holding({ [sfa.id]: { espn_event_id: E_SFB }, [sfb.id]: { espn_event_id: E_SFA } })
-      const stub = recordingAdmin({ pool: pool25, games, entryCount: 5 })
+      const stub = recordingAdmin({ pool: pool25, games: swapped, entryCount: 5 })
       expect(await syncBowlPool(stub as never, pool25.id, espn)).toMatchObject({ ok: true })
       const releases = [releaseAt(stub, sfa.id), releaseAt(stub, sfb.id)]
       const takes = [takeAt(stub, sfa.id, E_SFA), takeAt(stub, sfb.id, E_SFB)]
@@ -508,21 +522,47 @@ describe('syncBowlPool', () => {
         expect(await syncBowlPool(stub as never, pool25.id, espn)).toMatchObject({ ok: true })
         const ids = gameWrites(stub).map(w => w.where.id)
         expect(new Set(ids).size).toBe(ids.length) // one write per row
-        expect(gameWrites(stub).some(w => JSON.stringify(w.values) === JSON.stringify(RELEASE))).toBe(false)
+        expect(gameWrites(stub).some(isRelease)).toBe(false)
       }
     })
 
     it('a failed let-go write fails the sync and records the error, before any row takes a game', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const message = 'duplicate key value violates unique constraint'
-      const games = holding({ [sfa.id]: { espn_event_id: E_SFB }, [sfb.id]: { espn_event_id: E_SFA } })
       const stub = recordingAdmin({
-        pool: pool25, games, entryCount: 5,
-        writeError: w => (w.table === 'bowl_games' && JSON.stringify(w.values) === JSON.stringify(RELEASE) ? { message } : null),
+        pool: pool25, games: swapped, entryCount: 5,
+        writeError: w => (w.table === 'bowl_games' && isRelease(w) ? { message } : null),
       })
       expect(await syncBowlPool(stub as never, pool25.id, espn)).toEqual({ ok: false, error: message })
       expect(stub.writes.at(-1)).toEqual({ table: 'bowl_pools', op: 'update', values: { last_sync_error: message }, where: { id: pool25.id } })
       expect(gameWrites(stub).filter(w => (w.values as { espn_event_id?: string | null }).espn_event_id)).toHaveLength(0)
+    })
+
+    it('a write that fails after the let-go phase leaves every row that let go fully unmatched', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { stub, result } = await halfAppliedSwap()
+      expect(result).toEqual({ ok: false, error: TAKE_FAILED })
+      expect(stub.writes.at(-1)).toEqual({ table: 'bowl_pools', op: 'update', values: { last_sync_error: TAKE_FAILED }, where: { id: pool25.id } })
+      // The failure came after the let-go phase, and each row that let go was written the whole detached patch.
+      const failedAt = stub.writes.findIndex(isTake)
+      const letGo = stub.writes.slice(0, failedAt).filter(w => w.table === 'bowl_games' && isRelease(w))
+      expect(letGo.map(w => w.where.id).sort()).toEqual([sfa.id, sfb.id].sort())
+      for (const w of letGo) expect(w.values).toEqual(detachedSlotPatch('sf'))
+    })
+
+    it('the next sync matches a half-applied swap cleanly: each game on its row, with its teams, nothing held', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { stub } = await halfAppliedSwap()
+      // The rows as the database holds them: every write before the failed one landed.
+      const state = stub.writes
+        .slice(0, stub.writes.findIndex(isTake))
+        .filter(w => w.table === 'bowl_games' && w.op === 'update')
+        .reduce((rows, w) => rows.map(r => (r.id === w.where.id ? ({ ...r, ...(w.values as object) } as BowlGameRow) : r)), swapped)
+      expect([sfa, sfb].map(r => state.find(s => s.id === r.id)!.espn_event_id)).toEqual([null, null])
+      const next = planSync(pool25, state, y25, NOW, 5)
+      const patch = (id: string) => next.updates.find(u => u.id === id)!.patch
+      expect(patch(sfa.id)).toMatchObject({ espn_event_id: E_SFA, home_team: sfa.home_team, away_team: sfa.away_team, pending_change: null })
+      expect(patch(sfb.id)).toMatchObject({ espn_event_id: E_SFB, home_team: sfb.home_team, away_team: sfb.away_team, pending_change: null })
     })
   })
   it('writes no seeds once they are confirmed', async () => {

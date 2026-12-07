@@ -18,8 +18,8 @@ import type { Database, Json } from '@/types/database'
 import { createClient as createSessionClient } from '@/lib/supabase/server'
 import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/permissions'
 import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from './espn'
-import { asSeeds, planSync, type BowlPoolRow } from './sync'
-import { SLOTS, seedsComplete, type Slot, type SlotPicks } from './bracket'
+import { asSeeds, detachedSlotPatch, planSync, type BowlPoolRow } from './sync'
+import { SLOTS, roundOf, seedsComplete, type Slot, type SlotPicks } from './bracket'
 import { buildConfirmationInput } from './emails'
 import { sendConfirmation } from './send'
 import {
@@ -132,13 +132,16 @@ export async function syncBowlPool(
     // A playoff game the plan moves to another row (the teams overrule the match, spec §12.4) must
     // leave its old row before the new row takes it: (bowl_pool_id, espn_event_id) is unique and
     // checked on every statement, and for a swap no order of the updates below would do. So every
-    // row whose update changes the ESPN game it holds lets go of it first. A sync that moves nothing
-    // writes nothing here.
-    const heldBefore = new Map((existing ?? []).map(r => [r.id, r.espn_event_id]))
+    // row whose update changes the ESPN game it holds lets go of it first, completely: the whole
+    // detached patch, not just the event id, so a sync that stops partway leaves a row the next sync
+    // matches as unmatched, never one still carrying the teams of a game it no longer holds. The
+    // row's own update below writes over it. A sync that moves nothing writes nothing here.
+    const rowById = new Map((existing ?? []).map(r => [r.id, r]))
     for (const u of plan.updates) {
-      const held = heldBefore.get(u.id)
-      if (!held || u.patch.espn_event_id === undefined || u.patch.espn_event_id === held) continue
-      const { error } = await admin.from('bowl_games').update({ espn_event_id: null }).eq('id', u.id)
+      const row = rowById.get(u.id)
+      if (!row?.bracket_slot || !row.espn_event_id) continue
+      if (u.patch.espn_event_id === undefined || u.patch.espn_event_id === row.espn_event_id) continue
+      const { error } = await admin.from('bowl_games').update(detachedSlotPatch(roundOf(row.bracket_slot as Slot))).eq('id', u.id)
       if (error) throw new Error(errorMessage(error))
     }
     for (const u of plan.updates) {
