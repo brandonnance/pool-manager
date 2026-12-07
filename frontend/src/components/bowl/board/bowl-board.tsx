@@ -7,10 +7,10 @@ import { cn } from '@/lib/utils'
 import type { Board, BoardGame } from '@/lib/bowl/board'
 import {
   boardColumns, chipFor, focusLines, gameCounts, gameStatusText, gameTitle, liveGames, matchEntries,
-  movement, nextGames, pickSplit, plain, pollDelayMs, stackChips, type BoardColumn,
+  movement, nextGames, pickSplit, plain, pollDelayMs, stackChips, winnerLines, type BoardColumn,
 } from '@/lib/bowl/board-view'
 import { fmtKickoffTime } from '@/lib/bowl/format'
-import { eliminatedTeams, standings } from '@/lib/bowl/scoring'
+import { eliminatedTeams, outcome, standings } from '@/lib/bowl/scoring'
 import { BoardTable, type ColumnView, type RowView, type SectionView } from './board-table'
 import { FocusPanel, type FocusSideView, type FocusView } from './focus-panel'
 import { FullSheet } from './full-sheet'
@@ -18,6 +18,7 @@ import { GameStrip, type GameCardView, type GameSideView } from './game-strip'
 import { entriesText, groupRows } from './sections'
 import { useBoard } from './use-board'
 import { useMyEntries } from './use-my-entries'
+import { WinnerBanner } from './winner-banner'
 
 /** The views of the board, one tab each; a single view would show no tab bar. */
 type TabId = 'board' | 'sheet'
@@ -102,10 +103,16 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
   const { mine, toggle } = useMyEntries(initial.slug, known)
 
   // Scoring runs once per board; everything below reads these rows.
-  const { rows, eliminated } = useMemo(
-    () => ({ rows: standings(board.games, board.entries), eliminated: eliminatedTeams(board.games) }),
+  const { rows, eliminated, result } = useMemo(
+    () => ({
+      rows: standings(board.games, board.entries),
+      eliminated: eliminatedTeams(board.games),
+      // Null until every game that counts is final or voided; the banner follows the live board.
+      result: outcome(board.games, board.entries),
+    }),
     [board],
   )
+  const final = result ? winnerLines(result, board.entries) : null
 
   // Null until the first effect, so the server render and the first client render agree (nothing is aged out yet).
   const now = useMemo(() => new Date(arrivedAt ?? 0), [arrivedAt])
@@ -173,6 +180,8 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
           <p className="mt-1 text-sm">{`Scores last updated ${fmtKickoffTime(syncedAt)} Central.`}</p>
         )}
       </div>
+
+      {final && <WinnerBanner headline={final.headline} detail={final.detail} />}
 
       {/* The full sheet runs edge to edge on a phone, as the mock does: it takes back the shell's 16px gutter. */}
       <section

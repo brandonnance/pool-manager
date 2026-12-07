@@ -1,6 +1,6 @@
 import { BRAND_CARD, OG_CONTENT_TYPE, OG_SIZE, renderShareCard } from '@/lib/og/share-card'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getSheet } from '@/lib/bowl/server'
+import { getSheet, isBowlPoolOver } from '@/lib/bowl/server'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
 
@@ -18,13 +18,15 @@ export default async function Image({ params }: { params: Promise<{ slug: string
 
   // The same test the page uses before it shows the sheet.
   const locked = found.state === 'locked'
+  // Over: every counted game final, read from game status only (what the public board shows). No winner's name.
+  const over = locked && await isBowlPoolOver(createAdminClient(), found.bowlPool.id)
   const open = found.state === 'open' && found.sheet ? found.sheet : null
   return renderShareCard({
     kicker: `Bowl Buster · ${found.bowlPool.season_year} season`,
     title: found.poolName,
-    subtitle: locked ? 'Leaderboard' : 'Pick every bowl. Fill out the bracket.',
+    subtitle: over ? 'Final standings' : locked ? 'Leaderboard' : 'Pick every bowl. Fill out the bracket.',
     tag: open ? 'Open to join' : undefined,
-    stamp: locked ? 'Locked' : undefined,
+    stamp: locked ? (over ? 'Final' : 'Locked') : undefined,
     detail: locked
       ? `${found.entryCount} ${found.entryCount === 1 ? 'entry' : 'entries'}`
       : open ? `Entries close ${fmtLockLabel(open.lockAt)}` : undefined,

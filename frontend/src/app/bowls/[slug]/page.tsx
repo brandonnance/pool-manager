@@ -12,12 +12,13 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { errorMessage, getPublicPool, getSheet } from '@/lib/bowl/server'
+import { errorMessage, getPublicPool, getSheet, isBowlPoolOver } from '@/lib/bowl/server'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { loadBoard, type BoardLoad } from '@/lib/bowl/board'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
 import { entryState } from '@/lib/bowl/entry-rules'
+import { poolOver } from '@/lib/bowl/scoring'
 import { shareMetadata } from '@/lib/share-metadata'
 import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
 import { Stamp } from '@/components/brand/stamp'
@@ -42,10 +43,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (entryState(found.bowlPool, found.pool.status, new Date()) === 'locked') {
     // Entry names are often people's names: the leaderboard is public to anyone with the link,
     // but search engines are asked to leave it out. The sheet before the lock names nobody.
+    const over = await isBowlPoolOver(createAdminClient(), found.bowlPool.id)
     return {
       ...shareMetadata({
         title: found.pool.name,
-        description: 'The leaderboard is up: every entry and every pick, scored live.',
+        description: over ? 'Final standings are up.' : 'The leaderboard is up: every entry and every pick, scored live.',
       }),
       robots: { index: false, follow: false },
     }
@@ -108,7 +110,7 @@ export default async function BowlBusterPage({ params }: PageProps) {
     }
     if (loaded?.state === 'locked') {
       return (
-        <PublicShell kicker={kicker} title={poolName} width="fluid" aside={<Stamp>Locked</Stamp>}>
+        <PublicShell kicker={kicker} title={poolName} width="fluid" aside={<Stamp>{poolOver(loaded.board.games) ? 'Final' : 'Locked'}</Stamp>}>
           <BowlBoard initial={loaded.board} />
         </PublicShell>
       )

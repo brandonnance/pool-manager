@@ -20,7 +20,7 @@ import { createClient as createSessionClient } from '@/lib/supabase/server'
 import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/permissions'
 import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from './espn'
 import { asSeeds, detachedSlotPatch, planSync, type BowlPoolRow } from './sync'
-import { SLOTS, roundOf, seedsComplete, type Slot, type SlotPicks } from './bracket'
+import { SLOTS, roundOf, seedsComplete, type Round, type Slot, type SlotPicks } from './bracket'
 import { buildConfirmationInput } from './emails'
 import { sendConfirmation } from './send'
 import {
@@ -28,6 +28,7 @@ import {
   type EntryState, type NormalizedEntry, type Sheet, type SheetGame, type SubmissionError, type SubmissionInput,
 } from './entry-rules'
 import { entryCountOrSome } from './settings'
+import { poolOver, type ScoreGame } from './scoring'
 import { labelPicks, type LabelledPick } from './submit-view'
 
 export type Admin = SupabaseClient<Database>
@@ -230,6 +231,13 @@ export async function lazySyncBowlPool(admin: Admin, bowlPoolId: string, deps: S
     console.error('[bowl/sync]', errorMessage(e))
     return false
   }
+}
+
+/** Whether every counted game of the pool is final or voided with the championship among them. false when the read fails. */
+export async function isBowlPoolOver(admin: Admin, bowlPoolId: string): Promise<boolean> {
+  const { data, error } = await admin.from('bowl_games').select('round, status, voided, included').eq('bowl_pool_id', bowlPoolId)
+  if (error || !data) return false
+  return poolOver(data.filter(g => g.included).map(g => ({ round: g.round as Round, status: g.status as ScoreGame['status'], voided: g.voided })))
 }
 
 // ---- Public entry sheet and submission ----

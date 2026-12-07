@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { pool } from '@/lib/bowl/__tests__/helpers'
 
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => ({})) }))
-vi.mock('@/lib/bowl/server', async importActual => ({ ...(await importActual<typeof import('@/lib/bowl/server')>()), getSheet: vi.fn(), getPublicPool: vi.fn() }))
+vi.mock('@/lib/bowl/server', async importActual => ({ ...(await importActual<typeof import('@/lib/bowl/server')>()), getSheet: vi.fn(), getPublicPool: vi.fn(), isBowlPoolOver: vi.fn(async () => false) }))
 vi.mock('@/lib/bowl/board', () => ({ loadBoard: vi.fn() }))
 vi.mock('@/lib/bowl/background-sync', () => ({ refreshBowlPoolInBackground: vi.fn() }))
 vi.mock('@/components/bowl/board/bowl-board', () => ({ BowlBoard: () => <p>The leaderboard</p> }))
 
-import { getPublicPool, getSheet } from '@/lib/bowl/server'
+import { getPublicPool, getSheet, isBowlPoolOver } from '@/lib/bowl/server'
 import { loadBoard, type Board } from '@/lib/bowl/board'
 import BowlBusterPage, { generateMetadata, maxDuration } from '../page'
 import { maxDuration as entrantMaxDuration } from '../e/[token]/page'
@@ -46,6 +46,20 @@ describe('the public Bowl Buster page and search engines', () => {
     expect((await meta()).robots).toEqual({ index: false, follow: false })
   })
 
+  it('describes a finished pool as "Final standings are up." and stays noindex', async () => {
+    vi.mocked(getPublicPool).mockResolvedValue(found('2020-01-01T00:00:00.000Z') as never)
+    vi.mocked(isBowlPoolOver).mockResolvedValueOnce(true)
+    const m = await meta()
+    expect(m.description).toBe('Final standings are up.')
+    expect(m.robots).toEqual({ index: false, follow: false })
+  })
+
+  it('keeps "The leaderboard is up: every entry and every pick, scored live." while games remain', async () => {
+    vi.mocked(getPublicPool).mockResolvedValue(found('2020-01-01T00:00:00.000Z') as never)
+    vi.mocked(isBowlPoolOver).mockResolvedValueOnce(false)
+    expect((await meta()).description).toBe('The leaderboard is up: every entry and every pick, scored live.')
+  })
+
   it('leaves the entry sheet before the lock open to search (it names nobody)', async () => {
     vi.mocked(getPublicPool).mockResolvedValue(found('2099-01-01T00:00:00.000Z') as never)
     expect((await meta()).robots).toBeUndefined()
@@ -60,10 +74,22 @@ describe('the public Bowl Buster page', () => {
 
   it('shows the leaderboard once locked', async () => {
     sheet.mockResolvedValue(locked)
-    load.mockResolvedValue({ state: 'locked', board: {} as Board })
+    load.mockResolvedValue({ state: 'locked', board: { games: [], entries: [] } as unknown as Board })
     await renderPage()
     expect(screen.getByText('The leaderboard')).toBeInTheDocument()
     expect(load).toHaveBeenCalledWith(expect.anything(), SLUG)
+  })
+
+  it('stamps the locked page Final once the pool is over, and Locked before', async () => {
+    sheet.mockResolvedValue(locked)
+    load.mockResolvedValue({ state: 'locked', board: { games: [{ round: 'final', status: 'in_progress', voided: false }], entries: [] } as unknown as Board })
+    await renderPage()
+    expect(screen.getByText('Locked')).toBeInTheDocument()
+    cleanup()
+    load.mockResolvedValue({ state: 'locked', board: { games: [{ round: 'final', status: 'final', voided: false }], entries: [] } as unknown as Board })
+    await renderPage()
+    expect(screen.getByText('Final')).toBeInTheDocument()
+    expect(screen.queryByText('Locked')).not.toBeInTheDocument()
   })
 
   it('shows the "goes up here shortly" notice, not an error page, when the board fails to load; logs a fixed phrase and the message', async () => {

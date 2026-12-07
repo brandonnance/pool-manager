@@ -285,12 +285,18 @@ describe('MyEntries: a game the entry owes', () => {
 
 describe('MyEntries: after the lock', () => {
   const locked = { ...base, beforeLock: false, allowEdits: true }
-  const standings = { 'ey-1': { rank: 3, total: 42, of: 116 }, 'ey-2': { rank: 40, total: -18, of: 116 } }
+  const standings = { 'ey-1': { rank: 3, total: 42, of: 116, won: false }, 'ey-2': { rank: 40, total: -18, of: 116, won: false } }
 
   it('shows place, field size and points on each entry, with a real minus sign', () => {
     render(<MyEntries {...locked} entries={entries} standings={standings} />)
     expect(within(screen.getByRole('article', { name: 'Pat One' })).getByText('3rd of 116 · 42 points')).toBeInTheDocument()
     expect(within(screen.getByRole('article', { name: 'Pat Two' })).getByText('40th of 116 · \u221218 points')).toBeInTheDocument()
+  })
+
+  it('adds " \u00b7 Winner" to the standing line of an entry that won, and not to the others', () => {
+    render(<MyEntries {...locked} entries={entries} standings={{ 'ey-1': { rank: 1, total: 42, of: 116, won: true }, 'ey-2': standings['ey-2'] }} />)
+    expect(within(screen.getByRole('article', { name: 'Pat One' })).getByText('1st of 116 \u00b7 42 points \u00b7 Winner')).toBeInTheDocument()
+    expect(within(screen.getByRole('article', { name: 'Pat Two' })).queryByText(/Winner/)).not.toBeInTheDocument()
   })
 
   it('shows no standing for an entry the board does not list', () => {

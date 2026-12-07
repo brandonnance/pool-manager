@@ -303,9 +303,26 @@ describe('entryStandings', () => {
   it('gives each asked-for entry its place, points and the field size', () => {
     const got = entryStandings(board, ['e1', 'e2', 'e3'])
     const all = standings(board.games, board.entries)
-    for (const s of all) expect(got[s.entryId]).toEqual({ rank: s.rank, total: s.total, of: 3 })
-    expect(got.e1).toEqual({ rank: 1, total: 17, of: 3 })
+    for (const s of all) expect(got[s.entryId]).toEqual({ rank: s.rank, total: s.total, of: 3, won: false })
+    expect(got.e1).toEqual({ rank: 1, total: 17, of: 3, won: false })
     expect(got.e2.total).toBe(-17)
+  })
+
+  it('entryStandings marks the winner as won only once the pool is over', () => {
+    const title = (status: 'final' | 'in_progress') => game({ id: 'title', round: 'final', bracket_slot: 'F', status, home_score: 30, away_score: 20 })
+    const make = (status: 'final' | 'in_progress') => assembleBoard({
+      pool: lockedPool, poolName: 'Office Pool', games: [...games, title(status)],
+      entries: [
+        entry('e1', 'Alpha', [['g1', 'a'], ['g2', 'b'], ['title', 'a']]),
+        entry('e2', 'Beta', [['g1', 'b'], ['g2', 'a'], ['title', 'b']]),
+      ],
+    })
+    const over = entryStandings(make('final'), ['e1', 'e2'])
+    expect(over.e1.won).toBe(true)
+    expect(over.e2.won).toBe(false)
+    const notOver = entryStandings(make('in_progress'), ['e1', 'e2'])
+    expect(notOver.e1.won).toBe(false)
+    expect(notOver.e2.won).toBe(false)
   })
 
   it('leaves out an id that is not on the board', () => {

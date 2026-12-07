@@ -543,3 +543,68 @@ describe('BowlBoard with three live games (a phone stacks the chips under the na
     for (const c of cellsOf('Alfa')) expect(c).not.toHaveClass(STACKED_AWAY)
   })
 })
+
+describe('BowlBoard: the final result', () => {
+  const NAME60 = 'Abcdefghij'.repeat(6)
+  /** A bowl and the championship (a wins 30-20, margin 10; both ended 50 points), each given a pick by the entry. */
+  function finished(entries: Array<[string, number, string]>, over: { champ?: 'final' | 'in_progress' } = {}): Board {
+    return assembleBoard({
+      pool: pool({ public_slug: SLUG, season_year: 2026, lock_at: '2026-12-27T17:00:00Z', last_synced_at: FRESH }),
+      poolName: 'Office Pool',
+      games: [
+        game({ id: 'bowl', name: 'Gator Bowl', status: 'final', home_team: T.a as never, away_team: T.b as never, home_score: 30, away_score: 20, kickoff_at: '2026-12-27T20:00:00Z' }),
+        game({ id: 'title', name: 'National Championship', round: 'final', bracket_slot: 'F', status: over.champ ?? 'final', home_team: T.a as never, away_team: T.b as never, home_score: 30, away_score: 20, kickoff_at: '2026-12-28T20:00:00Z' }),
+      ],
+      entries: entries.map(([name, tiebreaker, pick]) => ({
+        id: `e-${name}`, entry_name: name, tiebreaker,
+        picks: [{ game_id: 'bowl', team_id: pick }, { game_id: 'title', team_id: pick }],
+      })),
+    })
+  }
+  const region = () => screen.getByRole('region', { name: 'Final result' })
+
+  it('shows no result while a game is still to play', () => {
+    renderBoard(finished([['Pat', 50, 'a']], { champ: 'in_progress' }))
+    expect(screen.queryByRole('region', { name: 'Final result' })).not.toBeInTheDocument()
+  })
+
+  it('shows "Winner: <name> · <points> points" in a region labelled "Final result" once every game is final', () => {
+    renderBoard(finished([['Pat', 50, 'a'], ['Sam', 50, 'b']]))
+    expect(within(region()).getByText('Winner: Pat · 20 points')).toBeInTheDocument()
+    expect(within(region()).queryByText(/tiebreaker/)).not.toBeInTheDocument()
+  })
+
+  it('adds the tiebreaker sentence when the tiebreaker decided it', () => {
+    renderBoard(finished([['Near', 48, 'a'], ['Far', 10, 'a']]))
+    expect(within(region()).getByText('Winner: Near · 20 points')).toBeInTheDocument()
+    expect(within(region()).getByText('On the tiebreaker: guessed 48, the game had 50.')).toBeInTheDocument()
+  })
+
+  it('names every winner when entries are level on points and on the tiebreaker', () => {
+    renderBoard(finished([['Pat', 50, 'a'], ['Sam', 50, 'a'], ['Kim', 50, 'b']]))
+    expect(within(region()).getByText('Winners: Pat and Sam · 20 points')).toBeInTheDocument()
+  })
+
+  it('shows no result when the pool is over with no entries', () => {
+    renderBoard(finished([]))
+    expect(screen.queryByRole('region', { name: 'Final result' })).not.toBeInTheDocument()
+  })
+
+  it('wraps long names inside the banner instead of widening the page', () => {
+    renderBoard(finished([[NAME60, 50, 'a']]))
+    const headline = within(region()).getByText(`Winner: ${NAME60} · 20 points`)
+    expect(headline).toHaveClass('[overflow-wrap:anywhere]')
+    expect(region().className).not.toMatch(/\bw-\[|\bmin-w-\[/)
+  })
+
+  it('appears without a reload when the last game goes final', async () => {
+    vi.useFakeTimers()
+    const live = finished([['Pat', 50, 'a']], { champ: 'in_progress' })
+    const done = finished([['Pat', 50, 'a']])
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ board: done }), { status: 200, headers: { 'content-type': 'application/json' } })))
+    render(<BowlBoard initial={live} />)
+    expect(screen.queryByRole('region', { name: 'Final result' })).not.toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+    expect(screen.getByRole('region', { name: 'Final result' })).toBeInTheDocument()
+  })
+})

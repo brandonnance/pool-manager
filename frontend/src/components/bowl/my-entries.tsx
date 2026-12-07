@@ -63,7 +63,7 @@ function SavedEntry({
       <h3 id={headingId} className={`${sheetHeadingClass} max-w-full break-words`}>{entry.entryName}</h3>
       {!beforeLock && standing && (
         <p className="mt-2 font-semibold tabular-nums">
-          {ordinal(standing.rank)} of {standing.of} · {plain(standing.total)} points
+          {ordinal(standing.rank)} of {standing.of} · {plain(standing.total)} points{standing.won ? ' · Winner' : ''}
         </p>
       )}
       <p className="mt-3 max-w-[60ch] break-words">
