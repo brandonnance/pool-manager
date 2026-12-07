@@ -18,11 +18,12 @@ beforeEach(() => {
 describe('GET /api/bowl/board', () => {
   it('is never cached by Next', () => expect(dynamic).toBe('force-dynamic'))
 
-  it('returns the board with no-store once locked', async () => {
+  it('returns the board with no-store once locked, and lets Vercel\'s CDN hold it for 10 seconds', async () => {
     load.mockResolvedValue({ state: 'locked', board })
     const res = await get('?slug=bowl-test')
     expect(res.status).toBe(200)
     expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(res.headers.get('Vercel-CDN-Cache-Control')).toBe('max-age=10')
     expect(await res.json()).toEqual({ board })
     expect(load).toHaveBeenCalledWith(expect.anything(), 'bowl-test')
   })
@@ -32,12 +33,14 @@ describe('GET /api/bowl/board', () => {
     const res = await get('?slug=bowl-test')
     expect(res.status).toBe(403)
     expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(res.headers.get('Vercel-CDN-Cache-Control')).toBeNull()
     expect(await res.json()).toEqual({ error: 'not_locked' })
   })
 
   it.each(['', '?slug=', '?slug=a', '?slug=has space', '?slug=UP_per!'])('404s a missing or malformed slug (%s) without reading anything', async qs => {
     const res = await get(qs)
     expect(res.status).toBe(404)
+    expect(res.headers.get('Vercel-CDN-Cache-Control')).toBeNull()
     expect(await res.json()).toEqual({ error: 'not_found' })
     expect(load).not.toHaveBeenCalled()
   })
@@ -47,6 +50,7 @@ describe('GET /api/bowl/board', () => {
     const res = await get('?slug=nobody-here')
     expect(res.status).toBe(404)
     expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(res.headers.get('Vercel-CDN-Cache-Control')).toBeNull()
     expect(await res.json()).toEqual({ error: 'not_found' })
   })
 
@@ -55,6 +59,7 @@ describe('GET /api/bowl/board', () => {
     const res = await get('?slug=bowl-test')
     expect(res.status).toBe(500)
     expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(res.headers.get('Vercel-CDN-Cache-Control')).toBeNull()
     const text = JSON.stringify(await res.json())
     expect(text).toBe('{"error":"unavailable"}')
     expect(console.error).toHaveBeenCalledWith('[bowl/board] could not load the board:', 'db password=hunter2 exploded')

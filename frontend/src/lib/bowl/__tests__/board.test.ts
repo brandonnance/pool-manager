@@ -8,7 +8,7 @@ vi.mock('../background-sync', () => ({ refreshBowlPoolInBackground: vi.fn() }))
 
 import { lazySyncBowlPool } from '../server'
 import { refreshBowlPoolInBackground } from '../background-sync'
-import { assembleBoard, entryStandings, loadBoard, type BoardEntryRow } from '../board'
+import { assembleBoard, BOARD_ENTRIES_TTL_MS, clearBoardEntriesCache, entryStandings, loadBoard, type BoardEntryRow, type BoardLoad } from '../board'
 import { standings } from '../scoring'
 
 const sync = vi.mocked(lazySyncBowlPool)
@@ -108,6 +108,8 @@ describe('loadBoard', () => {
   ]
   let errSpy: ReturnType<typeof vi.spyOn>
   beforeEach(() => {
+    // Each test starts with no pool's entries held in memory.
+    clearBoardEntriesCache()
     sync.mockReset()
     refresh.mockReset()
     errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -198,6 +200,67 @@ describe('loadBoard', () => {
     expect(res?.state).toBe('locked')
     expect(sync).not.toHaveBeenCalled()
     expect(refresh).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }))
+  })
+
+  describe("a locked pool's entries, held 5 minutes", () => {
+    const finalGame = (homeScore: number) => game({ id: 'g1', status: 'final', home_score: homeScore, away_score: 1 })
+    const at = (ms: number) => new Date(NOW_LOCKED.getTime() + ms)
+    const names = (res: BoardLoad | null) => (res?.state === 'locked' ? res.board.entries.map(e => e.name) : null)
+
+    it('reads them once within 5 minutes, while the pool row and the scores are read every time', async () => {
+      expect(BOARD_ENTRIES_TTL_MS).toBe(300_000)
+      const opts = { pool: lockedPool, games: [finalGame(3)], poolsRow, entries }
+      const admin = recordingAdmin(opts)
+      await loadBoard(admin as never, 'slug', NOW_LOCKED)
+      opts.games = [finalGame(9)]
+      const again = await loadBoard(admin as never, 'slug', at(BOARD_ENTRIES_TTL_MS - 1))
+      expect(count(admin.reads, 'bowl_entries')).toBe(1)
+      expect(count(admin.reads, 'bowl_games')).toBe(2)
+      expect(count(admin.reads, 'bowl_pools')).toBe(2)
+      if (again?.state !== 'locked') throw new Error('expected locked')
+      expect(again.board.games[0].homeScore).toBe(9)
+      expect(names(again)).toEqual(['One', 'Two (turned off)'])
+      expect(again.board.entries[0].picks).toEqual({ g1: 'a' })
+    })
+
+    it('reads them again once 5 minutes have passed', async () => {
+      const admin = recordingAdmin({ pool: lockedPool, games: [finalGame(3)], poolsRow, entries })
+      await loadBoard(admin as never, 'slug', NOW_LOCKED)
+      await loadBoard(admin as never, 'slug', at(BOARD_ENTRIES_TTL_MS))
+      expect(count(admin.reads, 'bowl_entries')).toBe(2)
+    })
+
+    it('holds nothing before the lock: a not_locked load neither reads nor fills, and the first locked load reads', async () => {
+      const admin = recordingAdmin({ pool: lockedPool, games: [finalGame(3)], poolsRow, entries })
+      expect((await loadBoard(admin as never, 'slug', new Date('2026-12-01T00:00:00Z')))?.state).toBe('not_locked')
+      expect(count(admin.reads, 'bowl_entries')).toBe(0)
+      expect(names(await loadBoard(admin as never, 'slug', NOW_LOCKED))).toEqual(['One', 'Two (turned off)'])
+      expect(count(admin.reads, 'bowl_entries')).toBe(1)
+    })
+
+    it('asks the lock gate first on every call, even with entries held', async () => {
+      const opts = { pool: lockedPool, games: [finalGame(3)], poolsRow, entries }
+      const admin = recordingAdmin(opts)
+      expect((await loadBoard(admin as never, 'slug', NOW_LOCKED))?.state).toBe('locked')
+      opts.pool = { ...lockedPool, lock_at: '2026-12-20T17:00:00.000Z' } // no longer locked at NOW_LOCKED
+      expect(await loadBoard(admin as never, 'slug', NOW_LOCKED)).toEqual({ state: 'not_locked', entryState: 'open' })
+    })
+
+    it("keeps each pool's entries apart", async () => {
+      const a = recordingAdmin({ pool: lockedPool, games: [finalGame(3)], poolsRow, entries })
+      const b = recordingAdmin({ pool: { ...lockedPool, id: 'p2' }, games: [finalGame(3)], poolsRow, entries: [{ id: 'e9', entry_name: 'Other Pool', tiebreaker: 1, bowl_picks: [] }] })
+      expect(names(await loadBoard(a as never, 'slug', NOW_LOCKED))).toEqual(['One', 'Two (turned off)'])
+      expect(names(await loadBoard(b as never, 'slug', NOW_LOCKED))).toEqual(['Other Pool'])
+      expect(count(b.reads, 'bowl_entries')).toBe(1)
+    })
+
+    it('holds nothing after a failed read', async () => {
+      const failing = recordingAdmin({ pool: lockedPool, games: [finalGame(3)], poolsRow, entriesError: { message: 'statement timeout' } })
+      await expect(loadBoard(failing as never, 'slug', NOW_LOCKED)).rejects.toThrow('statement timeout')
+      const admin = recordingAdmin({ pool: lockedPool, games: [finalGame(3)], poolsRow, entries })
+      expect(names(await loadBoard(admin as never, 'slug', NOW_LOCKED))).toEqual(['One', 'Two (turned off)'])
+      expect(count(admin.reads, 'bowl_entries')).toBe(1)
+    })
   })
 })
 

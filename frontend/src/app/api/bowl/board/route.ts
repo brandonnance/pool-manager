@@ -16,7 +16,13 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 30
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
-const reply = (body: unknown, status: number) => NextResponse.json(body, { status, headers: NO_STORE })
+/**
+ * The locked board only: Vercel's CDN holds this public reply for 10 seconds, so database reads
+ * scale with time, not with the number of viewers. `Cache-Control: no-store` stays on it for the
+ * browser. Nothing before the lock is ever cached: 403, 404 and 500 go without it.
+ */
+const LOCKED_BOARD = { ...NO_STORE, 'Vercel-CDN-Cache-Control': 'max-age=10' }
+const reply = (body: unknown, status: number, headers: Record<string, string> = NO_STORE) => NextResponse.json(body, { status, headers })
 
 export async function GET(request: NextRequest) {
   const slug = normalizeSubmitSlug(request.nextUrl.searchParams.get('slug'))
@@ -25,7 +31,7 @@ export async function GET(request: NextRequest) {
     const result = await loadBoard(createAdminClient(), slug)
     if (!result) return reply({ error: 'not_found' }, 404)
     if (result.state === 'not_locked') return reply({ error: 'not_locked' }, 403)
-    return reply({ board: result.board }, 200)
+    return reply({ board: result.board }, 200, LOCKED_BOARD)
   } catch (e) {
     // A fixed phrase and the error's message: never the request URL.
     console.error('[bowl/board] could not load the board:', errorMessage(e))

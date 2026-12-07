@@ -134,7 +134,46 @@ async function readGames(admin: Admin, bowlPoolId: string): Promise<BowlGameRow[
   return data ?? []
 }
 
-/** null for an unknown slug. Reads no entry and no pick unless the pool is locked. */
+// One query per page of entries with each entry's picks embedded: no separate picks read, and
+// no entry (or its picks) can fall past the API's 1,000-row cap. Ordered by id so no page skips
+// or repeats a row. Every entry is read, including those of a person whose link was turned off.
+async function readEntries(admin: Admin, bowlPoolId: string): Promise<BoardEntryRow[]> {
+  const entries: BoardEntryRow[] = []
+  for (let from = 0; ; from += ENTRY_PAGE) {
+    const { data, error } = await admin
+      .from('bowl_entries')
+      .select('id, entry_name, tiebreaker, bowl_picks(game_id, team_id)')
+      .eq('bowl_pool_id', bowlPoolId)
+      .order('id')
+      .range(from, from + ENTRY_PAGE - 1)
+    if (error) throw new Error(errorMessage(error))
+    for (const r of data ?? []) entries.push({ id: r.id, entry_name: r.entry_name, tiebreaker: r.tiebreaker, picks: r.bowl_picks })
+    if ((data?.length ?? 0) < ENTRY_PAGE) break
+  }
+  return entries
+}
+
+/** How long a locked pool's entries (with their picks) are held in memory, per server instance. */
+export const BOARD_ENTRIES_TTL_MS = 300_000
+
+/**
+ * A locked pool's entries with their picks, by bowl pool id, and when they were read. No player
+ * can change an entry after the lock, so the 30-second poll need not read them again each time.
+ * Read and written only in loadBoard, after its lock gate. One consequence: an entry the
+ * commissioner removes after the lock can stay on the public board for up to 5 minutes.
+ */
+const heldEntries = new Map<string, { readAt: number; rows: BoardEntryRow[] }>()
+
+/** Forgets every held pool. For tests. */
+export function clearBoardEntriesCache(): void {
+  heldEntries.clear()
+}
+
+/**
+ * null for an unknown slug. Reads no entry and no pick unless the pool is locked. Once it is, the
+ * pool row and the games are read on every call and the entries at most once per
+ * BOARD_ENTRIES_TTL_MS per server instance.
+ */
 export async function loadBoard(admin: Admin, slug: string, now: Date = new Date()): Promise<BoardLoad | null> {
   const found = await getPublicPool(admin, slug)
   if (!found) return null
@@ -161,20 +200,17 @@ export async function loadBoard(admin: Admin, slug: string, now: Date = new Date
     refreshBowlPoolInBackground(bowlPool)
   }
 
-  // One query per page of entries with each entry's picks embedded: no separate picks read, and
-  // no entry (or its picks) can fall past the API's 1,000-row cap. Ordered by id so no page skips
-  // or repeats a row. Every entry is read, including those of a person whose link was turned off.
-  const entries: BoardEntryRow[] = []
-  for (let from = 0; ; from += ENTRY_PAGE) {
-    const { data, error } = await admin
-      .from('bowl_entries')
-      .select('id, entry_name, tiebreaker, bowl_picks(game_id, team_id)')
-      .eq('bowl_pool_id', bowlPool.id)
-      .order('id')
-      .range(from, from + ENTRY_PAGE - 1)
-    if (error) throw new Error(errorMessage(error))
-    for (const r of data ?? []) entries.push({ id: r.id, entry_name: r.entry_name, tiebreaker: r.tiebreaker, picks: r.bowl_picks })
-    if ((data?.length ?? 0) < ENTRY_PAGE) break
+  // Only here, past the lock gate (the not_locked return above), may a pool's entries be held or
+  // served from memory: nothing read before the lock is ever kept. The pool row and the games are
+  // read on every call above, so the scores stay live. A failed read throws and holds nothing.
+  const held = heldEntries.get(bowlPool.id)
+  const age = held ? now.getTime() - held.readAt : -1
+  let entries: BoardEntryRow[]
+  if (held && age >= 0 && age < BOARD_ENTRIES_TTL_MS) {
+    entries = held.rows
+  } else {
+    entries = await readEntries(admin, bowlPool.id)
+    heldEntries.set(bowlPool.id, { readAt: now.getTime(), rows: entries })
   }
 
   return { state: 'locked', board: assembleBoard({ pool: bowlPool, poolName: found.pool.name, games, entries }) }
