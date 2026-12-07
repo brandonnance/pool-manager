@@ -18,11 +18,12 @@ beforeEach(() => {
 describe('GET /api/bowl/board', () => {
   it('is never cached by Next', () => expect(dynamic).toBe('force-dynamic'))
 
-  it('returns the board with no-store once locked, and lets Vercel\'s CDN hold it for 10 seconds', async () => {
+  it('returns the board once locked, never reusable by a browser, and lets Vercel\'s CDN hold it for 10 seconds', async () => {
     load.mockResolvedValue({ state: 'locked', board })
     const res = await get('?slug=bowl-test')
     expect(res.status).toBe(200)
-    expect(res.headers.get('Cache-Control')).toBe('no-store')
+    // Not no-store, no-cache or private: Vercel's CDN caches no reply that says any of those.
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate')
     expect(res.headers.get('Vercel-CDN-Cache-Control')).toBe('max-age=10')
     expect(await res.json()).toEqual({ board })
     expect(load).toHaveBeenCalledWith(expect.anything(), 'bowl-test')

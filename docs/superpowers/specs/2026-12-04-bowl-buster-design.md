@@ -393,7 +393,8 @@ the plan differs from it.
   only while the full sheet shows.
 - **Decided after the final review: the locked board is cached briefly.** Not every board reply is
   `no-store` any more: the locked `200` also tells Vercel's CDN to hold it for 10 seconds
-  (`Vercel-CDN-Cache-Control: max-age=10`; the browser still sees `no-store`), and the server keeps
+  (`Vercel-CDN-Cache-Control: max-age=10`; the browser sees `max-age=0, must-revalidate`, because
+  Vercel caches no reply marked `no-store`), and the server keeps
   a locked pool's entries and picks in memory for 5 minutes. Scores are still read on every request
   that reaches the server. Nothing before the lock is ever cached (the 403 carries no CDN header,
   and nothing is held until the lock has passed). An entry removed after the lock can stay on the

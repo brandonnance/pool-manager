@@ -18,10 +18,13 @@ export const maxDuration = 30
 const NO_STORE = { 'Cache-Control': 'no-store' }
 /**
  * The locked board only: Vercel's CDN holds this public reply for 10 seconds, so database reads
- * scale with time, not with the number of viewers. `Cache-Control: no-store` stays on it for the
- * browser. Nothing before the lock is ever cached: 403, 404 and 500 go without it.
+ * scale with time, not with the number of viewers. Its `Cache-Control` cannot be `no-store`:
+ * Vercel caches no reply that says `no-store`, `no-cache` or `private` there, whatever the CDN
+ * header says. `max-age=0, must-revalidate` keeps a browser from reusing a copy (the page's own
+ * fetch asks for `no-store` as well). Nothing before the lock is ever cached: 403, 404 and 500
+ * keep `no-store` and carry no CDN header.
  */
-const LOCKED_BOARD = { ...NO_STORE, 'Vercel-CDN-Cache-Control': 'max-age=10' }
+const LOCKED_BOARD = { 'Cache-Control': 'public, max-age=0, must-revalidate', 'Vercel-CDN-Cache-Control': 'max-age=10' }
 const reply = (body: unknown, status: number, headers: Record<string, string> = NO_STORE) => NextResponse.json(body, { status, headers })
 
 export async function GET(request: NextRequest) {
