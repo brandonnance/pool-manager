@@ -12,9 +12,9 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getPublicPool, getSheet } from '@/lib/bowl/server'
+import { errorMessage, getPublicPool, getSheet } from '@/lib/bowl/server'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
-import { loadBoard } from '@/lib/bowl/board'
+import { loadBoard, type BoardLoad } from '@/lib/bowl/board'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { fmtLockLabel } from '@/lib/bowl/format'
 import { entryState } from '@/lib/bowl/entry-rules'
@@ -26,6 +26,8 @@ import { EntrySheet } from '@/components/bowl/entry-sheet'
 import { BowlBoard } from '@/components/bowl/board/bowl-board'
 
 export const dynamic = 'force-dynamic'
+/** After the lock the page waits on loadBoard, which may run one live ESPN refresh first (as the board route). */
+export const maxDuration = 30
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -91,7 +93,14 @@ export default async function BowlBusterPage({ params }: PageProps) {
 
   if (state === 'locked') {
     // loadBoard refreshes the scores itself (first, while a game is in play; else in the background).
-    const loaded = await loadBoard(admin, slug)
+    // If it fails, the "goes up here shortly" notice below shows instead of an error page.
+    let loaded: BoardLoad | null = null
+    try {
+      loaded = await loadBoard(admin, slug)
+    } catch (e) {
+      // A fixed phrase and the error's message: never the URL.
+      console.error('[bowl/public] board unavailable:', errorMessage(e))
+    }
     if (loaded?.state === 'locked') {
       return (
         <PublicShell kicker={kicker} title={poolName} width="fluid" aside={<Stamp>Locked</Stamp>}>

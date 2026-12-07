@@ -83,6 +83,25 @@ describe('assembleBoard', () => {
     expect(board.entries.map(e => e.name)).toEqual(['alpha', 'Zed'])
   })
 
+  it('compares names and ids in one fixed locale (en)', () => {
+    const compare = vi.spyOn(String.prototype, 'localeCompare')
+    try {
+      assembleBoard({
+        ...base,
+        games: [
+          game({ id: 'b', name: 'B Bowl' }), game({ id: 'a', name: 'A Bowl' }),
+          game({ id: 'q2', round: 'qf', bracket_slot: null, name: 'Quarterfinal 2', kickoff_at: null }),
+          game({ id: 'q1', round: 'qf', bracket_slot: null, name: 'Quarterfinal 1', kickoff_at: null }),
+        ],
+        entries: [entry('2', 'Same'), entry('1', 'Same'), entry('3', 'Émile')],
+      })
+      expect(compare.mock.calls.length).toBeGreaterThanOrEqual(3)
+      for (const call of compare.mock.calls) expect(call[1]).toBe('en')
+    } finally {
+      compare.mockRestore()
+    }
+  })
+
   const dirty = () => assembleBoard({
     ...base,
     games: [game({ id: 'g1' })],
@@ -145,6 +164,8 @@ describe('loadBoard', () => {
     const admin = recordingAdmin({ pool: lockedPool, games: [], poolsRow, entries: many })
     const res = await loadBoard(admin as never, 'slug', NOW_LOCKED)
     expect(res?.state === 'locked' && res.board.entries.length).toBe(450)
+    // 200 a page: 200, 200, then 50.
+    expect(admin.reads.filter(t => t === 'bowl_entries')).toHaveLength(3)
   })
 
   const live = () => game({ id: 'g1', status: 'in_progress', home_score: 0, away_score: 0, kickoff_at: '2026-12-13T11:30:00Z' })

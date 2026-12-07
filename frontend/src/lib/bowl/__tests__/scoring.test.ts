@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   gameResult,
   eliminatedTeams,
@@ -232,6 +232,18 @@ describe('standings', () => {
     // all four share rank 1; then localeCompare on name ('Al' < 'bob' < 'Bob'), then id; 'Zed' lost
     expect(s.map(x => x.entryId)).toEqual(['4', '3', '1', '2', '0'])
     expect(s.map(x => x.rank)).toEqual([1, 1, 1, 1, 5])
+  })
+
+  it('compares names in one fixed locale (en), so the server and every browser order tied entries alike', () => {
+    const game = g({ status: 'final', homeScore: 10, awayScore: 0 })
+    const compare = vi.spyOn(String.prototype, 'localeCompare')
+    try {
+      standings([game], [entry('1', 'Émile', { [game.id]: 'H' }), entry('2', 'Ed', { [game.id]: 'H' }), entry('3', 'Zoë', { [game.id]: 'H' })])
+      expect(compare).toHaveBeenCalled()
+      for (const call of compare.mock.calls) expect(call[1]).toBe('en')
+    } finally {
+      compare.mockRestore()
+    }
   })
 
   it('scores a voided game as 0 for everyone', () => {

@@ -146,7 +146,7 @@ describe('focusLines', () => {
     const ahead = rows.filter(r => r.rank < rank('e3'))
     expect(l.rank).toBe(rank('e3'))
     expect(l.ahead).toBe(ahead.length)
-    expect(l.against).toBe(ahead.filter(r => entries.find(e => e.id === r.entryId)!.picks[live.id] !== 'H').length)
+    expect(l.against).toBe(ahead.filter(r => entries.find(e => e.id === r.entryId)!.picks[live.id] === 'A').length)
     expect(l.pickAbbr).toBe('H'); expect(l.otherAbbr).toBe('A')
     const at = (hypo: { home: number; away: number }) => standings(games, entries, { [live.id]: hypo }).find(r => r.entryId === 'e3')!.rank
     expect(l.ifPickBy10).toBe(at({ home: 10, away: 0 }))
@@ -159,6 +159,21 @@ describe('focusLines', () => {
     const at = (hypo: { home: number; away: number }) => standings(games, entries, { [live.id]: hypo }).find(r => r.entryId === 'e1')!.rank
     expect(l.ifPickBy10).toBe(at({ home: 0, away: 10 }))
     expect(l.ifOtherBy10).toBe(at({ home: 10, away: 0 }))
+  })
+  it('counts as against only the entries ahead that have the other team: no pick and an eliminated pick do not count', () => {
+    const won = bg({ status: 'final', homeScore: 30, awayScore: 0 }) // H by 30
+    const out = bg({ round: 'qf', status: 'final', homeScore: 20, awayScore: 10, home: team('X'), away: team('Y') }) // Y is out
+    const sf = bg({ round: 'sf', status: 'in_progress', homeScore: 7, awayScore: 3 })
+    const gs = [won, out, sf]
+    const es = [
+      entry('p', 'Pat', { [won.id]: 'H', [sf.id]: 'A' }), //   ahead, has the other team
+      entry('q', 'Quinn', { [won.id]: 'H' }), //               ahead, no pick on the semifinal
+      entry('r', 'Ray', { [won.id]: 'H', [sf.id]: 'Y' }), //   ahead, an eliminated pick
+      entry('s', 'Sam', { [won.id]: 'A', [sf.id]: 'H' }),
+    ]
+    expect(eliminatedTeams(gs).has('Y')).toBe(true)
+    const l = focusLines(boardOf(gs, es), standings(gs, es), sf, ['s'])[0]
+    expect(l).toMatchObject({ kind: 'pick', pickAbbr: 'H', otherAbbr: 'A', ahead: 3, against: 1 })
   })
   it('none for an entry with no pick', () => {
     expect(focusLines(board, rows, live, ['e4'])).toEqual([{ kind: 'none', entryId: 'e4', entryName: 'Di' }])

@@ -27,6 +27,8 @@ import { MyEntries } from '@/components/bowl/my-entries'
 import { MarkMine } from '@/components/bowl/board/mark-mine'
 
 export const dynamic = 'force-dynamic'
+/** After the lock the page waits on loadBoard, which may run one live ESPN refresh first (as the board route). */
+export const maxDuration = 30
 
 interface PageProps {
   params: Promise<{ slug: string; token: string }>

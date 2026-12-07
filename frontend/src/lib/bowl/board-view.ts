@@ -107,7 +107,14 @@ export function movement(s: Standing, anyLive: boolean): { dir: 'up' | 'down' | 
 export type FocusLine =
   | { kind: 'dead'; entryId: string; entryName: string; pickAbbr: string }
   | { kind: 'none'; entryId: string; entryName: string }
-  | { kind: 'pick'; entryId: string; entryName: string; rank: number; pickAbbr: string; otherAbbr: string; ahead: number; against: number; ifPickBy10: number; ifOtherBy10: number }
+  | {
+      kind: 'pick'; entryId: string; entryName: string; rank: number; pickAbbr: string; otherAbbr: string
+      /** Entries ranked above this one. */
+      ahead: number
+      /** Of those, the ones whose pick on this game is the other team (not a no-pick, not an eliminated team). */
+      against: number
+      ifPickBy10: number; ifOtherBy10: number
+    }
 
 /** For the first two of `mine` (in rank order): where the entry stands on this game. [] for a game with a team missing or already final. */
 export function focusLines(board: Board, rows: Standing[], game: BoardGame, mine: string[]): FocusLine[] {
@@ -135,15 +142,18 @@ export function focusLines(board: Board, rows: Standing[], game: BoardGame, mine
       continue
     }
     const pickIsHome = pick === home.id
+    const other = pickIsHome ? away.id : home.id
     const ahead = rows.filter(r => r.rank < row.rank)
-    const against = ahead.filter(r => board.entries.find(e => e.id === r.entryId)?.picks[game.id] !== pick).length
+    // "K have OTHER": only entries ahead that picked the other team. One with no pick, or with a
+    // team that is out, does not have it.
+    const against = ahead.filter(r => board.entries.find(e => e.id === r.entryId)?.picks[game.id] === other).length
     lines.push({
       kind: 'pick',
       entryId: entry.id,
       entryName: entry.name,
       rank: row.rank,
       pickAbbr: abbrOf(pick),
-      otherAbbr: abbrOf(pickIsHome ? away.id : home.id),
+      otherAbbr: abbrOf(other),
       ahead: ahead.length,
       against,
       ifPickBy10: rankWith(entry.id, pickIsHome ? { home: 10, away: 0 } : { home: 0, away: 10 }),

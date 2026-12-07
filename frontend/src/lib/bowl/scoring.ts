@@ -123,10 +123,11 @@ function placesOf<T>(sorted: T[], same: (a: T, b: T) => boolean): number[] {
 }
 
 /**
- * One row per entry, sorted by rank, then name (localeCompare), then id. `total` sums every
- * game with a result; `base` only the results that are not live. `hypo` (game id -> scores to
- * pretend) moves `total` and `rank` only. Once the title game is final, entries level on points
- * are ordered by how close their tiebreaker is to the title game's total points.
+ * One row per entry, sorted by rank, then name (localeCompare in 'en', so the server and every
+ * browser agree), then id. `total` sums every game with a result; `base` only the results that
+ * are not live. `hypo` (game id -> scores to pretend) moves `total` and `rank` only. Once the
+ * title game is final, entries level on points are ordered by how close their tiebreaker is to
+ * the title game's total points.
  */
 export function standings(games: ScoreGame[], entries: ScoreEntry[], hypo: Record<string, Hypo> = {}): Standing[] {
   const eliminated = eliminatedTeams(games)
@@ -151,6 +152,6 @@ export function standings(games: ScoreGame[], entries: ScoreEntry[], hypo: Recor
   const baseRankOf = new Map<string, number>()
   placesOf(byBase, (a, b) => a.base === b.base && a.dist === b.dist).forEach((p, i) => baseRankOf.set(byBase[i].e.id, p))
   return rows
-    .sort((a, b) => rankOf.get(a.e.id)! - rankOf.get(b.e.id)! || a.e.name.localeCompare(b.e.name) || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0))
+    .sort((a, b) => rankOf.get(a.e.id)! - rankOf.get(b.e.id)! || a.e.name.localeCompare(b.e.name, 'en') || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0))
     .map(r => ({ entryId: r.e.id, total: r.total, base: r.base, rank: rankOf.get(r.e.id)!, baseRank: baseRankOf.get(r.e.id)! }))
 }

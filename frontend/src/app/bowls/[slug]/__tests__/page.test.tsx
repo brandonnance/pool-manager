@@ -1,0 +1,60 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { pool } from '@/lib/bowl/__tests__/helpers'
+
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => ({})) }))
+vi.mock('@/lib/bowl/server', async importActual => ({ ...(await importActual<typeof import('@/lib/bowl/server')>()), getSheet: vi.fn() }))
+vi.mock('@/lib/bowl/board', () => ({ loadBoard: vi.fn() }))
+vi.mock('@/lib/bowl/background-sync', () => ({ refreshBowlPoolInBackground: vi.fn() }))
+vi.mock('@/components/bowl/board/bowl-board', () => ({ BowlBoard: () => <p>The leaderboard</p> }))
+
+import { getSheet } from '@/lib/bowl/server'
+import { loadBoard, type Board } from '@/lib/bowl/board'
+import BowlBusterPage, { maxDuration } from '../page'
+import { maxDuration as entrantMaxDuration } from '../e/[token]/page'
+
+const SLUG = 'office-pool'
+const sheet = vi.mocked(getSheet)
+const load = vi.mocked(loadBoard)
+const locked = {
+  state: 'locked' as const,
+  bowlPool: pool({ public_slug: SLUG, season_year: 2026, lock_at: '2026-12-12T17:00:00.000Z' }),
+  poolName: 'Office Pool',
+  entryCount: 3,
+  sheet: null,
+  poolStatus: 'open',
+}
+const renderPage = async () => render(await BowlBusterPage({ params: Promise.resolve({ slug: SLUG }) }))
+
+let errSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => {
+  sheet.mockReset()
+  load.mockReset()
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => errSpy.mockRestore())
+
+describe('the public Bowl Buster page', () => {
+  it('allows 30 seconds, as the board route does, since after the lock it may wait on a live ESPN sync (so does the private link)', () => {
+    expect(maxDuration).toBe(30)
+    expect(entrantMaxDuration).toBe(30)
+  })
+
+  it('shows the leaderboard once locked', async () => {
+    sheet.mockResolvedValue(locked)
+    load.mockResolvedValue({ state: 'locked', board: {} as Board })
+    await renderPage()
+    expect(screen.getByText('The leaderboard')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledWith(expect.anything(), SLUG)
+  })
+
+  it('shows the "goes up here shortly" notice, not an error page, when the board fails to load; logs a fixed phrase and the message', async () => {
+    sheet.mockResolvedValue(locked)
+    load.mockRejectedValue(new Error('statement timeout'))
+    await renderPage()
+    expect(screen.getByText('3 entries are in. The leaderboard goes up here shortly.')).toBeInTheDocument()
+    expect(screen.queryByText('The leaderboard')).not.toBeInTheDocument()
+    expect(errSpy).toHaveBeenCalledWith('[bowl/public] board unavailable:', 'statement timeout')
+    expect(JSON.stringify(errSpy.mock.calls)).not.toContain(SLUG)
+  })
+})

@@ -16,7 +16,7 @@ const WIDTHS = {
   fluid: 'max-w-[var(--shell-max,64rem)]',
 } as const
 
-/** On a `fluid` shell only: any descendant with `data-shell-wide` lifts the 64rem cap (no page sets it today). */
+/** On a `fluid` shell only: any descendant with `data-shell-wide` lifts the 64rem cap (the Bowl Buster board sets it while its full-sheet tab shows). */
 const FLUID_WIDE = 'has-[[data-shell-wide]]:[--shell-max:none]'
 
 export function PublicShell({

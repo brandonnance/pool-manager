@@ -54,11 +54,11 @@ export function assembleBoard(args: { pool: BowlPoolRow; poolName: string; games
     if (a.kickoff_at && b.kickoff_at) {
       const d = Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at)
       if (d !== 0) return d
-      return a.name.localeCompare(b.name)
+      return a.name.localeCompare(b.name, 'en')
     }
     if (a.kickoff_at) return -1
     if (b.kickoff_at) return 1
-    return slotRank(a) - slotRank(b) || a.name.localeCompare(b.name)
+    return slotRank(a) - slotRank(b) || a.name.localeCompare(b.name, 'en')
   })
 
   const teams: Board['teams'] = {}
@@ -98,7 +98,7 @@ export function assembleBoard(args: { pool: BowlPoolRow; poolName: string; games
       tiebreaker: e.tiebreaker,
       picks: Object.fromEntries(e.picks.filter(p => counted.has(p.game_id)).map(p => [p.game_id, p.team_id])),
     }))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id, 'en'))
 
   return {
     poolName,
@@ -125,7 +125,10 @@ export function entryStandings(board: Board, entryIds: string[]): Record<string,
 
 export type BoardLoad = { state: 'locked'; board: Board } | { state: 'not_locked'; entryState: EntryState }
 
-/** Entries read per request. Each carries its picks (about 25), so a page stays far under any row cap. */
+/**
+ * Entries read per request. The API's 1,000-row cap counts top-level rows (entries) only; each
+ * entry's picks (about 46) come back embedded inside its row, so a page of 200 entries is 200 rows.
+ */
 const ENTRY_PAGE = 200
 
 async function readGames(admin: Admin, bowlPoolId: string): Promise<BowlGameRow[]> {
@@ -134,9 +137,11 @@ async function readGames(admin: Admin, bowlPoolId: string): Promise<BowlGameRow[
   return data ?? []
 }
 
-// One query per page of entries with each entry's picks embedded: no separate picks read, and
-// no entry (or its picks) can fall past the API's 1,000-row cap. Ordered by id so no page skips
-// or repeats a row. Every entry is read, including those of a person whose link was turned off.
+// Entries in pages of 200 (ENTRY_PAGE), each with its picks embedded: no separate picks read. The
+// 1,000-row cap applies to the top-level rows; the embedded picks come back whole inside each
+// entry row (observed: 116 entries carrying 5,336 picks arrived in one page). Ordered by id so no
+// page skips or repeats a row. Every entry is read, including those of a person whose link was
+// turned off.
 async function readEntries(admin: Admin, bowlPoolId: string): Promise<BoardEntryRow[]> {
   const entries: BoardEntryRow[] = []
   for (let from = 0; ; from += ENTRY_PAGE) {

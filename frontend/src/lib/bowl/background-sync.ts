@@ -1,7 +1,7 @@
 /**
  * The background refresh from ESPN that Bowl Buster pages start while they render: the public
- * sheet (while entries are open), a person's private-link pages (until the lock) and the
- * commissioner's pool page. Server-only.
+ * sheet (while entries are open), a person's private-link pages (until the lock), the
+ * commissioner's pool page, and, after the lock, `loadBoard` when no game is in play. Server-only.
  */
 import { after } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
