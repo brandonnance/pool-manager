@@ -129,6 +129,18 @@ export async function syncBowlPool(
       const { error } = await admin.from('bowl_games').insert(plan.inserts, { defaultToNull: false })
       if (error) throw new Error(errorMessage(error))
     }
+    // A playoff game the plan moves to another row (the teams overrule the match, spec §12.4) must
+    // leave its old row before the new row takes it: (bowl_pool_id, espn_event_id) is unique and
+    // checked on every statement, and for a swap no order of the updates below would do. So every
+    // row whose update changes the ESPN game it holds lets go of it first. A sync that moves nothing
+    // writes nothing here.
+    const heldBefore = new Map((existing ?? []).map(r => [r.id, r.espn_event_id]))
+    for (const u of plan.updates) {
+      const held = heldBefore.get(u.id)
+      if (!held || u.patch.espn_event_id === undefined || u.patch.espn_event_id === held) continue
+      const { error } = await admin.from('bowl_games').update({ espn_event_id: null }).eq('id', u.id)
+      if (error) throw new Error(errorMessage(error))
+    }
     for (const u of plan.updates) {
       const { error } = await admin.from('bowl_games').update(u.patch).eq('id', u.id)
       if (error) throw new Error(errorMessage(error))

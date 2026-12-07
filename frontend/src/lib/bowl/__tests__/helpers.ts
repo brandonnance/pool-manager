@@ -76,6 +76,8 @@ export function recordingAdmin(opts: {
   unknownSlug?: boolean
   /** Rows a non-count read of bowl_entries returns, each with its picks embedded as `bowl_picks`. */
   entries?: Array<{ id: string; entry_name: string; tiebreaker: number; bowl_picks: Array<{ game_id: string; team_id: string }> }>
+  /** An update this returns an error for fails with it (it is still recorded in `writes`). */
+  writeError?: (w: { table: string; values: unknown; where: Record<string, unknown> }) => { message: string } | null
 }) {
   const writes: Write[] = []
   /** Every select that ran, by table. */
@@ -115,6 +117,8 @@ export function recordingAdmin(opts: {
         },
         then(resolve: (v: unknown) => unknown) {
           record()
+          const writeError = op === 'update' ? opts.writeError?.({ table, values, where }) : null
+          if (writeError) return Promise.resolve({ error: writeError }).then(resolve)
           if (op === 'select' && table === 'bowl_games' && opts.gamesError) {
             return Promise.resolve({ data: null, error: opts.gamesError }).then(resolve)
           }
