@@ -399,3 +399,93 @@ the plan differs from it.
   that reaches the server. Nothing before the lock is ever cached (the 403 carries no CDN header,
   and nothing is held until the lock has passed). An entry removed after the lock can stay on the
   board for up to 5 minutes.
+
+## 12. Plan 4: the later playoff rounds and the end of the pool
+
+Written 2026-12-07 for Brandon's approval. Plan 4 is the last plan. It needs no new table or column.
+
+### 12.1 Why
+
+Two things are still missing. A playoff pick scores only when its bracket row is matched to ESPN's
+game, and today nobody can see a match or fix one. And the pool has no ending: nothing names the
+winner, and the pool can never be marked finished (so it can never be archived).
+
+### 12.2 What the real feed showed on 2026-12-07
+
+- Matched correctly by the sync alone: all four first-round games, all four quarterfinals (each to
+  its bye seed: Peach = 1 seed, Fiesta = 2, Cotton = 3, Rose = 4) and the championship.
+- Not matched: both semifinals. ESPN lists them (event `401874300`, Orange Bowl, Thu 2027-01-14
+  6:30 PM CT; event `401874301`, Sugar Bowl, Fri 2027-01-15 6:30 PM CT) with no team named, and the
+  sync tells the two apart only by a team. They will match by themselves once ESPN names a
+  quarterfinal winner in either one (expected 2027-01-01 or 01-02). Until then those two rows have
+  no date.
+- Not yet observable: ESPN writing round-one winners into the quarterfinals (from 2026-12-19) and
+  quarterfinal winners into the semifinals. Check the commissioner's schedule card after each round.
+
+### 12.3 Approaches considered
+
+1. **Leave matching fully automatic.** No work. If ESPN is late or odd, playoff games never score
+   and nobody can do anything about it.
+2. **Match by hand only.** Simple to build, and one wrong tap scores a whole round against the wrong
+   teams.
+3. **Automatic stays the rule; the commissioner can see every match and make one by hand; the teams
+   overrule a hand match.** Picked. It is what §6.2 and §6.8 already say, and a mistake by hand
+   corrects itself as soon as ESPN names a team.
+
+### 12.4 Matching a playoff game
+
+- **The schedule card shows the match.** Every playoff row says which ESPN game it is matched to
+  (the game's name and kickoff), or `Not matched to an ESPN game yet. It matches by itself once ESPN
+  names a team in it.`
+- **Match by hand.** An unmatched playoff row has a `Match by hand` control that lists ESPN's
+  playoff games of that round not matched to another row; the commissioner picks one. The server
+  checks it against ESPN's current list before saving: a playoff game of the same round, not matched
+  elsewhere in this pool, and, if ESPN already names a team in it, a team that belongs to this row's
+  side of the bracket (otherwise it is refused with the reason). Then it syncs, so the date and any
+  teams fill in. A hand-matched row whose game has not kicked off has `Unmatch`. Both work before
+  and after the lock: a match is not a pick change.
+- **The teams overrule the match.** When ESPN names a team in a playoff game and that team belongs
+  to a different row than the one holding the game, the sync moves the game to the right row by
+  itself, with entries in or not. This is a correction of the match, never a held team change.
+- Everything else about a matched row (filling an unnamed team, holding a changed team for the
+  commissioner) stays as it is.
+
+### 12.5 The end of the pool
+
+- **Over** means: every counted game is final or voided, and the championship is one of them.
+- **The winner banner.** Once the pool is over, the public board shows above the table
+  `Winner: <entry name> · <points> points`. When the tiebreaker decided it, a second line says so:
+  `On the tiebreaker: guessed 51, the game had 48.` Entries level on points and equally close on
+  the tiebreaker are all named (`Winners: A and B`). A voided championship means no tiebreaker:
+  places are by points alone.
+- **The places below the winner need nothing new.** The board already ranks every entry with the
+  tiebreaker applied, so any paid place is read off it; the app does not know how many places pay
+  (§2: no money).
+- **The private link** keeps showing each entry's place and points; an entry that won says so.
+- **Finishing the pool.** Once the pool is over, the commissioner's Settings card names the winner
+  and shows `Finish the pool`. It sets the pool to completed, which is what the existing archive
+  control needs. It is a button, not automatic, so a late score correction from ESPN can still land
+  first. A finished pool is not synced by page loads any more (the commissioner's Sync button still
+  works) and its header tag reads `Final`. There is no un-finish.
+- **Link preview** after the pool is over: `Final standings are up.` No entry name in the preview
+  text or image.
+
+### 12.6 Small items carried from the plan 3 review
+
+- **A bowl that never played stops being "Next".** A game still marked scheduled more than 8 hours
+  after its kickoff (the window `gamesInPlay` already uses) is not the board's next game.
+- **The commissioner's Sync button takes the sync claim,** so it cannot overlap a background or
+  live sync. If one is running, the button says so and asks for another press in a few seconds.
+
+### 12.7 Designer's calls (Brandon may overrule)
+
+- No standings on the commissioner's page: `Open leaderboard` is the standings.
+- No winner email: the daily send limit is shared with Desperation.
+- Eliminated picks already show as "out" (§11); plan 4 adds nothing there.
+- Left out: plan 2's deferred minor review items (they only matter before the lock) and dropping
+  the legacy `bb_*` tables (§7, separately confirmed).
+
+### 12.8 Left to the builder
+
+Where the hand-match list is fetched; the shape of the new settings actions; how the sync moves a
+game between rows; the banner's layout; component and file names.
