@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { extractSeeds, type MappedBowlGame } from '../espn'
-import { planSync, shouldLazySync, earliestIncludedKickoff, gamesInPlay, liveSyncDue, detachedSlotPatch, asSeeds, type BowlGameRow, type SyncPlan } from '../sync'
+import { planSync, shouldLazySync, earliestIncludedKickoff, gamesInPlay, liveSyncDue, detachedSlotPatch, asSeeds, countedScoreGames, type BowlGameRow, type SyncPlan } from '../sync'
 import { syncBowlPool, lazySyncBowlPool, claimBowlSync, MANUAL_SYNC_CLAIM_TTL_MS } from '../server'
 import { SLOTS, type Slot, type TeamSnap } from '../bracket'
 import fx25 from './fixtures/espn-postseason-2025-final.json'
@@ -737,5 +737,25 @@ describe('gamesInPlay / liveSyncDue', () => {
     expect(liveSyncDue(synced(31), live, NOW)).toBe(true)
     expect(liveSyncDue({ last_synced_at: null }, live, NOW)).toBe(true)
     expect(liveSyncDue(synced(31), [g({})], NOW)).toBe(false) // nothing in play
+  })
+})
+
+describe('countedScoreGames', () => {
+  it('maps the counted rows to what the scoring code reads, teams and scores included, and leaves dropped rows out', () => {
+    const final = rows2025.find(r => r.bracket_slot === 'F')!
+    const dropped = { ...popRow, included: false }
+    const voided = { ...rows2025.find(r => r.round === 'bowl' && r.id !== popRow.id)!, voided: true }
+    const got = countedScoreGames([final, dropped, voided])
+    expect(got).toEqual([
+      {
+        id: final.id, round: 'final', status: 'final', voided: false,
+        home: final.home_team, away: final.away_team, homeScore: final.home_score, awayScore: final.away_score,
+      },
+      {
+        id: voided.id, round: 'bowl', status: voided.status, voided: true,
+        home: voided.home_team, away: voided.away_team, homeScore: voided.home_score, awayScore: voided.away_score,
+      },
+    ])
+    expect(countedScoreGames([{ ...final, home_team: null, away_team: null }])[0]).toMatchObject({ home: null, away: null })
   })
 })

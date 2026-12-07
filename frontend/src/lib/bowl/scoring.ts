@@ -156,9 +156,17 @@ export function standings(games: ScoreGame[], entries: ScoreEntry[], hypo: Recor
     .map(r => ({ entryId: r.e.id, total: r.total, base: r.base, rank: rankOf.get(r.e.id)!, baseRank: baseRankOf.get(r.e.id)! }))
 }
 
-/** True when a championship game is among `games` and every game is voided or final. Pass only games that count. */
-export function poolOver(games: Array<Pick<ScoreGame, 'round' | 'status' | 'voided'>>): boolean {
-  return games.some(g => g.round === 'final') && games.every(g => g.voided || g.status === 'final')
+/**
+ * A game with nothing left to settle: voided, or final with a result. A final game with a team
+ * missing or a score missing has no result, so it is not done (it would score 0 for everyone).
+ */
+export function gameDone(g: ScoreGame): boolean {
+  return g.voided || (g.status === 'final' && gameResult(g) !== null)
+}
+
+/** True when a championship game is among `games` and every game is done (`gameDone`). Pass only games that count. */
+export function poolOver(games: ScoreGame[]): boolean {
+  return games.some(g => g.round === 'final') && games.every(gameDone)
 }
 
 export interface Outcome {

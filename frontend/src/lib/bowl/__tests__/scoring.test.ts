@@ -272,6 +272,19 @@ describe('poolOver / outcome', () => {
     expect(poolOver([fin(), title()])).toBe(true)
     expect(poolOver([fin(), g({ round: 'final', voided: true })])).toBe(true)
   })
+  it('poolOver is false, and outcome null, while the championship is final with a team missing or a score missing', () => {
+    for (const t of [title({ away: null }), title({ home: null }), title({ homeScore: null }), title({ awayScore: null })]) {
+      expect(poolOver([fin(), t])).toBe(false)
+      expect(outcome([fin(), t], [e('a', 'A', {})])).toBeNull()
+    }
+  })
+  it('poolOver is false while any counted game is final with no result, a bowl as well as the championship', () => {
+    expect(poolOver([fin({ homeScore: null }), title()])).toBe(false)
+  })
+  it('poolOver is true when that championship is voided instead', () => {
+    expect(poolOver([fin(), title({ away: null, voided: true })])).toBe(true)
+    expect(poolOver([fin(), title({ homeScore: null, voided: true })])).toBe(true)
+  })
   it('outcome is null until the pool is over, and null with no entries', () => {
     const t = title()
     expect(outcome([t, g()], [e('a', 'A', {})])).toBeNull()

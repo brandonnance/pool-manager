@@ -6,7 +6,7 @@ import { pool, recordingAdmin } from './helpers'
 vi.mock('../server', async importActual => ({ ...(await importActual<typeof import('../server')>()), lazySyncBowlPool: vi.fn() }))
 vi.mock('../background-sync', () => ({ refreshBowlPoolInBackground: vi.fn() }))
 
-import { lazySyncBowlPool } from '../server'
+import { isBowlPoolOver, lazySyncBowlPool, type Admin } from '../server'
 import { refreshBowlPoolInBackground } from '../background-sync'
 import { assembleBoard, BOARD_ENTRIES_TTL_MS, clearBoardEntriesCache, entryStandings, loadBoard, type BoardEntryRow, type BoardLoad } from '../board'
 import { standings } from '../scoring'
@@ -336,5 +336,50 @@ describe('entryStandings', () => {
   it('leaves out an id that is not on the board', () => {
     const got = entryStandings(board, ['e1', 'someone-else'])
     expect(Object.keys(got)).toEqual(['e1'])
+  })
+})
+
+describe('isBowlPoolOver', () => {
+  /** Answers the games read with only the columns it asks for, so a column the check needs and forgets comes back missing. */
+  function gamesDb(rows: BowlGameRow[], error: { message: string } | null = null) {
+    return {
+      from: () => {
+        let cols: string[] = []
+        const b = {
+          select(c: string) { cols = c.split(',').map(s => s.trim()); return b },
+          eq() { return b },
+          then(resolve: (v: unknown) => unknown) {
+            const data = rows.map(r => Object.fromEntries(cols.map(c => [c, (r as unknown as Record<string, unknown>)[c]])))
+            return Promise.resolve(error ? { data: null, error } : { data, error: null }).then(resolve)
+          },
+        }
+        return b
+      },
+    } as unknown as Admin
+  }
+  const bowl = (over: Partial<BowlGameRow> = {}) => game({ id: 'b1', status: 'final', home_score: 24, away_score: 17, ...over })
+  const title = (over: Partial<BowlGameRow> = {}) =>
+    game({ id: 'title', round: 'final', bracket_slot: 'F', name: 'National Championship', status: 'final', home_score: 28, away_score: 20, ...over })
+  const over = (rows: BowlGameRow[], error: { message: string } | null = null) => isBowlPoolOver(gamesDb(rows, error), 'p1')
+
+  it('is true once every counted game is final with a result, the championship among them', async () => {
+    expect(await over([bowl(), title()])).toBe(true)
+  })
+
+  it('ignores a dropped bowl that never played', async () => {
+    expect(await over([bowl(), bowl({ id: 'b2', included: false, status: 'scheduled', home_score: null, away_score: null }), title()])).toBe(true)
+  })
+
+  it('is false when the games cannot be read', async () => {
+    expect(await over([bowl(), title()], { message: 'statement timeout' })).toBe(false)
+  })
+
+  it('is false with no championship row', async () => {
+    expect(await over([bowl()])).toBe(false)
+  })
+
+  it('is false for a final championship with no result: a team missing or a score missing', async () => {
+    expect(await over([bowl(), title({ away_team: null })])).toBe(false)
+    expect(await over([bowl(), title({ home_score: null })])).toBe(false)
   })
 })

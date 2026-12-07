@@ -1,9 +1,8 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import type { BowlGameRow, BowlPoolRow } from '@/lib/bowl/sync'
+import { countedScoreGames, type BowlGameRow, type BowlPoolRow } from '@/lib/bowl/sync'
 import { loadBoard } from '@/lib/bowl/board'
-import { outcome, poolOver, type ScoreGame } from '@/lib/bowl/scoring'
+import { outcome, poolOver } from '@/lib/bowl/scoring'
 import { winnerLines } from '@/lib/bowl/board-view'
-import type { Round } from '@/lib/bowl/bracket'
 import { noticeTargets, owedPicks, reopenedGameIds } from '@/lib/bowl/repick'
 
 /** Rows a request for picks returns at most. */
@@ -27,7 +26,7 @@ export interface BowlDashboardData {
   }>
   /** people: active people who owe at least one pick; entries: distinct entries owing among them; notEmailed: who 'new' would email; skipped: owe but their confirmation never went out. */
   owed: { people: number; entries: number; notEmailed: number; skipped: number }
-  /** over: every counted game is final or voided. headline/detail: the winner lines once over; null with no entries or when the board could not be read. */
+  /** over: every counted game is voided or final with a result (`poolOver`). headline/detail: the winner lines once over; null with no entries or when the board could not be read. */
   finish: { over: boolean; headline: string | null; detail: string | null }
 }
 
@@ -92,7 +91,7 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
   const activeIds = new Set(entrants.filter(e => e.active).map(e => e.id))
   const owingActive = owed.filter(o => activeIds.has(o.entrantId))
 
-  const over = poolOver(games.filter(g => g.included).map(g => ({ round: g.round as Round, status: g.status as ScoreGame['status'], voided: g.voided })))
+  const over = poolOver(countedScoreGames(games))
   let headline: string | null = null
   let detail: string | null = null
   if (over) {

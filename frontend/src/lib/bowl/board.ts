@@ -5,7 +5,7 @@ import { entryState, type EntryState } from './entry-rules'
 import { refreshBowlPoolInBackground } from './background-sync'
 import { outcome, standings, type ScoreEntry, type ScoreGame } from './scoring'
 import { errorMessage, getPublicPool, lazySyncBowlPool, type Admin } from './server'
-import { asSeeds, asTeam, liveSyncDue, type BowlGameRow, type BowlPoolRow } from './sync'
+import { asSeeds, liveSyncDue, scoreGameOf, type BowlGameRow, type BowlPoolRow } from './sync'
 
 export interface BoardGame extends ScoreGame {
   slot: Slot | null
@@ -66,19 +66,11 @@ export function assembleBoard(args: { pool: BowlPoolRow; poolName: string; games
   for (const t of Object.values(asSeeds(pool.playoff_seeds))) note(t ?? null)
 
   const games: BoardGame[] = included.map(g => {
-    const home = asTeam(g.home_team)
-    const away = asTeam(g.away_team)
-    note(home)
-    note(away)
+    const scored = scoreGameOf(g)
+    note(scored.home)
+    note(scored.away)
     return {
-      id: g.id,
-      round: g.round as BoardGame['round'],
-      status: g.status as BoardGame['status'],
-      voided: g.voided,
-      home,
-      away,
-      homeScore: g.home_score,
-      awayScore: g.away_score,
+      ...scored,
       slot: slotOf(g.bracket_slot),
       name: g.name,
       kickoffAt: g.kickoff_at,

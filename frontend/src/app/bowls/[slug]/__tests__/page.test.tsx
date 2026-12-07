@@ -81,12 +81,14 @@ describe('the public Bowl Buster page', () => {
   })
 
   it('stamps the locked page Final once the pool is over, and Locked before', async () => {
+    // The championship with both teams and a score: final, it has a result, so the pool is over.
+    const title = { id: 'f', round: 'final', voided: false, home: { id: 'h' }, away: { id: 'a' }, homeScore: 28, awayScore: 20 }
     sheet.mockResolvedValue(locked)
-    load.mockResolvedValue({ state: 'locked', board: { games: [{ round: 'final', status: 'in_progress', voided: false }], entries: [] } as unknown as Board })
+    load.mockResolvedValue({ state: 'locked', board: { games: [{ ...title, status: 'in_progress' }], entries: [] } as unknown as Board })
     await renderPage()
     expect(screen.getByText('Locked')).toBeInTheDocument()
     cleanup()
-    load.mockResolvedValue({ state: 'locked', board: { games: [{ round: 'final', status: 'final', voided: false }], entries: [] } as unknown as Board })
+    load.mockResolvedValue({ state: 'locked', board: { games: [{ ...title, status: 'final' }], entries: [] } as unknown as Board })
     await renderPage()
     expect(screen.getByText('Final')).toBeInTheDocument()
     expect(screen.queryByText('Locked')).not.toBeInTheDocument()

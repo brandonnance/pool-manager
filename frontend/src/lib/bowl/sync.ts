@@ -12,6 +12,7 @@
 import type { Database, Json } from '@/types/database'
 import { SLOTS, roundOf, slotForEvent, type Round, type Seeds, type Slot, type TeamSnap } from './bracket'
 import { extractSeeds, type MappedBowlGame } from './espn'
+import type { ScoreGame } from './scoring'
 
 export type BowlGameRow = Database['public']['Tables']['bowl_games']['Row']
 export type BowlPoolRow = Database['public']['Tables']['bowl_pools']['Row']
@@ -68,6 +69,31 @@ export const asTeam = (j: Json | null | undefined): TeamSnap | null => (j ? (j a
 export const asSeeds = (j: Json): Partial<Seeds> => (j && typeof j === 'object' && !Array.isArray(j) ? (j as unknown as Partial<Seeds>) : {})
 const asPending = (j: Json | null | undefined): PendingChange | null => (j ? (j as unknown as PendingChange) : null)
 const toJson = (v: TeamSnap | PendingChange): Json => v as unknown as Json
+
+/** The columns of a bowl_games row the scoring code reads (plus `included`, which says whether it counts). */
+export type ScoreRow = Pick<BowlGameRow, 'id' | 'round' | 'status' | 'voided' | 'included' | 'home_team' | 'away_team' | 'home_score' | 'away_score'>
+
+/** One bowl_games row as the scoring code reads it. Its teams are the stored snapshots. */
+export function scoreGameOf(row: Omit<ScoreRow, 'included'>): ScoreGame & { home: TeamSnap | null; away: TeamSnap | null } {
+  return {
+    id: row.id,
+    round: row.round as Round,
+    status: row.status as ScoreGame['status'],
+    voided: row.voided,
+    home: asTeam(row.home_team),
+    away: asTeam(row.away_team),
+    homeScore: row.home_score,
+    awayScore: row.away_score,
+  }
+}
+
+/**
+ * The games that count (rows with `included`) as the scoring code reads them: what `poolOver` and
+ * `outcome` take. The one place rows become scoring games for "is the pool over".
+ */
+export function countedScoreGames(rows: ScoreRow[]): ScoreGame[] {
+  return rows.filter(r => r.included).map(scoreGameOf)
+}
 
 // ---- helpers ----
 

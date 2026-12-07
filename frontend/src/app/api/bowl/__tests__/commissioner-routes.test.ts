@@ -702,6 +702,14 @@ describe('POST /api/bowl/settings finish_pool', () => {
     expect(fake.writes).toEqual([])
   })
 
+  it('answers 409 with NOT_OVER_ERROR while the championship is final with one team, and writes nothing', async () => {
+    const games = finished.map(r => (r.round === 'final' ? { ...r, away_team: null } : r))
+    const { res, fake } = await run(games)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: NOT_OVER_ERROR })
+    expect(fake.writes).toEqual([])
+  })
+
   it('ignores a dropped bowl that never played', async () => {
     const dropped = { ...finished.find(r => r.round === 'bowl')!, included: false, status: 'scheduled' as const }
     const games = finished.map(r => (r.id === dropped.id ? dropped : r))
