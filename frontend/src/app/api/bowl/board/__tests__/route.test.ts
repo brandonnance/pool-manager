@@ -25,6 +25,7 @@ describe('GET /api/bowl/board', () => {
     // Not no-store, no-cache or private: Vercel's CDN caches no reply that says any of those.
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate')
     expect(res.headers.get('Vercel-CDN-Cache-Control')).toBe('max-age=10')
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex')
     expect(await res.json()).toEqual({ board })
     expect(load).toHaveBeenCalledWith(expect.anything(), 'bowl-test')
   })

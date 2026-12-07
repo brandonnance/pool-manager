@@ -40,10 +40,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!found) return { title: BRAND_NAME }
   // After the lock the link is the leaderboard; the preview says so. Nothing about an entry goes in.
   if (entryState(found.bowlPool, found.pool.status, new Date()) === 'locked') {
-    return shareMetadata({
-      title: found.pool.name,
-      description: 'The leaderboard is up: every entry and every pick, scored live.',
-    })
+    // Entry names are often people's names: the leaderboard is public to anyone with the link,
+    // but search engines are asked to leave it out. The sheet before the lock names nobody.
+    return {
+      ...shareMetadata({
+        title: found.pool.name,
+        description: 'The leaderboard is up: every entry and every pick, scored live.',
+      }),
+      robots: { index: false, follow: false },
+    }
   }
   return shareMetadata({
     title: found.pool.name,

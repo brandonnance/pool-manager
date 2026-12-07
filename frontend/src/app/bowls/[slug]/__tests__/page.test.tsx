@@ -3,14 +3,14 @@ import { render, screen } from '@testing-library/react'
 import { pool } from '@/lib/bowl/__tests__/helpers'
 
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => ({})) }))
-vi.mock('@/lib/bowl/server', async importActual => ({ ...(await importActual<typeof import('@/lib/bowl/server')>()), getSheet: vi.fn() }))
+vi.mock('@/lib/bowl/server', async importActual => ({ ...(await importActual<typeof import('@/lib/bowl/server')>()), getSheet: vi.fn(), getPublicPool: vi.fn() }))
 vi.mock('@/lib/bowl/board', () => ({ loadBoard: vi.fn() }))
 vi.mock('@/lib/bowl/background-sync', () => ({ refreshBowlPoolInBackground: vi.fn() }))
 vi.mock('@/components/bowl/board/bowl-board', () => ({ BowlBoard: () => <p>The leaderboard</p> }))
 
-import { getSheet } from '@/lib/bowl/server'
+import { getPublicPool, getSheet } from '@/lib/bowl/server'
 import { loadBoard, type Board } from '@/lib/bowl/board'
-import BowlBusterPage, { maxDuration } from '../page'
+import BowlBusterPage, { generateMetadata, maxDuration } from '../page'
 import { maxDuration as entrantMaxDuration } from '../e/[token]/page'
 
 const SLUG = 'office-pool'
@@ -33,6 +33,24 @@ beforeEach(() => {
   errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => errSpy.mockRestore())
+
+describe('the public Bowl Buster page and search engines', () => {
+  const found = (lockAt: string) => ({
+    bowlPool: pool({ public_slug: SLUG, season_year: 2026, lock_at: lockAt }),
+    pool: { id: 'pp', name: 'Office Pool', status: 'open' },
+  })
+  const meta = () => generateMetadata({ params: Promise.resolve({ slug: SLUG }) })
+
+  it('asks search engines to leave the leaderboard out once picks are locked', async () => {
+    vi.mocked(getPublicPool).mockResolvedValue(found('2020-01-01T00:00:00.000Z') as never)
+    expect((await meta()).robots).toEqual({ index: false, follow: false })
+  })
+
+  it('leaves the entry sheet before the lock open to search (it names nobody)', async () => {
+    vi.mocked(getPublicPool).mockResolvedValue(found('2099-01-01T00:00:00.000Z') as never)
+    expect((await meta()).robots).toBeUndefined()
+  })
+})
 
 describe('the public Bowl Buster page', () => {
   it('allows 30 seconds, as the board route does, since after the lock it may wait on a live ESPN sync (so does the private link)', () => {

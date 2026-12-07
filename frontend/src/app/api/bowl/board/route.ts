@@ -24,7 +24,12 @@ const NO_STORE = { 'Cache-Control': 'no-store' }
  * fetch asks for `no-store` as well). Nothing before the lock is ever cached: 403, 404 and 500
  * keep `no-store` and carry no CDN header.
  */
-const LOCKED_BOARD = { 'Cache-Control': 'public, max-age=0, must-revalidate', 'Vercel-CDN-Cache-Control': 'max-age=10' }
+const LOCKED_BOARD = {
+  'Cache-Control': 'public, max-age=0, must-revalidate',
+  'Vercel-CDN-Cache-Control': 'max-age=10',
+  // Entry names are often people's names: search engines are asked to leave the board out.
+  'X-Robots-Tag': 'noindex',
+}
 const reply = (body: unknown, status: number, headers: Record<string, string> = NO_STORE) => NextResponse.json(body, { status, headers })
 
 export async function GET(request: NextRequest) {
