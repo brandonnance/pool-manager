@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { requireBowlCommissioner, syncBowlPool, type BowlCommissionerCheck } from '@/lib/bowl/server'
+import { requireBowlCommissioner, syncBowlPool, SYNC_BUSY_ERROR, type BowlCommissionerCheck } from '@/lib/bowl/server'
 import { sendConfirmation, sendRepickNotice, REPICK_SEND_BUDGET_MS, REPICK_REMIND_COOLDOWN_MS } from '@/lib/bowl/send'
-import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
+import { placeholderSlotRows, pool25, recordingAdmin, rows2025 } from '@/lib/bowl/__tests__/helpers'
+import fx26 from '@/lib/bowl/__tests__/fixtures/espn-postseason-2026-tbd.json'
+import { MATCH_ERRORS } from '@/lib/bowl/slot-match'
+import { detachedSlotPatch, type BowlGameRow } from '@/lib/bowl/sync'
+import type { TeamSnap } from '@/lib/bowl/bracket'
 import { POST as syncPOST, maxDuration as syncMaxDuration } from '../sync/route'
-import { POST as settingsPOST } from '../settings/route'
+import { POST as settingsPOST, maxDuration as settingsMaxDuration } from '../settings/route'
 import { EMAIL_IN_USE_ERROR } from '@/lib/bowl/entrant-admin'
 import { POST as entrantsPOST, maxDuration as entrantsMaxDuration } from '../entrants/route'
 
@@ -61,6 +65,9 @@ const requests: Array<[string, (r: NextRequest) => Promise<Response>, string, Re
   ['settings open_entries', settingsPOST, '/api/bowl/settings', { action: 'open_entries' }],
   ['settings close_entries', settingsPOST, '/api/bowl/settings', { action: 'close_entries' }],
   ['settings set_allow_edits', settingsPOST, '/api/bowl/settings', { action: 'set_allow_edits', value: true }],
+  ['settings slot_options', settingsPOST, '/api/bowl/settings', { action: 'slot_options', gameId: 'slot-SFA' }],
+  ['settings match_slot', settingsPOST, '/api/bowl/settings', { action: 'match_slot', gameId: 'slot-SFA', espnEventId: '401874300' }],
+  ['settings unmatch_slot', settingsPOST, '/api/bowl/settings', { action: 'unmatch_slot', gameId: 'slot-SFA' }],
   ['entrants resend', entrantsPOST, '/api/bowl/entrants', { action: 'resend', entrantId: 'en-1' }],
   ['entrants update_entrant', entrantsPOST, '/api/bowl/entrants', { action: 'update_entrant', entrantId: 'en-1', email: 'new@example.com' }],
   ['entrants remove_entry', entrantsPOST, '/api/bowl/entrants', { action: 'remove_entry', entryId: 'ey-1' }],
@@ -69,7 +76,10 @@ const requests: Array<[string, (r: NextRequest) => Promise<Response>, string, Re
 ]
 
 describe('commissioner routes check first and write nothing when refused', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
   it.each(requests)('%s', async (_label, handler, url, rest) => {
+    const espn = vi.fn(async () => { throw new Error('ESPN was called before the commissioner check passed') })
+    vi.stubGlobal('fetch', espn)
     for (const refusal of [
       { ok: false, status: 401, error: 'Unauthorized' },
       { ok: false, status: 403, error: 'Commissioner access required' },
@@ -87,6 +97,7 @@ describe('commissioner routes check first and write nothing when refused', () =>
     expect(sync).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
     expect(notice).not.toHaveBeenCalled()
+    expect(espn).not.toHaveBeenCalled()
   })
 })
 
@@ -104,13 +115,55 @@ describe('POST /api/bowl/sync', () => {
     expect(check).not.toHaveBeenCalled()
   })
 
-  it('runs the sync once the check passes', async () => {
+  /** A pool whose sync claim was taken `s` seconds ago (null: never). */
+  const claimedAgo = (s: number | null) => recordingAdmin({
+    pool: { ...pool25, sync_claimed_at: s === null ? null : new Date(Date.now() - s * 1000).toISOString() }, games: [],
+  })
+  const runSync = async (fake: unknown) => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
     check.mockResolvedValueOnce(allowed)
-    sync.mockResolvedValueOnce({ ok: true, games: 46, pending: 0 })
-    const res = await syncPOST(post('/api/bowl/sync', { bowlPoolId: 'bp-1' }))
+    return syncPOST(post('/api/bowl/sync', { bowlPoolId: 'bp-1' }))
+  }
+
+  it('runs the sync once the check passes, after taking the claim', async () => {
+    const fake = claimedAgo(null)
+    sync.mockImplementationOnce(async () => {
+      fake.writes.push({ table: 'SYNC', op: 'update', values: null, where: {} })
+      return { ok: true, games: 46, pending: 0 }
+    })
+    const res = await runSync(fake)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ success: true, games: 46, pending: 0 })
-    expect(sync).toHaveBeenCalledWith(admin, 'bp-1')
+    expect(sync).toHaveBeenCalledWith(fake, 'bp-1')
+    expect(fake.writes).toEqual([
+      { table: 'bowl_pools', op: 'update', values: { sync_claimed_at: expect.any(String) }, where: { id: 'bp-1' } },
+      { table: 'SYNC', op: 'update', values: null, where: {} },
+    ])
+  })
+
+  it('POST /api/bowl/sync answers 409 with SYNC_BUSY_ERROR while another sync holds the claim, and syncs when it is free', async () => {
+    const busy = await runSync(claimedAgo(5))
+    expect(busy.status).toBe(409)
+    expect(await busy.json()).toEqual({ error: SYNC_BUSY_ERROR })
+    expect(SYNC_BUSY_ERROR).toBe('A sync is already running. Try again in a few seconds.')
+    expect(sync).not.toHaveBeenCalled()
+
+    // Older than the button's 15 seconds, though a page load would still wait for its 60.
+    sync.mockResolvedValueOnce({ ok: true, games: 46, pending: 0 })
+    const free = claimedAgo(20)
+    const res = await runSync(free)
+    expect(res.status).toBe(200)
+    expect(sync).toHaveBeenCalledWith(free, 'bp-1')
+  })
+
+  it('answers 500 and does not sync when the claim cannot be taken', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const b = { update: () => b, eq: () => b, or: () => b, select: () => b, maybeSingle: async () => ({ data: null, error: { message: 'db down' } }) }
+    const res = await runSync({ from: () => b })
+    spy.mockRestore()
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'Sync failed' })
+    expect(sync).not.toHaveBeenCalled()
   })
 })
 
@@ -431,6 +484,201 @@ describe('POST /api/bowl/settings: games with entries in', () => {
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'The pool is locked. Void the game instead.' })
     expect(fake.calls).toEqual([])
+  })
+})
+
+/**
+ * A fake of the match calls: a read of bowl_games returns `games`; each write is recorded with its
+ * `eq` and `is` filters and returns a row (`written`, default true) or `error`.
+ */
+function matchAdmin(opts: { games: BowlGameRow[]; written?: boolean; error?: { code?: string; message: string } }) {
+  const writes: Array<{ table: string; values: unknown; eq: Record<string, unknown>; is: Record<string, unknown> }> = []
+  const reads: string[] = []
+  return {
+    writes,
+    reads,
+    from(table: string) {
+      let values: unknown
+      const eq: Record<string, unknown> = {}
+      const is: Record<string, unknown> = {}
+      const b = {
+        select() { return b },
+        update(v: unknown) { values = v; return b },
+        eq(col: string, val: unknown) { eq[col] = val; return b },
+        is(col: string, val: unknown) { is[col] = val; return b },
+        maybeSingle: async () => {
+          writes.push({ table, values, eq, is })
+          if (opts.error) return { data: null, error: opts.error }
+          return { data: opts.written === false ? null : { id: eq.id }, error: null }
+        },
+        then(resolve: (v: unknown) => unknown) {
+          reads.push(table)
+          return Promise.resolve({ data: opts.games, error: null }).then(resolve)
+        },
+      }
+      return b
+    },
+  }
+}
+
+describe('POST /api/bowl/settings: matching a playoff game by hand', () => {
+  // 2026 before the semifinals have a team: ESPN lists Orange (401874300) and Sugar (401874301), no row holds either.
+  const ORANGE = '401874300'
+  const SUGAR = '401874301'
+  const pool26 = { ...pool25, season_year: 2026 }
+  const T = (id: string): TeamSnap => ({ id, abbr: id, name: `Team ${id}`, rank: null, logo: null })
+  const withSfa = (over: Partial<BowlGameRow>) => placeholderSlotRows.map(r => (r.bracket_slot === 'SFA' ? ({ ...r, ...over } as BowlGameRow) : r))
+
+  let espn: ReturnType<typeof vi.fn>
+  const espnAnswers = () => {
+    espn = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ events: fx26.events }) }))
+    vi.stubGlobal('fetch', espn)
+  }
+  const espnDown = () => {
+    espn = vi.fn(async () => { throw new Error('fetch failed') })
+    vi.stubGlobal('fetch', espn)
+  }
+  let quiet: ReturnType<typeof vi.spyOn>
+  beforeEach(() => { quiet = vi.spyOn(console, 'error').mockImplementation(() => {}) })
+  afterEach(() => { vi.unstubAllGlobals(); quiet.mockRestore() })
+
+  const run = async (fake: ReturnType<typeof matchAdmin>, body: Record<string, unknown>) => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: pool26 })
+    return settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', ...body }))
+  }
+
+  it('has 30 seconds, since a match waits on ESPN twice', () => {
+    expect(settingsMaxDuration).toBe(30)
+  })
+
+  it('slot_options returns the options and answers 502 when ESPN fails', async () => {
+    espnAnswers()
+    const fake = matchAdmin({ games: placeholderSlotRows })
+    const res = await run(fake, { action: 'slot_options', gameId: 'slot-SFA' })
+    expect(res.status).toBe(200)
+    const { options } = await res.json()
+    expect(options.map((o: { espnEventId: string; teams: string[] }) => [o.espnEventId, o.teams])).toEqual([[ORANGE, []], [SUGAR, []]])
+    expect(options[0]).toEqual({ espnEventId: ORANGE, name: 'Capital One Orange Bowl', kickoffAt: '2027-01-15T00:30:00.000Z', kickoffTbd: false, teams: [] })
+    expect(String(espn.mock.calls[0][0])).toContain('dates=2026')
+    expect(fake.writes).toEqual([])
+
+    espnDown()
+    const down = matchAdmin({ games: placeholderSlotRows })
+    const failed = await run(down, { action: 'slot_options', gameId: 'slot-SFA' })
+    expect(failed.status).toBe(502)
+    expect(await failed.json()).toEqual({ error: MATCH_ERRORS.espnDown })
+    expect(down.writes).toEqual([])
+  })
+
+  it('slot_options answers 404 for a game not in this pool', async () => {
+    espnAnswers()
+    const res = await run(matchAdmin({ games: placeholderSlotRows }), { action: 'slot_options', gameId: 'g-other' })
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: MATCH_ERRORS.notFound })
+  })
+
+  it('match_slot writes the event id, syncs, and replies { success: true, synced: true }', async () => {
+    espnAnswers()
+    const fake = matchAdmin({ games: placeholderSlotRows })
+    sync.mockImplementationOnce(async () => {
+      fake.writes.push({ table: 'SYNC', values: null, eq: {}, is: {} })
+      return { ok: true, games: 48, pending: 0 }
+    })
+    const res = await run(fake, { action: 'match_slot', gameId: 'slot-SFA', espnEventId: ORANGE })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, synced: true })
+    expect(fake.writes).toEqual([
+      { table: 'bowl_games', values: { espn_event_id: ORANGE }, eq: { id: 'slot-SFA', bowl_pool_id: 'bp-1' }, is: { espn_event_id: null } },
+      { table: 'SYNC', values: null, eq: {}, is: {} },
+    ])
+    expect(sync).toHaveBeenCalledWith(fake, 'bp-1')
+  })
+
+  it('match_slot writes nothing when ESPN fails (502)', async () => {
+    espnDown()
+    const fake = matchAdmin({ games: placeholderSlotRows })
+    const res = await run(fake, { action: 'match_slot', gameId: 'slot-SFA', espnEventId: ORANGE })
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({ error: MATCH_ERRORS.espnDown })
+    expect(fake.writes).toEqual([])
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('match_slot writes nothing when the plan refuses the game', async () => {
+    espnAnswers()
+    const fake = matchAdmin({ games: withSfa({ espn_event_id: SUGAR }) })
+    const res = await run(fake, { action: 'match_slot', gameId: 'slot-SFB', espnEventId: SUGAR })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: MATCH_ERRORS.takenElsewhere })
+    expect(fake.writes).toEqual([])
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('match_slot answers 409 when the row was matched since the page loaded', async () => {
+    espnAnswers()
+    const fake = matchAdmin({ games: placeholderSlotRows, written: false })
+    const res = await run(fake, { action: 'match_slot', gameId: 'slot-SFA', espnEventId: ORANGE })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: MATCH_ERRORS.alreadyMatched })
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('match_slot answers 409 takenElsewhere when the write hits the unique constraint (error code 23505)', async () => {
+    espnAnswers()
+    const fake = matchAdmin({ games: placeholderSlotRows, error: { code: '23505', message: 'duplicate key value violates unique constraint' } })
+    const res = await run(fake, { action: 'match_slot', gameId: 'slot-SFA', espnEventId: ORANGE })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: MATCH_ERRORS.takenElsewhere })
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('match_slot still replies success with synced false when the sync after it fails', async () => {
+    espnAnswers()
+    sync.mockResolvedValueOnce({ ok: false, error: 'ESPN down' })
+    const failed = await run(matchAdmin({ games: placeholderSlotRows }), { action: 'match_slot', gameId: 'slot-SFA', espnEventId: ORANGE })
+    expect(failed.status).toBe(200)
+    expect(await failed.json()).toEqual({ success: true, synced: false })
+
+    sync.mockRejectedValueOnce(new Error('boom'))
+    const threw = await run(matchAdmin({ games: placeholderSlotRows }), { action: 'match_slot', gameId: 'slot-SFA', espnEventId: ORANGE })
+    expect(threw.status).toBe(200)
+    expect(await threw.json()).toEqual({ success: true, synced: false })
+  })
+
+  it('unmatch_slot writes the detached patch, and answers 409 when a team was named since', async () => {
+    const games = withSfa({ espn_event_id: ORANGE, name: 'Capital One Orange Bowl', kickoff_at: '2027-01-15T00:30:00.000Z' })
+    const fake = matchAdmin({ games })
+    const res = await run(fake, { action: 'unmatch_slot', gameId: 'slot-SFA' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true })
+    expect(fake.writes).toEqual([
+      { table: 'bowl_games', values: detachedSlotPatch('sf'), eq: { id: 'slot-SFA', bowl_pool_id: 'bp-1' }, is: { home_team: null, away_team: null } },
+    ])
+
+    const since = matchAdmin({ games, written: false })
+    const refused = await run(since, { action: 'unmatch_slot', gameId: 'slot-SFA' })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: MATCH_ERRORS.backedByTeams })
+
+    // A team already named when the request is read: refused before any write.
+    const backed = matchAdmin({ games: withSfa({ espn_event_id: ORANGE, home_team: T('84') as never }) })
+    const early = await run(backed, { action: 'unmatch_slot', gameId: 'slot-SFA' })
+    expect(early.status).toBe(409)
+    expect(backed.writes).toEqual([])
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('answers 400 without a game id, or without an ESPN game for match_slot', async () => {
+    espnAnswers()
+    for (const body of [{ action: 'slot_options' }, { action: 'match_slot', gameId: 'slot-SFA' }, { action: 'match_slot', espnEventId: ORANGE }, { action: 'unmatch_slot', gameId: 7 }]) {
+      const fake = matchAdmin({ games: placeholderSlotRows })
+      const res = await run(fake, body)
+      expect(res.status).toBe(400)
+      expect(fake.reads).toEqual([])
+      expect(fake.writes).toEqual([])
+    }
+    expect(espn).not.toHaveBeenCalled()
   })
 })
 

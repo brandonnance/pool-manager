@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { extractSeeds, type MappedBowlGame } from '../espn'
 import { planSync, shouldLazySync, earliestIncludedKickoff, gamesInPlay, liveSyncDue, detachedSlotPatch, asSeeds, type BowlGameRow, type SyncPlan } from '../sync'
-import { syncBowlPool, lazySyncBowlPool } from '../server'
+import { syncBowlPool, lazySyncBowlPool, claimBowlSync, MANUAL_SYNC_CLAIM_TTL_MS } from '../server'
 import { SLOTS, type Slot, type TeamSnap } from '../bracket'
 import fx25 from './fixtures/espn-postseason-2025-final.json'
 import { y25, y26, NOW, pool, pool25, apply, rows2025, recordingAdmin, placeholderSlotRows } from './helpers'
@@ -597,6 +597,32 @@ describe('syncBowlPool', () => {
     it('with no claimTtlMs a 30-second-old claim is still held', async () => {
       expect(await run(30)).toBe(false)
     })
+  })
+})
+
+describe('claimBowlSync', () => {
+  afterEach(() => vi.restoreAllMocks())
+  const claimedAgo = (s: number | null) =>
+    recordingAdmin({ pool: pool({ id: 'p1', sync_claimed_at: s === null ? null : new Date(NOW.getTime() - s * 1000).toISOString() }), games: [] })
+
+  it('takes a free claim: stamps now on the pool, and only on that pool', async () => {
+    const stub = claimedAgo(null)
+    expect(await claimBowlSync(stub as never, 'p1', NOW)).toBe('claimed')
+    expect(stub.writes).toEqual([{ table: 'bowl_pools', op: 'update', values: { sync_claimed_at: NOW.toISOString() }, where: { id: 'p1' } }])
+  })
+  it('is busy while a claim younger than 60 seconds is held, unless a shorter length is given', async () => {
+    expect(await claimBowlSync(claimedAgo(30) as never, 'p1', NOW)).toBe('busy')
+    expect(await claimBowlSync(claimedAgo(61) as never, 'p1', NOW)).toBe('claimed')
+    expect(MANUAL_SYNC_CLAIM_TTL_MS).toBe(15_000)
+    expect(await claimBowlSync(claimedAgo(10) as never, 'p1', NOW, MANUAL_SYNC_CLAIM_TTL_MS)).toBe('busy')
+    expect(await claimBowlSync(claimedAgo(20) as never, 'p1', NOW, MANUAL_SYNC_CLAIM_TTL_MS)).toBe('claimed')
+  })
+  it('answers error, and never throws, when the claim cannot be written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const b = { update: () => b, eq: () => b, or: () => b, select: () => b, maybeSingle: async () => ({ data: null, error: { message: 'db down' } }) }
+    expect(await claimBowlSync({ from: () => b } as never, 'p1', NOW)).toBe('error')
+    const throwing = { from: () => { throw new Error('boom') } }
+    expect(await claimBowlSync(throwing as never, 'p1', NOW)).toBe('error')
   })
 })
 

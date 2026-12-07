@@ -4,6 +4,7 @@
  * - The commissioner check (`requireBowlCommissioner`) the commissioner routes run first.
  * - The ESPN sync: `syncBowlPool` for the commissioner's sync route, `lazySyncBowlPool` for the
  *   background refresh pages start with `after()` (`refreshBowlPoolInBackground`, `background-sync.ts`).
+ *   Both the background refresh and the Sync button take the pool's sync claim first (`claimBowlSync`).
  * - The public side: the sheet by slug (`getPublicPool`, `getSheet`), saving an entry
  *   (`submitEntry`, then its confirmation email), and the private link (`getEntrantByToken`).
  *
@@ -34,6 +35,10 @@ type Tables = Database['public']['Tables']
 
 /** A claim younger than this means another request is already syncing. */
 const CLAIM_TTL_MS = 60_000
+
+/** The commissioner's Sync button waits only this long for another sync's claim. */
+export const MANUAL_SYNC_CLAIM_TTL_MS = 15_000
+export const SYNC_BUSY_ERROR = 'A sync is already running. Try again in a few seconds.'
 
 export type BowlCommissionerCheck =
   | { ok: true; userId: string; bowlPool: BowlPoolRow; pool: { id: string; org_id: string; name: string; status: string } }
@@ -182,25 +187,43 @@ export async function syncBowlPool(
 }
 
 /**
- * Claim the sync, then run it. Resolves false without calling ESPN when another request
- * holds the claim, so a burst of page hits makes one ESPN call. Never throws.
+ * Take the pool's sync claim when it is free or older than `claimTtlMs`. One conditional update, so
+ * of two requests racing for it only one gets 'claimed'. 'error' when the claim could not be written.
+ * Never throws.
  */
-export async function lazySyncBowlPool(admin: Admin, bowlPoolId: string, deps: SyncDeps = {}): Promise<boolean> {
+export async function claimBowlSync(
+  admin: Admin,
+  bowlPoolId: string,
+  now: Date,
+  claimTtlMs: number = CLAIM_TTL_MS,
+): Promise<'claimed' | 'busy' | 'error'> {
   try {
-    const now = deps.now ?? new Date()
-    const cutoff = new Date(now.getTime() - (deps.claimTtlMs ?? CLAIM_TTL_MS)).toISOString()
-    const { data: claimed, error: claimErr } = await admin
+    const cutoff = new Date(now.getTime() - claimTtlMs).toISOString()
+    const { data: claimed, error } = await admin
       .from('bowl_pools')
       .update({ sync_claimed_at: now.toISOString() })
       .eq('id', bowlPoolId)
       .or(`sync_claimed_at.is.null,sync_claimed_at.lt.${cutoff}`)
       .select('id')
       .maybeSingle()
-    if (claimErr) {
-      console.error('[bowl/sync]', errorMessage(claimErr))
-      return false
+    if (error) {
+      console.error('[bowl/sync]', errorMessage(error))
+      return 'error'
     }
-    if (!claimed) return false
+    return claimed ? 'claimed' : 'busy'
+  } catch (e) {
+    console.error('[bowl/sync]', errorMessage(e))
+    return 'error'
+  }
+}
+
+/**
+ * Claim the sync, then run it. Resolves false without calling ESPN when another request
+ * holds the claim, so a burst of page hits makes one ESPN call. Never throws.
+ */
+export async function lazySyncBowlPool(admin: Admin, bowlPoolId: string, deps: SyncDeps = {}): Promise<boolean> {
+  try {
+    if ((await claimBowlSync(admin, bowlPoolId, deps.now ?? new Date(), deps.claimTtlMs)) !== 'claimed') return false
     await syncBowlPool(admin, bowlPoolId, deps)
     return true
   } catch (e) {

@@ -17,16 +17,28 @@
  * - action: 'open_entries'    (409 with blockers when it can't open yet)
  * - action: 'close_entries'
  * - action: 'set_allow_edits' value: boolean
+ * - action: 'slot_options'    gameId  (a playoff row; reply { options: SlotOption[] }, ESPN's playoff games of its round it
+ *     can be matched to; 502 when ESPN can't be reached)
+ * - action: 'match_slot'      gameId, espnEventId  (checked against ESPN's current list by `planMatch`, 502 when ESPN can't be
+ *     reached; written only while the row is still unmatched, 409 otherwise or when another row took that game; then a sync,
+ *     reply { success, synced })
+ * - action: 'unmatch_slot'    gameId  (`planUnmatch`; written only while the row still names no team, 409 otherwise)
+ *   Matching works before and after the lock: a match is not a pick change (spec §12.4).
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { errorMessage, requireBowlCommissioner, syncBowlPool } from '@/lib/bowl/server'
-import { detachedSlotPatch } from '@/lib/bowl/sync'
+import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from '@/lib/bowl/espn'
+import { asSeeds, detachedSlotPatch } from '@/lib/bowl/sync'
+import { MATCH_ERRORS, planMatch, planUnmatch, slotOptions } from '@/lib/bowl/slot-match'
 import { planConfirmChange, planUnvoid, planVoid, type GameActionPlan } from '@/lib/bowl/game-actions'
 import { SEEDS_CHANGED_WHILE_CONFIRMING_ERROR, entryCountOrSome, planConfirmSeeds, planOpenEntries, planSetIncluded, planSetSeeds } from '@/lib/bowl/settings'
 import type { Database } from '@/types/database'
 
 type PoolPatch = Database['public']['Tables']['bowl_pools']['Update']
+
+/** match_slot can wait on ESPN twice (the check, then the sync), up to 8 seconds each. */
+export const maxDuration = 30
 
 export async function POST(request: NextRequest) {
   try {
@@ -85,6 +97,17 @@ export async function POST(request: NextRequest) {
       }
       return NextResponse.json(plan.lockAt === undefined ? { success: true } : { success: true, lockAt: plan.lockAt })
     }
+    /** ESPN's postseason games as the sync maps them; null when ESPN can't be reached. Read before the rows, so the check sees the latest rows. */
+    const espnGames = async (): Promise<MappedBowlGame[] | null> => {
+      try {
+        const { events } = await fetchPostseason(auth.bowlPool.season_year)
+        return events.map(mapBowlEvent).filter((g): g is MappedBowlGame => g !== null)
+      } catch (e) {
+        console.error('[bowl/settings] ESPN', errorMessage(e))
+        return null
+      }
+    }
+    const espnDown = () => NextResponse.json({ error: MATCH_ERRORS.espnDown }, { status: 502 })
 
     switch (body.action) {
       case 'set_included': {
@@ -188,6 +211,72 @@ export async function POST(request: NextRequest) {
       case 'set_allow_edits':
         if (typeof body.value !== 'boolean') return NextResponse.json({ error: 'value required' }, { status: 400 })
         return writePool({ allow_edits: body.value })
+      case 'slot_options': {
+        const gameId = typeof body.gameId === 'string' ? body.gameId : ''
+        if (!gameId) return NextResponse.json({ error: 'gameId required' }, { status: 400 })
+        const mapped = await espnGames()
+        if (!mapped) return espnDown()
+        const gamesRes = await loadGames()
+        if (gamesRes.error) return fail(gamesRes.error)
+        const games = gamesRes.data ?? []
+        const row = games.find(g => g.id === gameId)
+        if (!row) return NextResponse.json({ error: MATCH_ERRORS.notFound }, { status: 404 })
+        return NextResponse.json({ options: slotOptions(row, games, mapped, asSeeds(auth.bowlPool.playoff_seeds)) })
+      }
+      case 'match_slot': {
+        const gameId = typeof body.gameId === 'string' ? body.gameId : ''
+        const espnEventId = typeof body.espnEventId === 'string' ? body.espnEventId : ''
+        if (!gameId || !espnEventId) return NextResponse.json({ error: 'gameId and espnEventId required' }, { status: 400 })
+        const mapped = await espnGames()
+        if (!mapped) return espnDown()
+        const gamesRes = await loadGames()
+        if (gamesRes.error) return fail(gamesRes.error)
+        const plan = planMatch({ games: gamesRes.data ?? [], gameId, espnEventId, mapped, seeds: asSeeds(auth.bowlPool.playoff_seeds) })
+        if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
+        // The write rides on the row still being unmatched, so a match made since the read is never
+        // overwritten. (bowl_pool_id, espn_event_id) is unique: the same game matched to another row
+        // since the read fails here, and nothing is written.
+        const { data: matched, error: matchErr } = await admin
+          .from('bowl_games')
+          .update({ espn_event_id: plan.espnEventId })
+          .eq('id', gameId)
+          .eq('bowl_pool_id', bowlPoolId)
+          .is('espn_event_id', null)
+          .select('id')
+          .maybeSingle()
+        if (matchErr?.code === '23505') return NextResponse.json({ error: MATCH_ERRORS.takenElsewhere }, { status: 409 })
+        if (matchErr) return fail(matchErr)
+        if (!matched) return NextResponse.json({ error: MATCH_ERRORS.alreadyMatched }, { status: 409 })
+        // The sync fills the name, the kickoff and any teams. The match stands whether or not it runs.
+        let synced = false
+        try {
+          synced = (await syncBowlPool(admin, bowlPoolId)).ok
+        } catch (e) {
+          console.error('[bowl/settings] sync after match_slot', errorMessage(e))
+        }
+        return NextResponse.json({ success: true, synced })
+      }
+      case 'unmatch_slot': {
+        const gameId = typeof body.gameId === 'string' ? body.gameId : ''
+        if (!gameId) return NextResponse.json({ error: 'gameId required' }, { status: 400 })
+        const gamesRes = await loadGames()
+        if (gamesRes.error) return fail(gamesRes.error)
+        const plan = planUnmatch({ games: gamesRes.data ?? [], gameId })
+        if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
+        // The write rides on the row still naming no team: a team ESPN named since the read backs the match.
+        const { data: unmatched, error: unmatchErr } = await admin
+          .from('bowl_games')
+          .update(plan.patch)
+          .eq('id', gameId)
+          .eq('bowl_pool_id', bowlPoolId)
+          .is('home_team', null)
+          .is('away_team', null)
+          .select('id')
+          .maybeSingle()
+        if (unmatchErr) return fail(unmatchErr)
+        if (!unmatched) return NextResponse.json({ error: MATCH_ERRORS.backedByTeams }, { status: 409 })
+        return NextResponse.json({ success: true })
+      }
       default:
         return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
     }
