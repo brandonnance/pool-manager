@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { extractSeeds } from '../espn'
-import { planSync, shouldLazySync, earliestIncludedKickoff, gamesInPlay, liveSyncDue, detachedSlotPatch, asSeeds, type BowlGameRow } from '../sync'
+import { extractSeeds, type MappedBowlGame } from '../espn'
+import { planSync, shouldLazySync, earliestIncludedKickoff, gamesInPlay, liveSyncDue, detachedSlotPatch, asSeeds, type BowlGameRow, type SyncPlan } from '../sync'
 import { syncBowlPool, lazySyncBowlPool } from '../server'
-import type { TeamSnap } from '../bracket'
+import { SLOTS, type Slot, type TeamSnap } from '../bracket'
 import fx25 from './fixtures/espn-postseason-2025-final.json'
-import { y25, y26, NOW, pool, pool25, apply, rows2025, recordingAdmin } from './helpers'
+import { y25, y26, NOW, pool, pool25, apply, rows2025, recordingAdmin, placeholderSlotRows } from './helpers'
 
 const someRow = rows2025[0]
 
@@ -256,6 +256,141 @@ describe('planSync: attaching an ESPN event to an existing empty slot row', () =
     const again = planSync(pool25, apply(plan, existing), y25, NOW, 3)
     expect(again.inserts).toHaveLength(0)
     expect(again.updates.filter(x => x.patch.espn_event_id !== undefined)).toHaveLength(0)
+  })
+})
+
+describe('planSync: the teams overrule the match', () => {
+  const seed = (n: number): TeamSnap => ({ id: `seed-${n}`, abbr: `S${n}`, name: `Seed ${n}`, rank: n, logo: null })
+  const SEEDS = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, seed(i + 1)]))
+  const KICKOFF = '2027-01-09T00:30:00.000Z'
+  const espnGame = (id: string, round: 'r1' | 'qf' | 'sf' | 'final', home: TeamSnap | null, away: TeamSnap | null = null): MappedBowlGame => ({
+    espn_event_id: id, name: `Game ${id}`, round, kickoff_at: KICKOFF, kickoff_tbd: false, home_team: home, away_team: away,
+    home_score: null, away_score: null, status: 'scheduled', canceled: false, period: null, clock: null, odds_details: null, odds_provider: null,
+  })
+  type Held = { event: string; home?: TeamSnap; away?: TeamSnap }
+  /** The eleven slot rows (ids `slot-<slot>`), the named slots holding an ESPN game and any stored teams. */
+  const slotRows = (held: Partial<Record<Slot, Held>>): BowlGameRow[] =>
+    placeholderSlotRows.map(r => {
+      const h = held[r.bracket_slot as Slot]
+      if (!h) return r
+      return { ...r, espn_event_id: h.event, name: `Game ${h.event}`, kickoff_at: KICKOFF, home_team: (h.home ?? null) as never, away_team: (h.away ?? null) as never }
+    })
+  const sync = (rows: BowlGameRow[], espn: MappedBowlGame[], over: { entries_open?: boolean; entryCount?: number } = {}) =>
+    planSync(pool({ playoff_seeds: SEEDS as never, seeds_confirmed: true, entries_open: over.entries_open ?? true }), rows, espn, NOW, over.entryCount ?? 5)
+  const patchOf = (plan: SyncPlan, slot: Slot) => plan.updates.find(u => u.id === `slot-${slot}`)?.patch
+  const eventAt = (rows: BowlGameRow[], slot: Slot) => rows.find(r => r.bracket_slot === slot)!.espn_event_id
+
+  const cases = {
+    semifinal: (over?: Parameters<typeof sync>[2]) => {
+      const rows = slotRows({ SFA: { event: 'E1' } })
+      return { rows, plan: sync(rows, [espnGame('E1', 'sf', seed(2))], over) }
+    },
+    otherNamesNobody: () => {
+      const rows = slotRows({ SFA: { event: 'E1' }, SFB: { event: 'E2' } })
+      return { rows, plan: sync(rows, [espnGame('E1', 'sf', seed(3)), espnGame('E2', 'sf', null)]) }
+    },
+    swap: () => {
+      const rows = slotRows({ SFA: { event: 'E1', home: seed(2) }, SFB: { event: 'E2', home: seed(1) } })
+      return { rows, plan: sync(rows, [espnGame('E1', 'sf', seed(2)), espnGame('E2', 'sf', seed(1))]) }
+    },
+    backed: () => {
+      const rows = slotRows({ SFA: { event: 'E1' }, SFB: { event: 'E2', home: seed(2) } })
+      return { rows, plan: sync(rows, [espnGame('E1', 'sf', seed(3)), espnGame('E2', 'sf', seed(2))]) }
+    },
+    quarterfinal: () => {
+      const rows = slotRows({ QFA: { event: 'E5' } })
+      return { rows, plan: sync(rows, [espnGame('E5', 'qf', seed(2))]) }
+    },
+    notASeed: () => {
+      const rows = slotRows({ SFA: { event: 'E1', home: seed(1), away: seed(4) } })
+      return { rows, plan: sync(rows, [espnGame('E1', 'sf', OTHER, seed(4))]) }
+    },
+    twoRows: () => {
+      const rows = slotRows({ SFA: { event: 'E1', home: seed(1), away: seed(4) } })
+      return { rows, plan: sync(rows, [espnGame('E1', 'sf', seed(1), seed(2))]) }
+    },
+    championship: () => {
+      const rows = slotRows({ F: { event: 'E9' } })
+      return { rows, plan: sync(rows, [espnGame('E9', 'final', seed(2), seed(3))]) }
+    },
+  }
+
+  it('moves a semifinal game to the other row when ESPN names a team from that row\'s side', () => {
+    // With or without entries, entries open or closed.
+    for (const over of [{}, { entries_open: false, entryCount: 0 }, { entries_open: false, entryCount: 3 }, { entries_open: true, entryCount: 0 }]) {
+      const { plan } = cases.semifinal(over)
+      expect(patchOf(plan, 'SFA')).toEqual(detachedSlotPatch('sf'))
+      expect(patchOf(plan, 'SFA')).toMatchObject({ espn_event_id: null, kickoff_at: null, home_team: null })
+      expect(patchOf(plan, 'SFB')).toMatchObject({ espn_event_id: 'E1', home_team: seed(2), pending_change: null, kickoff_at: KICKOFF })
+    }
+  })
+
+  it('leaves the wrongly matched row unmatched when the other game names no team yet', () => {
+    const { rows, plan } = cases.otherNamesNobody()
+    expect(patchOf(plan, 'SFB')).toMatchObject({ espn_event_id: 'E1', home_team: seed(3), away_team: null, name: 'Game E1', pending_change: null })
+    expect(patchOf(plan, 'SFA')).toEqual(detachedSlotPatch('sf'))
+    const after = apply(plan, rows)
+    expect(eventAt(after, 'SFA')).toBeNull()
+    expect(after.filter(r => r.espn_event_id === 'E2')).toHaveLength(0)
+  })
+
+  it('swaps two games matched to each other\'s rows, holding neither as a team change', () => {
+    const { rows, plan } = cases.swap()
+    expect(patchOf(plan, 'SFA')).toMatchObject({ espn_event_id: 'E2', home_team: seed(1), pending_change: null })
+    expect(patchOf(plan, 'SFB')).toMatchObject({ espn_event_id: 'E1', home_team: seed(2), pending_change: null })
+    const after = apply(plan, rows)
+    expect([eventAt(after, 'SFA'), eventAt(after, 'SFB')]).toEqual(['E2', 'E1'])
+  })
+
+  it('does not take a game from a row a named team backs', () => {
+    const { rows, plan } = cases.backed()
+    expect(patchOf(plan, 'SFA')).toMatchObject({ espn_event_id: null })
+    expect(patchOf(plan, 'SFB')).toMatchObject({ home_team: seed(2), pending_change: null })
+    const after = apply(plan, rows)
+    expect(eventAt(after, 'SFB')).toBe('E2')
+    expect(eventAt(after, 'SFA')).toBeNull()
+  })
+
+  it('moves a quarterfinal the same way', () => {
+    const { rows, plan } = cases.quarterfinal()
+    expect(patchOf(plan, 'QFA')).toEqual(detachedSlotPatch('qf'))
+    expect(patchOf(plan, 'QFB')).toMatchObject({ espn_event_id: 'E5', home_team: seed(2), pending_change: null })
+    const after = apply(plan, rows)
+    expect([eventAt(after, 'QFA'), eventAt(after, 'QFB')]).toEqual([null, 'E5'])
+  })
+
+  it('moves nothing when a named team is not one of the twelve seeds', () => {
+    const { rows, plan } = cases.notASeed()
+    const after = apply(plan, rows)
+    for (const slot of SLOTS) expect(eventAt(after, slot)).toBe(eventAt(rows, slot))
+    // The existing rule still holds the changed team for the commissioner.
+    expect(patchOf(plan, 'SFA')).toMatchObject({ pending_change: { kind: 'team_change', home_team: OTHER, away_team: seed(4) } })
+    expect(patchOf(plan, 'SFA')).not.toHaveProperty('home_team')
+  })
+
+  it('moves nothing when the named teams belong to two different rows', () => {
+    const { rows, plan } = cases.twoRows()
+    const after = apply(plan, rows)
+    for (const slot of SLOTS) expect(eventAt(after, slot)).toBe(eventAt(rows, slot))
+    expect(patchOf(plan, 'SFA')).toMatchObject({ pending_change: { kind: 'team_change', home_team: seed(1), away_team: seed(2) } })
+    expect(patchOf(plan, 'SFA')).not.toHaveProperty('away_team')
+  })
+
+  it('never moves the championship', () => {
+    const { rows, plan } = cases.championship()
+    expect(patchOf(plan, 'F')).toMatchObject({ home_team: seed(2), away_team: seed(3), pending_change: null })
+    expect(patchOf(plan, 'F')).not.toHaveProperty('espn_event_id')
+    expect(patchOf(plan, 'SFB')).toBeUndefined()
+    const after = apply(plan, rows)
+    expect(eventAt(after, 'F')).toBe('E9')
+    expect(eventAt(after, 'SFB')).toBeNull()
+  })
+
+  it('writes at most one update per row', () => {
+    for (const make of Object.values(cases)) {
+      const ids = make().plan.updates.map(u => u.id)
+      expect(new Set(ids).size).toBe(ids.length)
+    }
   })
 })
 

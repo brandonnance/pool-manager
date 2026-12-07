@@ -151,6 +151,9 @@ interface SyncedFields {
   odds_provider?: string
 }
 
+/** The ids of the teams ESPN names in a game (none, one or both). */
+const teamIdsOf = (g: MappedBowlGame): string[] => [g.home_team, g.away_team].flatMap(t => (t ? [t.id] : []))
+
 /** The same two known teams, each now listed on the other side. */
 function isFlip(stored: Stored, g: MappedBowlGame): boolean {
   const { home, away } = stored
@@ -312,9 +315,28 @@ export function planSync(
   const seeds = pool.seeds_confirmed ? asSeeds(pool.playoff_seeds) : extractSeeds(mapped)
   const attached = new Set<Slot>()
 
+  // The teams overrule the match (spec §12.4). A playoff row holding a game whose named teams belong
+  // to another row gives the game up, with entries in or not. The row those teams belong to gives up
+  // its own game too when that game names no team (a match no team backs); a row whose game names a
+  // team keeps it. Every game given up is matched again by the loop below like any unmatched playoff
+  // game, so a moved game is never judged against the wrong row's stored teams. A bowl is never
+  // involved, and the championship never moves (its slot is always F).
+  const listed = new Map(mapped.map(g => [g.espn_event_id, g]))
+  const gaveUp = new Set<string>() // ids of rows that give their game up
+  for (const row of existing) {
+    const g = row.bracket_slot && row.espn_event_id ? listed.get(row.espn_event_id) : undefined
+    if (!g || g.round === 'bowl') continue
+    const want = slotForEvent(g.round, teamIdsOf(g), seeds)
+    if (!want || want === row.bracket_slot) continue
+    gaveUp.add(row.id)
+    const target = slotRows.get(want)
+    const h = target?.espn_event_id ? listed.get(target.espn_event_id) : undefined
+    if (target && h && h.round !== 'bowl' && !h.home_team && !h.away_team) gaveUp.add(target.id)
+  }
+
   for (const g of mapped) {
     const row = byEvent.get(g.espn_event_id)
-    if (row) {
+    if (row && !gaveUp.has(row.id)) {
       updates.push({ id: row.id, patch: syncedFields(g, storedOf(row), nowIso, applyChanges) })
       continue
     }
@@ -328,8 +350,7 @@ export function planSync(
       })
       continue
     }
-    const teamIds = [g.home_team, g.away_team].flatMap(t => (t ? [t.id] : []))
-    const slot = slotForEvent(g.round, teamIds, seeds)
+    const slot = slotForEvent(g.round, teamIdsOf(g), seeds)
     if (!slot || attached.has(slot)) continue
     const pending = slotInserts.get(slot)
     if (pending) {
@@ -337,14 +358,28 @@ export function planSync(
       attached.add(slot)
     } else {
       const slotRow = slotRows.get(slot)
-      if (slotRow && slotRow.espn_event_id === null) {
+      // A row that gave its game up counts as unmatched. What it held belonged to another game, so the
+      // arriving game is worked out against no stored teams and no stored held change (nothing is held
+      // as a team change), over the row let go of its old game, in one update.
+      const freed = slotRow !== undefined && gaveUp.has(slotRow.id)
+      if (slotRow && (slotRow.espn_event_id === null || freed)) {
+        const stored = freed ? { ...storedOf(slotRow), home: null, away: null, pending: null } : storedOf(slotRow)
         updates.push({
           id: slotRow.id,
-          patch: { espn_event_id: g.espn_event_id, ...syncedFields(g, storedOf(slotRow), nowIso, applyChanges) },
+          patch: {
+            ...(freed ? detachedSlotPatch(roundOf(slot)) : {}),
+            espn_event_id: g.espn_event_id,
+            ...syncedFields(g, stored, nowIso, applyChanges),
+          },
         })
         attached.add(slot)
       }
     }
+  }
+  // A row that gave its game up and received none is let go of its ESPN event.
+  for (const row of existing) {
+    const slot = row.bracket_slot as Slot
+    if (gaveUp.has(row.id) && !attached.has(slot)) updates.push({ id: row.id, patch: detachedSlotPatch(roundOf(slot)) })
   }
   for (const { row, pending } of unlistedBowls(existing, mapped, nowIso)) {
     updates.push({ id: row.id, patch: { pending_change: toJson(pending) } })
