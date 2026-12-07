@@ -352,14 +352,24 @@ describe('BowlSettingsCard: finishing the pool', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
   const HEADLINE = 'Winner: Alpha · 12 points'
   const DETAIL = 'On the tiebreaker: guessed 50, the game had 48.'
-  const over = { over: true, headline: HEADLINE, detail: DETAIL }
-  const finishCard = (finish: { over: boolean; headline: string | null; detail: string | null }, poolStatus = 'open', entryCount = 3) =>
+  const UNREAD = 'The winner could not be read just now. Reload this page before you finish the pool.'
+  type Finish = { over: boolean; headline: string | null; detail: string | null; open: string[] }
+  const over: Finish = { over: true, headline: HEADLINE, detail: DETAIL, open: [] }
+  const finishCard = (finish: Finish, poolStatus = 'open', entryCount = 3) =>
     render(<BowlSettingsCard bowlPool={pool25} games={rows2025} poolStatus={poolStatus} entryCount={entryCount} finish={finish} />)
 
   it('shows no Result section while games remain', () => {
-    finishCard({ over: false, headline: null, detail: null })
+    finishCard({ over: false, headline: null, detail: null, open: [] })
     expect(screen.queryByText('Result')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Finish the pool' })).not.toBeInTheDocument()
+  })
+
+  it('names the games still open, and offers no button, when the championship is done but the pool is not over', () => {
+    finishCard({ over: false, headline: null, detail: null, open: ['Pop-Tarts Bowl', "Semifinal · 1 and 4 seeds' side"] })
+    expect(screen.getByText('Result')).toBeInTheDocument()
+    expect(screen.getByText("Not over yet. Still open: Pop-Tarts Bowl, Semifinal · 1 and 4 seeds' side.")).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Finish the pool' })).not.toBeInTheDocument()
+    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument()
   })
 
   it('shows the winner and "Finish the pool" once the pool is over, and posts finish_pool only after the confirmation', async () => {
@@ -368,6 +378,7 @@ describe('BowlSettingsCard: finishing the pool', () => {
     expect(screen.getByText('Result')).toBeInTheDocument()
     expect(screen.getByText(HEADLINE)).toBeInTheDocument()
     expect(screen.getByText(DETAIL)).toBeInTheDocument()
+    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument()
     expect(screen.getByText('Marks the pool finished so it can be archived. Scores stop updating from ESPN.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Finish the pool' }))
     expect(within(dialog()).getByText('Finish the pool?')).toBeInTheDocument()
@@ -382,6 +393,14 @@ describe('BowlSettingsCard: finishing the pool', () => {
     expect(lastBody(fetchMock)).toEqual({ bowlPoolId: pool25.id, action: 'finish_pool' })
   })
 
+  it('says the winner could not be read, above the button, when the pool is over with entries and no winner line', () => {
+    finishCard({ over: true, headline: null, detail: null, open: [] }, 'open', 3)
+    const unread = screen.getByText(UNREAD)
+    const button = screen.getByRole('button', { name: 'Finish the pool' })
+    expect(unread.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText('No entries were in when picks locked.')).not.toBeInTheDocument()
+  })
+
   it('shows a refusal in the toast', async () => {
     mockFetch({ ok: false, body: { error: 'The pool is not over yet. Every game must be final or voided.' } })
     finishCard(over)
@@ -391,8 +410,9 @@ describe('BowlSettingsCard: finishing the pool', () => {
   })
 
   it('says "No entries were in when picks locked." when the pool is over with no entries', () => {
-    finishCard({ over: true, headline: null, detail: null }, 'open', 0)
+    finishCard({ over: true, headline: null, detail: null, open: [] }, 'open', 0)
     expect(screen.getByText('No entries were in when picks locked.')).toBeInTheDocument()
+    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Finish the pool' })).toBeInTheDocument()
   })
 

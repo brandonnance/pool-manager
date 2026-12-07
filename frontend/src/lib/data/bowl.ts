@@ -1,8 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { countedScoreGames, type BowlGameRow, type BowlPoolRow } from '@/lib/bowl/sync'
+import { countedScoreGames, scoreGameOf, type BowlGameRow, type BowlPoolRow } from '@/lib/bowl/sync'
 import { loadBoard } from '@/lib/bowl/board'
-import { outcome, poolOver } from '@/lib/bowl/scoring'
+import { gameDone, outcome, poolOver } from '@/lib/bowl/scoring'
 import { winnerLines } from '@/lib/bowl/board-view'
+import { placeholderSlotLabel, type Slot } from '@/lib/bowl/bracket'
 import { noticeTargets, owedPicks, reopenedGameIds } from '@/lib/bowl/repick'
 
 /** Rows a request for picks returns at most. */
@@ -26,8 +27,25 @@ export interface BowlDashboardData {
   }>
   /** people: active people who owe at least one pick; entries: distinct entries owing among them; notEmailed: who 'new' would email; skipped: owe but their confirmation never went out. */
   owed: { people: number; entries: number; notEmailed: number; skipped: number }
-  /** over: every counted game is voided or final with a result (`poolOver`). headline/detail: the winner lines once over; null with no entries or when the board could not be read. */
-  finish: { over: boolean; headline: string | null; detail: string | null }
+  /**
+   * over: every counted game is voided or final with a result (`poolOver`). headline/detail: the winner lines once over; null
+   * with no entries or when the board could not be read. open: the counted games not done (`gameDone`), named, only once the
+   * championship is voided or final and the pool is not over (why there is no Finish button); else [].
+   */
+  finish: { over: boolean; headline: string | null; detail: string | null; open: string[] }
+}
+
+/** How the settings card names a game still open: a playoff row ESPN has not filled (no kickoff) by its place in the bracket. */
+function openGameName(g: BowlGameRow): string {
+  if (g.round !== 'bowl' && g.bracket_slot && !g.kickoff_at) return placeholderSlotLabel(g.bracket_slot as Slot) ?? g.name
+  return g.name
+}
+
+/** The counted games not done, once the championship row is voided or final but the pool is not over; else []. */
+function openGames(games: BowlGameRow[], over: boolean): string[] {
+  const title = games.find(g => g.round === 'final')
+  if (over || !title || !(title.voided || title.status === 'final')) return []
+  return games.filter(g => g.included && !gameDone(scoreGameOf(g))).map(openGameName)
 }
 
 function fail(what: string, error: { message?: string }): never {
@@ -125,6 +143,6 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
       notEmailed: targets.send.length,
       skipped: targets.skipped.length,
     },
-    finish: { over, headline, detail },
+    finish: { over, headline, detail, open: openGames(games, over) },
   }
 }

@@ -19,8 +19,8 @@ interface Props {
   games: BowlGameRow[]
   poolStatus: string
   entryCount: number
-  /** Left out: nothing to finish yet. */
-  finish?: { over: boolean; headline: string | null; detail: string | null }
+  /** Left out: nothing to finish yet. `open`: the games still open once the championship is done but the pool is not over. */
+  finish?: { over: boolean; headline: string | null; detail: string | null; open: string[] }
 }
 
 async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: string; blockers?: string[] } }> {
@@ -34,7 +34,7 @@ async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: s
 }
 
 /** Public link, entries open/close, allow-edits toggle, entry count. */
-export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount, finish = { over: false, headline: null, detail: null } }: Props) {
+export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount, finish = { over: false, headline: null, detail: null, open: [] } }: Props) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [finishing, setFinishing] = useState(false)
@@ -124,6 +124,13 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount, fini
           )}
         </div>
 
+        {!finish.over && finish.open.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Result</p>
+            <p>Not over yet. Still open: {finish.open.join(', ')}.</p>
+          </div>
+        )}
+
         {finish.over && (
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Result</p>
@@ -134,6 +141,8 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount, fini
               </>
             ) : entryCount === 0 ? (
               <p>No entries were in when picks locked.</p>
+            ) : !finished ? (
+              <p>The winner could not be read just now. Reload this page before you finish the pool.</p>
             ) : null}
             {finished ? (
               <p className="text-ink-muted">Finished.</p>

@@ -1,10 +1,13 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createClient } from '@/lib/supabase/server'
+import { loadBoard, type Board } from '@/lib/bowl/board'
 import { requireBowlCommissioner, type Admin } from '../server'
+import { countedScoreGames, type BowlGameRow } from '../sync'
 import { pool } from './helpers'
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }))
+vi.mock('@/lib/bowl/board', () => ({ loadBoard: vi.fn() }))
 
 type Row = Record<string, unknown>
 
@@ -206,5 +209,111 @@ describe('getBowlData: who owes a pick', () => {
     const { data } = await load([reopened], { entrants: [person('en-1'), person('en-2', { active: false }), person('en-3', { confirmation_sent_at: null })] })
     expect(data.entrants.map(e => e.owes)).toEqual([0, 1, 1])
     expect(data.owed).toEqual({ people: 1, entries: 1, notEmailed: 0, skipped: 1 })
+  })
+})
+
+describe('getBowlData: the result and what is still open', () => {
+  const team = (id: string) => ({ id, abbr: id.toUpperCase(), name: `Team ${id}`, rank: null, logo: null })
+  const row = (over: Partial<BowlGameRow> & { id: string }): BowlGameRow => ({
+    away_score: 17, away_team: team('b') as never, bowl_pool_id: 'bp-1', bracket_slot: null, clock: null,
+    espn_event_id: `ev-${over.id}`, home_score: 24, home_team: team('a') as never, included: true,
+    kickoff_at: '2026-12-20T17:00:00Z', kickoff_tbd: false, last_synced_at: null, name: 'Pop-Tarts Bowl',
+    odds_details: null, odds_provider: null, pending_change: null, period: null, reopened_at: null,
+    round: 'bowl', status: 'final', void_reason: null, voided: false, ...over,
+  })
+  const bowl = (over: Partial<BowlGameRow> = {}) => row({ id: 'b1', ...over })
+  const title = (over: Partial<BowlGameRow> = {}) =>
+    row({ id: 'f', round: 'final', bracket_slot: 'F', name: 'National Championship', kickoff_at: '2027-01-20T00:30:00Z', home_score: 28, away_score: 20, ...over })
+  const unmatchedSemi = row({
+    id: 'sfa', round: 'sf', bracket_slot: 'SFA', name: 'Semifinal', espn_event_id: null, kickoff_at: null,
+    status: 'scheduled', home_team: null, away_team: null, home_score: null, away_score: null,
+  })
+  const EMAIL = 'pat.person@example.com'
+  const TOKEN = '0123456789abcdef0123456789abcdef0123456789abcdef'
+
+  let errSpy: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    vi.mocked(loadBoard).mockReset()
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => errSpy.mockRestore())
+
+  async function load(games: BowlGameRow[], entries: Row[] = [{ id: 'e1', entrant_id: 'en-1', entry_name: 'Alpha', submitted_at: '2026-12-01T00:00:00Z' }]) {
+    const { createAdminClient } = await import('@/lib/supabase/admin')
+    const { getBowlData } = await import('@/lib/data/bowl')
+    const rows: Record<string, unknown> = {
+      bowl_pools: pool({ id: 'bp-1', public_slug: 'office' }), pools: { status: 'open' }, bowl_games: games,
+      bowl_entrants: [{ id: 'en-1', name: 'Pat', email: EMAIL, active: true, confirmation_sent_at: null, confirmation_error: null, created_at: 'x' }],
+      bowl_entries: entries,
+    }
+    vi.mocked(createAdminClient).mockReturnValue({
+      from: (table: string) => {
+        const b: Record<string, unknown> = {
+          select: () => b, eq: () => b, order: () => b,
+          single: async () => ({ data: rows[table], error: null }),
+          maybeSingle: async () => ({ data: rows[table], error: null }),
+          then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows[table], error: null }).then(resolve),
+        }
+        return b
+      },
+    } as never)
+    return (await getBowlData('pool-1'))!
+  }
+  /** The board loadBoard would serve for these games: Alpha picked the home team of every game. */
+  const boardOf = (games: BowlGameRow[], entries = [{ id: 'e1', name: 'Alpha', tiebreaker: 40, picks: Object.fromEntries(games.map(g => [g.id, 'a'])) }]) =>
+    ({ state: 'locked' as const, board: { games: countedScoreGames(games), entries } as unknown as Board })
+
+  it('names the winner once the pool is over', async () => {
+    const games = [bowl(), title()]
+    vi.mocked(loadBoard).mockResolvedValue(boardOf(games))
+    const data = await load(games)
+    expect(data.finish).toEqual({ over: true, headline: 'Winner: Alpha · 15 points', detail: null, open: [] })
+    expect(loadBoard).toHaveBeenCalledWith(expect.anything(), 'office')
+  })
+
+  it('still returns the page data when the board cannot be read: no winner line, a fixed log phrase with no email or token', async () => {
+    vi.mocked(loadBoard).mockRejectedValue(new Error(`timeout reading ${EMAIL} ${TOKEN}`))
+    const data = await load([bowl(), title()])
+    expect(data.entryCount).toBe(1)
+    expect(data.finish).toEqual({ over: true, headline: null, detail: null, open: [] })
+    expect(errSpy).toHaveBeenCalledTimes(1)
+    expect(errSpy).toHaveBeenCalledWith('[bowl/data] the winner could not be read')
+    const logged = JSON.stringify(errSpy.mock.calls)
+    expect(logged).not.toContain(EMAIL)
+    expect(logged).not.toContain(TOKEN)
+  })
+
+  it('has no winner line when the board answers not_locked', async () => {
+    vi.mocked(loadBoard).mockResolvedValue({ state: 'not_locked', entryState: 'open' })
+    const data = await load([bowl(), title()])
+    expect(data.finish).toEqual({ over: true, headline: null, detail: null, open: [] })
+    expect(errSpy).not.toHaveBeenCalled()
+  })
+
+  it('has no winner line when the pool is over with no entries', async () => {
+    const games = [bowl(), title()]
+    vi.mocked(loadBoard).mockResolvedValue(boardOf(games, []))
+    const data = await load(games, [])
+    expect(data.entryCount).toBe(0)
+    expect(data.finish).toEqual({ over: true, headline: null, detail: null, open: [] })
+  })
+
+  it('names the counted games still open once the championship is final, a playoff row with no ESPN game by its place in the bracket', async () => {
+    const dropped = bowl({ id: 'b3', name: 'Dropped Bowl', included: false, status: 'scheduled', home_score: null, away_score: null })
+    const data = await load([bowl(), bowl({ id: 'b2', name: 'Postponed Bowl', status: 'scheduled', home_score: null, away_score: null }), dropped, unmatchedSemi, title()])
+    expect(data.finish).toEqual({ over: false, headline: null, detail: null, open: ['Postponed Bowl', "Semifinal · 1 and 4 seeds' side"] })
+    expect(loadBoard).not.toHaveBeenCalled()
+  })
+
+  it('names a final game with no result as open, the championship included, and fills the list for a voided championship too', async () => {
+    const oneTeam = await load([bowl(), title({ away_team: null })])
+    expect(oneTeam.finish.open).toEqual(['National Championship'])
+    const voided = await load([bowl({ home_score: null }), title({ voided: true, status: 'scheduled' })])
+    expect(voided.finish.open).toEqual(['Pop-Tarts Bowl'])
+  })
+
+  it('lists nothing while the championship is still to be played', async () => {
+    const data = await load([bowl({ status: 'scheduled', home_score: null, away_score: null }), title({ status: 'in_progress' })])
+    expect(data.finish).toEqual({ over: false, headline: null, detail: null, open: [] })
   })
 })
