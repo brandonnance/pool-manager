@@ -68,19 +68,23 @@ export function BowlSettingsCard({ bowlPool, games, poolStatus, entryCount }: Pr
       <CardContent className="divide-y divide-rule text-sm [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">{state === 'locked' ? 'Leaderboard link' : 'Public link'}</p>
-          <div className="flex flex-wrap items-center gap-2">
+          {/* On a phone the link has its own line and the two buttons share the next one, equal width;
+              from sm up all three sit on one line. */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <span className="min-w-0 break-all font-semibold">{path}</span>
-            {/* A new tab, so the commissioner's page stays open behind it. */}
-            <Button asChild variant="outline">
-              <a href={path} target="_blank" rel="noopener">
-                <ExternalLink className="size-4" />
-                {state === 'locked' ? 'Open leaderboard' : 'Open sheet'}
-              </a>
-            </Button>
-            <Button variant="outline" onClick={copy}>
-              <Copy className="size-4" />
-              Copy link
-            </Button>
+            <div className="flex gap-2">
+              {/* A new tab, so the commissioner's page stays open behind it. */}
+              <Button asChild variant="outline" className="flex-1 sm:flex-none">
+                <a href={path} target="_blank" rel="noopener">
+                  <ExternalLink className="size-4" />
+                  {state === 'locked' ? 'Open leaderboard' : 'Open sheet'}
+                </a>
+              </Button>
+              <Button variant="outline" className="flex-1 sm:flex-none" onClick={copy}>
+                <Copy className="size-4" />
+                Copy link
+              </Button>
+            </div>
           </div>
         </div>
 
