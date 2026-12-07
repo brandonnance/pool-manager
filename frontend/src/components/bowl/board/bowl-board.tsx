@@ -107,13 +107,15 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
     [board],
   )
 
+  // Null until the first effect, so the server render and the first client render agree (nothing is aged out yet).
+  const now = useMemo(() => new Date(arrivedAt ?? 0), [arrivedAt])
   const live = useMemo(() => liveGames(board.games), [board])
   // The strip: every live game, then the next two to play. A focus holds only while its game is on
   // it, so it ends by itself when that game goes final (the strip may be gone by then).
-  const stripGames = useMemo(() => [...live, ...nextGames(board.games, 2)], [board, live])
+  const stripGames = useMemo(() => [...live, ...nextGames(board.games, 2, now)], [board, live, now])
   const focused = useMemo(() => (focusId ? stripGames.find(g => g.id === focusId) ?? null : null), [stripGames, focusId])
   const cards = useMemo(() => stripGames.map(g => cardView(g, board)), [board, stripGames])
-  const columns = useMemo(() => boardColumns(board.games, focused?.id ?? null), [board, focused])
+  const columns = useMemo(() => boardColumns(board.games, focused?.id ?? null, now), [board, focused, now])
   const columnViews = useMemo(() => columns.map(columnView), [columns])
   const stacked = stackChips(columns)
 

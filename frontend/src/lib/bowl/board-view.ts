@@ -4,8 +4,8 @@
 import type { Board, BoardGame } from './board'
 import { placeholderSlotLabel } from './bracket'
 import { fmtKickoffTime, fmtShortDay } from './format'
-import { eliminatedTeams, scorePick, standings, type Hypo, type PickTone, type ScoreEntry, type Standing } from './scoring'
-import { gamesInPlay } from './sync'
+import { eliminatedTeams, scorePick, standings, type Hypo, type Outcome, type PickTone, type ScoreEntry, type Standing } from './scoring'
+import { gamesInPlay, LIVE_WINDOW_AFTER_MS } from './sync'
 
 const MINUS = '−'
 
@@ -26,8 +26,13 @@ export function liveGames(games: BoardGame[]): BoardGame[] {
   return games.filter(g => g.status === 'in_progress' && !g.voided)
 }
 
-export function nextGames(games: BoardGame[], n: number): BoardGame[] {
-  return games.filter(g => g.status === 'scheduled' && !g.voided && !!g.home && !!g.away).slice(0, Math.max(0, n))
+/** Scheduled games with both teams. One that kicked off over LIVE_WINDOW_AFTER_MS ago never played, so it is not next. */
+export function nextGames(games: BoardGame[], n: number, now: Date): BoardGame[] {
+  const cutoff = now.getTime() - LIVE_WINDOW_AFTER_MS
+  return games
+    .filter(g => g.status === 'scheduled' && !g.voided && !!g.home && !!g.away)
+    .filter(g => !g.kickoffAt || Date.parse(g.kickoffAt) >= cutoff)
+    .slice(0, Math.max(0, n))
 }
 
 export function gameCounts(games: BoardGame[]): { final: number; live: number; total: number } {
@@ -46,11 +51,11 @@ export interface BoardColumn {
 }
 
 /** Focused game alone; else every live game plus the next game as a wide column; else (nothing live) the next game. */
-export function boardColumns(games: BoardGame[], focusId: string | null): BoardColumn[] {
+export function boardColumns(games: BoardGame[], focusId: string | null, now: Date): BoardColumn[] {
   const focused = focusId ? games.find(g => g.id === focusId) : undefined
   if (focused) return [{ game: focused, wide: false }]
   const live = liveGames(games)
-  const [next] = nextGames(games, 1)
+  const [next] = nextGames(games, 1, now)
   if (live.length === 0) return next ? [{ game: next, wide: false }] : []
   const cols: BoardColumn[] = live.map(game => ({ game, wide: false }))
   if (next) cols.push({ game: next, wide: true })
@@ -194,4 +199,20 @@ export function gameTitle(game: BoardGame): string {
 export function pollDelayMs(games: BoardGame[], now: Date): number {
   const rows = games.map(g => ({ included: true, voided: g.voided, status: g.status, kickoff_at: g.kickoffAt }))
   return gamesInPlay(rows, now) ? 30_000 : 300_000
+}
+
+const joinNames = (names: string[]): string =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+
+/** The winner banner's two lines. `entries` are the board's entries. */
+export function winnerLines(o: Outcome, entries: Array<Pick<ScoreEntry, 'id' | 'name' | 'tiebreaker'>>): { headline: string; detail: string | null } {
+  const found = o.winnerIds.map(id => entries.find(e => e.id === id)).filter((e): e is NonNullable<typeof e> => !!e)
+  const label = found.length === 1 ? 'Winner' : 'Winners'
+  const headline = `${label}: ${joinNames(found.map(e => e.name))} · ${plain(o.points)} points`
+  if (!o.tiebreak) return { headline, detail: null }
+  const title = plain(o.tiebreak.title)
+  const detail = found.length === 1
+    ? `On the tiebreaker: guessed ${plain(found[0].tiebreaker)}, the game had ${title}.`
+    : `On the tiebreaker: the game had ${title} points.`
+  return { headline, detail }
 }

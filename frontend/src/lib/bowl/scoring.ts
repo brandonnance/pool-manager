@@ -155,3 +155,29 @@ export function standings(games: ScoreGame[], entries: ScoreEntry[], hypo: Recor
     .sort((a, b) => rankOf.get(a.e.id)! - rankOf.get(b.e.id)! || a.e.name.localeCompare(b.e.name, 'en') || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0))
     .map(r => ({ entryId: r.e.id, total: r.total, base: r.base, rank: rankOf.get(r.e.id)!, baseRank: baseRankOf.get(r.e.id)! }))
 }
+
+/** True when a championship game is among `games` and every game is voided or final. Pass only games that count. */
+export function poolOver(games: Array<Pick<ScoreGame, 'round' | 'status' | 'voided'>>): boolean {
+  return games.some(g => g.round === 'final') && games.every(g => g.voided || g.status === 'final')
+}
+
+export interface Outcome {
+  /** Every entry in 1st place, in standings order. */
+  winnerIds: string[]
+  /** Their total. */
+  points: number
+  /** Set when the tiebreaker separated the winner(s) from another entry level on points. */
+  tiebreak: { title: number } | null
+}
+
+/** null until `poolOver(games)`, and with no entries. */
+export function outcome(games: ScoreGame[], entries: ScoreEntry[]): Outcome | null {
+  if (!poolOver(games) || entries.length === 0) return null
+  const rows = standings(games, entries)
+  const winners = rows.filter(r => r.rank === 1)
+  if (winners.length === 0) return null
+  const points = winners[0].total
+  const title = titleTotal(games)
+  const separated = title !== null && rows.some(r => r.rank !== 1 && r.total === points)
+  return { winnerIds: winners.map(r => r.entryId), points, tiebreak: separated ? { title } : null }
+}

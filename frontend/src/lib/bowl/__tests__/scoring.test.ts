@@ -5,6 +5,8 @@ import {
   scorePick,
   titleTotal,
   standings,
+  poolOver,
+  outcome,
   type ScoreGame,
   type ScoreEntry,
 } from '../scoring'
@@ -250,5 +252,53 @@ describe('standings', () => {
     const v = g({ status: 'final', homeScore: 10, awayScore: 0, voided: true })
     const s = standings([v], [entry('a', 'A', { [v.id]: 'H' })])
     expect(s[0]).toMatchObject({ total: 0, base: 0, rank: 1 })
+  })
+})
+
+describe('poolOver / outcome', () => {
+  const fin = (over: Partial<ScoreGame> = {}) => g({ status: 'final', homeScore: 10, awayScore: 0, ...over })
+  // Title game 28-20 = 48 points; H wins by 8.
+  const title = (over: Partial<ScoreGame> = {}) => fin({ round: 'final', homeScore: 28, awayScore: 20, ...over })
+  const e = (id: string, name: string, picks: Record<string, string>, tiebreaker = 0): ScoreEntry => ({ id, name, tiebreaker, picks })
+
+  it('poolOver is false while any game is scheduled or in progress', () => {
+    expect(poolOver([title(), g()])).toBe(false)
+    expect(poolOver([title(), g({ status: 'in_progress' })])).toBe(false)
+  })
+  it('poolOver is false when no championship game is among the games', () => {
+    expect(poolOver([fin(), fin()])).toBe(false)
+  })
+  it('poolOver is true when every game is final or voided, a voided championship included', () => {
+    expect(poolOver([fin(), title()])).toBe(true)
+    expect(poolOver([fin(), g({ round: 'final', voided: true })])).toBe(true)
+  })
+  it('outcome is null until the pool is over, and null with no entries', () => {
+    const t = title()
+    expect(outcome([t, g()], [e('a', 'A', {})])).toBeNull()
+    expect(outcome([t], [])).toBeNull()
+  })
+  it('outcome names the single entry in 1st place with its points and no tiebreak', () => {
+    const t = title()
+    expect(outcome([t], [e('a', 'A', { [t.id]: 'H' }), e('b', 'B', { [t.id]: 'A' })])).toEqual({ winnerIds: ['a'], points: 8, tiebreak: null })
+  })
+  it('outcome sets tiebreak when two entries are level on points and one is closer to the title total', () => {
+    const t = title()
+    const o = outcome([t], [e('a', 'A', { [t.id]: 'H' }, 60), e('b', 'B', { [t.id]: 'H' }, 51)])
+    expect(o).toEqual({ winnerIds: ['b'], points: 8, tiebreak: { title: 48 } })
+  })
+  it('outcome names every entry level on points and equally close on the tiebreaker', () => {
+    const t = title()
+    const o = outcome([t], [e('a', 'A', { [t.id]: 'H' }, 45), e('b', 'B', { [t.id]: 'H' }, 51)])
+    expect(o).toEqual({ winnerIds: ['a', 'b'], points: 8, tiebreak: null })
+  })
+  it('outcome sets tiebreak for co-winners when a third entry level on points is further away', () => {
+    const t = title()
+    const o = outcome([t], [e('a', 'A', { [t.id]: 'H' }, 45), e('b', 'B', { [t.id]: 'H' }, 51), e('c', 'C', { [t.id]: 'H' }, 90)])
+    expect(o).toEqual({ winnerIds: ['a', 'b'], points: 8, tiebreak: { title: 48 } })
+  })
+  it('outcome with a voided championship is by points alone: tied entries all win, tiebreak null', () => {
+    const t = g({ round: 'final', status: 'final', homeScore: 28, awayScore: 20, voided: true })
+    const o = outcome([t], [e('a', 'A', { [t.id]: 'H' }, 1), e('b', 'B', { [t.id]: 'A' }, 48)].map(x => ({ ...x, picks: {} })))
+    expect(o).toEqual({ winnerIds: ['a', 'b'], points: 0, tiebreak: null })
   })
 })

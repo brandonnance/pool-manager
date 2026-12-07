@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { Board, BoardGame } from '../board'
 import {
   signed, plain, ordinal, liveGames, nextGames, gameCounts, boardColumns, pickSplit, chipFor,
-  movement, focusLines, matchEntries, gameStatusText, gameTitle, pollDelayMs, stackChips, type BoardColumn,
+  movement, focusLines, matchEntries, gameStatusText, gameTitle, pollDelayMs, stackChips, winnerLines, type BoardColumn,
 } from '../board-view'
 import { eliminatedTeams, standings, type ScoreEntry, type Standing } from '../scoring'
 
@@ -36,6 +36,8 @@ describe('number wording', () => {
   })
 })
 
+const NOW = new Date('2026-12-20T12:00:00Z')
+
 describe('liveGames / nextGames / gameCounts', () => {
   const games = [
     bg({ status: 'final' }),
@@ -48,31 +50,65 @@ describe('liveGames / nextGames / gameCounts', () => {
   ]
   it('liveGames skips voided', () => expect(liveGames(games)).toHaveLength(1))
   it('nextGames needs both teams, skips voided, keeps order and limits', () => {
-    expect(nextGames(games, 5).map(g => g.id)).toEqual(['next1', 'next2'])
-    expect(nextGames(games, 1).map(g => g.id)).toEqual(['next1'])
+    expect(nextGames(games, 5, NOW).map(g => g.id)).toEqual(['next1', 'next2'])
+    expect(nextGames(games, 1, NOW).map(g => g.id)).toEqual(['next1'])
   })
   it('gameCounts leaves voided out of all three', () => {
     expect(gameCounts(games)).toEqual({ final: 1, live: 1, total: 5 })
   })
 })
 
+describe('a bowl that never played', () => {
+  const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString()
+  it('nextGames skips a scheduled game that kicked off more than 8 hours ago and keeps one 7 hours ago', () => {
+    const stale = bg({ kickoffAt: hoursAgo(9) }); const recent = bg({ kickoffAt: hoursAgo(7) }); const tbd = bg({ kickoffAt: null, kickoffTbd: true })
+    expect(nextGames([stale, recent, tbd], 5, NOW).map(g => g.id)).toEqual([recent.id, tbd.id])
+  })
+  it('boardColumns never shows a game as next once it is 8 hours past its kickoff', () => {
+    const stale = bg({ kickoffAt: hoursAgo(9) })
+    expect(boardColumns([stale], null, NOW)).toEqual([])
+    const later = bg({ kickoffAt: hoursAgo(-5) })
+    expect(boardColumns([stale, later], null, NOW)).toEqual([{ game: later, wide: false }])
+  })
+})
+
+describe('winnerLines', () => {
+  const es = [{ id: 'a', name: 'Aunt Jo', tiebreaker: 51 }, { id: 'b', name: 'Bo', tiebreaker: 45 }, { id: 'c', name: 'Cy', tiebreaker: 60 }]
+  it('one winner: no detail', () => {
+    expect(winnerLines({ winnerIds: ['a'], points: 42, tiebreak: null }, es)).toEqual({ headline: 'Winner: Aunt Jo · 42 points', detail: null })
+  })
+  it('uses the real minus sign for a negative total', () => {
+    expect(winnerLines({ winnerIds: ['a'], points: -3, tiebreak: null }, es).headline).toBe('Winner: Aunt Jo · −3 points')
+  })
+  it('two and three winners join the names with "and"', () => {
+    expect(winnerLines({ winnerIds: ['a', 'b'], points: 5, tiebreak: null }, es).headline).toBe('Winners: Aunt Jo and Bo · 5 points')
+    expect(winnerLines({ winnerIds: ['a', 'b', 'c'], points: 5, tiebreak: null }, es).headline).toBe('Winners: Aunt Jo, Bo and Cy · 5 points')
+  })
+  it('one winner on the tiebreaker', () => {
+    expect(winnerLines({ winnerIds: ['a'], points: 42, tiebreak: { title: 48 } }, es).detail).toBe('On the tiebreaker: guessed 51, the game had 48.')
+  })
+  it('several winners on the tiebreaker', () => {
+    expect(winnerLines({ winnerIds: ['a', 'b'], points: 42, tiebreak: { title: 48 } }, es).detail).toBe('On the tiebreaker: the game had 48 points.')
+  })
+})
+
 describe('boardColumns', () => {
   it('focused game alone', () => {
     const a = bg({ status: 'in_progress' }); const b = bg()
-    expect(boardColumns([a, b], b.id)).toEqual([{ game: b, wide: false }])
+    expect(boardColumns([a, b], b.id, NOW)).toEqual([{ game: b, wide: false }])
   })
   it('two live plus the next as wide', () => {
     const l1 = bg({ status: 'in_progress' }); const l2 = bg({ status: 'in_progress' }); const nx = bg(); const later = bg()
-    expect(boardColumns([l1, l2, nx, later], null)).toEqual([
+    expect(boardColumns([l1, l2, nx, later], null, NOW)).toEqual([
       { game: l1, wide: false }, { game: l2, wide: false }, { game: nx, wide: true },
     ])
   })
   it('nothing live: the next game, not wide', () => {
     const f = bg({ status: 'final' }); const nx = bg()
-    expect(boardColumns([f, nx], null)).toEqual([{ game: nx, wide: false }])
+    expect(boardColumns([f, nx], null, NOW)).toEqual([{ game: nx, wide: false }])
   })
   it('nothing left to play', () => {
-    expect(boardColumns([bg({ status: 'final' })], null)).toEqual([])
+    expect(boardColumns([bg({ status: 'final' })], null, NOW)).toEqual([])
   })
 })
 
