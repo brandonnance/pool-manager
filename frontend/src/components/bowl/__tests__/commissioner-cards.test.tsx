@@ -1019,6 +1019,58 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     expect(screen.queryByRole('button', { name: 'Unmatch' })).not.toBeInTheDocument()
   })
 
+  describe('each playoff row names its place in the bracket', () => {
+    /** The playoff rows of each layout, in bracket order (they come after the bowls). */
+    const playoffRows = () => ({
+      table: within(screen.getByRole('table')).getAllByRole('row').slice(-11),
+      list: within(screen.getAllByRole('list').find(l => l.tagName === 'UL')!).getAllByRole('listitem').slice(-11),
+    })
+    const SFA_LABEL = "Semifinal · 1 and 4 seeds' side"
+    const SFB_LABEL = "Semifinal · 2 and 3 seeds' side"
+
+    it('gives the two semifinal rows their own side, as a muted line, in both layouts', () => {
+      render(<BowlGamesCard bowlPool={pool25} games={rowsPlaceholders} entryCount={0} />)
+      const { table, list } = playoffRows()
+      for (const rows of [table, list]) {
+        expect(within(rows[8]).getByText(SFA_LABEL)).toHaveClass('text-ink-muted')
+        expect(within(rows[9]).getByText(SFB_LABEL)).toHaveClass('text-ink-muted')
+        expect(within(rows[8]).queryByText(SFB_LABEL)).not.toBeInTheDocument()
+      }
+    })
+
+    it('a hand-matched semifinal reads its bowl name, its kickoff, its side and that it is matched, in that order', () => {
+      const [, games] = slotRow('SFA', { espn_event_id: '401874300', name: 'Capital One Orange Bowl', kickoff_at: '2027-01-15T00:30:00.000Z' })
+      render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+      const text = playoffRows().list[8].textContent!
+      const at = ['Capital One Orange Bowl', 'Thu, Jan 14, 6:30 PM CT', SFA_LABEL, 'Matched to an ESPN game.'].map(s => text.indexOf(s))
+      expect(at.every(i => i >= 0)).toBe(true)
+      expect([...at].sort((a, b) => a - b)).toEqual(at)
+    })
+
+    it('a matched first-round row shows its pairing once, not as its title and again', () => {
+      render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={0} />)
+      const { table, list } = playoffRows()
+      for (const rows of [table, list]) expect(within(rows[0]).getAllByText('First Round · 8 vs 9')).toHaveLength(1)
+      expect(screen.getAllByText('First Round · 8 vs 9')).toHaveLength(2)
+    })
+
+    it('the championship shows none', () => {
+      render(<BowlGamesCard bowlPool={pool25} games={rowsPlaceholders} entryCount={0} />)
+      for (const rows of Object.values(playoffRows())) {
+        expect(rows[10]).toHaveTextContent('National Championship')
+        expect(within(rows[10]).queryByText(/^(First Round|Quarterfinal|Semifinal) · /)).not.toBeInTheDocument()
+      }
+    })
+
+    it('keeps the Match by hand title clear of the close button', async () => {
+      routeFetch({ slot_options: { ok: true, body: { options: OPTIONS } } })
+      const [, games] = slotRow('SFA')
+      render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+      await openDialog()
+      expect(within(matchDialog()).getByText(`Match by hand: ${SFA_LABEL}`)).toHaveClass('pr-6')
+    })
+  })
+
   it('shows the busy message when Sync answers 409', async () => {
     routeFetch({ sync: { ok: false, body: { error: 'A sync is already running. Try again in a few seconds.' } } })
     render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={0} />)

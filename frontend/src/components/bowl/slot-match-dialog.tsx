@@ -99,7 +99,8 @@ export function SlotMatchDialog({ bowlPoolId, game, onClose, onMatched }: Props)
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose() }}>
       <DialogContent aria-describedby={undefined} className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Match by hand: {label}</DialogTitle>
+          {/* Right padding keeps a wrapped title clear of the close button on a phone. */}
+          <DialogTitle className="pr-6">Match by hand: {label}</DialogTitle>
         </DialogHeader>
 
         {loaded.state === 'loading' && (

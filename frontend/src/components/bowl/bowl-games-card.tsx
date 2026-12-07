@@ -16,7 +16,7 @@ import {
 import { SlotMatchDialog, fmtCT, fmtDayCT } from './slot-match-dialog'
 import { canUnmatch } from '@/lib/bowl/slot-match'
 import { includeChange } from '@/lib/bowl/settings'
-import { SLOTS, type TeamSnap } from '@/lib/bowl/bracket'
+import { SLOTS, placeholderSlotLabel, type Slot, type TeamSnap } from '@/lib/bowl/bracket'
 import { PLAYOFF_CANCEL_ERROR, TEAMS_NOT_KNOWN_ERROR, VOID_REASON_ERROR, seenOf } from '@/lib/bowl/game-actions'
 import { asTeam, type BowlGameRow, type BowlPoolRow, type PendingChange } from '@/lib/bowl/sync'
 
@@ -82,6 +82,16 @@ const joinNames = (names: string[]) => names.join(' and ')
 const droppedBowl = (g: BowlGameRow) => g.round === 'bowl' && !g.included
 /** What a row's held change was when an error was shown, so the error goes once the change is different. */
 const pendingKey = (g: BowlGameRow) => JSON.stringify(g.pending_change ?? null)
+/**
+ * Which bracket row a playoff row is (`Semifinal · 1 and 4 seeds' side`), so two rows of a round can
+ * be told apart before and after a match. null for a bowl, the championship, or when it is already
+ * the row's title.
+ */
+const slotLabel = (g: BowlGameRow): string | null => {
+  if (g.round === 'bowl' || !g.bracket_slot) return null
+  const label = placeholderSlotLabel(g.bracket_slot as Slot)
+  return label && label !== g.name ? label : null
+}
 
 type DialogState =
   | { kind: 'confirm'; game: BowlGameRow; pending: PendingChange; locked: boolean }
@@ -273,8 +283,10 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     const includeReason = canToggle && !lockReason ? reasonFor(g) : null
     const busy = togglingId === g.id || dialogBusy || refreshing
     const error = rowError(g)
+    const place = slotLabel(g)
     return (
       <div className="mt-1 space-y-1 text-sm font-normal">
+        {place && <p className="text-ink-muted">{place}</p>}
         {pending && (
           <p>
             {pending.kind === 'canceled'
