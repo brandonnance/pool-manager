@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { TeamSnap } from '@/lib/bowl/bracket'
 import type { BowlGameRow } from '@/lib/bowl/sync'
@@ -251,6 +251,41 @@ describe('BowlBoard', () => {
     expect(all).toHaveAttribute('aria-pressed', 'true')
     expect(peachCard).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('region')).not.toBeInTheDocument()
+  })
+
+  it('ends a focus when its game leaves the strip (live games and the next two)', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    const later = makeBoard({ final: ['gator'] })
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve({ ok: true, status: 200, json: async () => ({ board: later }) } as Response))
+    renderBoard()
+    fireEvent.click(screen.getByRole('button', { name: /Gator Bowl/ }))
+    expect(screen.getByRole('region', { name: 'Gator Bowl' })).toBeInTheDocument()
+    expect(cellsOf('Delta')).toHaveLength(4)
+
+    // The next poll has the Gator Bowl final, so off the strip: back to every live game.
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(screen.getByText('25 entries · 2 of 4 games final · 1 live now')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Gator Bowl/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '1 live now' })).toHaveAttribute('aria-pressed', 'true')
+    const heads = within(table()).getAllByRole('columnheader')
+    expect(heads.map(h => h.querySelector('.sr-only')?.textContent)).toEqual(['Place', undefined, 'Sun Bowl', 'Peach Bowl', 'Points'])
+  })
+
+  it('drops the live note when nothing is live, and the whole game strip once nothing is left to play', () => {
+    renderBoard(makeBoard({ live: 'final' }))
+    expect(screen.getByRole('button', { name: '0 live now' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Peach Bowl/ })).toBeInTheDocument()
+    expect(screen.queryByText(/Points count live games/)).not.toBeInTheDocument()
+
+    cleanup()
+    renderBoard(makeBoard({ live: 'final', final: ['peach'] }))
+    expect(screen.getByText('25 entries · 4 of 4 games final · 0 live now')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /live now/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Bowl/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Points count live games/)).not.toBeInTheDocument()
+    expect(bodyRows()).toHaveLength(25)
   })
 
   it('tells your entry where it stands on a focused game', async () => {

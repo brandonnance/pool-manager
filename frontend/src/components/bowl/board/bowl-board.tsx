@@ -107,9 +107,12 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
     [board],
   )
 
-  const focused = useMemo(() => (focusId ? board.games.find(g => g.id === focusId) ?? null : null), [board, focusId])
   const live = useMemo(() => liveGames(board.games), [board])
-  const cards = useMemo(() => [...live, ...nextGames(board.games, 2)].map(g => cardView(g, board)), [board, live])
+  // The strip: every live game, then the next two to play. A focus holds only while its game is on
+  // it, so it ends by itself when that game goes final (the strip may be gone by then).
+  const stripGames = useMemo(() => [...live, ...nextGames(board.games, 2)], [board, live])
+  const focused = useMemo(() => (focusId ? stripGames.find(g => g.id === focusId) ?? null : null), [stripGames, focusId])
+  const cards = useMemo(() => stripGames.map(g => cardView(g, board)), [board, stripGames])
   const columns = useMemo(() => boardColumns(board.games, focused?.id ?? null), [board, focused])
   const columnViews = useMemo(() => columns.map(columnView), [columns])
   const stacked = stackChips(columns)
@@ -208,11 +211,14 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
             </div>
 
             <TabsContent value="board" className="mt-0">
-              <GameStrip liveCount={counts.live} cards={cards} focusId={focused?.id ?? null} onFocus={onFocus} />
+              {/* Nothing live and nothing left to play: no strip at all, not a lone "0 live now". */}
+              {cards.length > 0 && <GameStrip liveCount={counts.live} cards={cards} focusId={focused?.id ?? null} onFocus={onFocus} />}
               {focus && <FocusPanel view={focus} />}
-              <p className="px-4 pt-2.5 text-xs text-ink-muted">
-                Points count live games as if they ended right now. ▲▼ shows places gained or lost since those games kicked off.
-              </p>
+              {live.length > 0 && (
+                <p className="px-4 pt-2.5 text-xs text-ink-muted">
+                  Points count live games as if they ended right now. ▲▼ shows places gained or lost since those games kicked off.
+                </p>
+              )}
               {shown === 0 ? (
                 <p className="px-4 py-6 text-sm text-ink-muted">No entry matches that name.</p>
               ) : (
