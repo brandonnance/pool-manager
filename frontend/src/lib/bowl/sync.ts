@@ -4,8 +4,11 @@
 // A changed team or a cancellation is recorded as `pending_change` for the commissioner;
 // teams and picks are left alone. While entries are closed and the pool has none, a changed team
 // breaks no pick, so it is applied (with entries open, a first entry can land at any moment and
-// the sheet is in use, so it is held). TBD -> known team is normal filling, and a home/away flip of the
-// same two teams is always applied (picks name teams, not sides). A cancellation is always held.
+// the sheet is in use, so it is held). TBD -> known team is normal filling. A change of sides alone is
+// always applied, with entries in or not (picks name teams, not sides): every stored team is still one
+// of ESPN's two, whether the same two teams flipped or one known team moved as ESPN named the second
+// (the later playoff rounds fill one team at a time). A changed team is a stored team ESPN replaced or
+// now lists as TBD. A cancellation is always held.
 // A bowl ESPN adds later joins the sheet only while entries are closed and there are none.
 // A dropped row takes ESPN's teams directly and is never held; a voided row keeps its teams and is never held.
 
@@ -180,16 +183,21 @@ interface SyncedFields {
 /** The ids of the teams ESPN names in a game (none, one or both). */
 const teamIdsOf = (g: MappedBowlGame): string[] => [g.home_team, g.away_team].flatMap(t => (t ? [t.id] : []))
 
-/** The same two known teams, each now listed on the other side. */
-function isFlip(stored: Stored, g: MappedBowlGame): boolean {
-  const { home, away } = stored
-  return !!home && !!away && !!g.home_team && !!g.away_team && home.id === g.away_team.id && away.id === g.home_team.id
+/**
+ * Every stored team is still one of ESPN's two teams: none was replaced or turned TBD, so at most the
+ * sides changed (the same two teams flipped, or a known team moved as ESPN named the second).
+ */
+function sidesOnly(stored: Stored, g: MappedBowlGame): boolean {
+  const listed = teamIdsOf(g)
+  return [stored.home, stored.away].every(t => t === null || listed.includes(t.id))
 }
 
 /**
  * Everything a sync writes for one game, with the team guard applied against what is stored.
- * `applyChanges` is true only while entries are closed and the pool has none: then a changed team is
- * applied, not held.
+ * ESPN's home and away are applied as they are when only the sides changed (`sidesOnly`), with entries
+ * in or not. A stored team ESPN replaced or lists as TBD is held as a team change, unless
+ * `applyChanges` (true only while entries are closed and the pool has none) or the row is dropped:
+ * then it is applied. A voided row keeps its stored teams.
  */
 function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, applyChanges: boolean): SyncedFields {
   const out: SyncedFields = {
@@ -210,11 +218,11 @@ function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, applyCh
   // A side conflicts when a stored team would be replaced by a different team or by TBD.
   const conflicts = (s: TeamSnap | null, m: TeamSnap | null) => s !== null && s.id !== m?.id
   const conflict = conflicts(stored.home, g.home_team) || conflicts(stored.away, g.away_team)
-  // Applied as ESPN has it: a flip (no pick changes meaning), or any change while no entry exists.
-  // A cancellation is never applied here, so a canceled game's teams follow the old rule.
+  // Applied as ESPN has it: a change of sides alone (no pick changes meaning), or any change while no
+  // entry exists. A cancellation is never applied here, so a canceled game's teams follow the old rule.
   // A dropped row has no picks that count, so it takes ESPN's teams too.
   const dropped = !stored.included
-  const applyTeams = conflict && !g.canceled && (isFlip(stored, g) || applyChanges || dropped)
+  const applyTeams = conflict && !g.canceled && (sidesOnly(stored, g) || applyChanges || dropped)
   const teamsChanged = conflict && !applyTeams
 
   if (applyTeams) {

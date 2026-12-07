@@ -143,9 +143,35 @@ describe('planSync: team changes', () => {
     expect((after.home_team as unknown as TeamSnap).abbr).toBe('BYU')
     expect(after.home_score).toBe(25)
   })
-  it('a flip is only the same two known teams: one known team moving sides is still held once entries exist', () => {
-    const oneSided = withPop({ home_team: popRow.away_team, away_team: null })
-    expect(popUpdate(planSync(pool(), oneSided, y25, NOW, 1)).pending_change).toMatchObject({ kind: 'team_change' })
+  it('one known team that only changed sides as ESPN names the second is applied as ESPN has it, with entries in or open, and nothing is held', () => {
+    // Stored: GT at home, away unknown. ESPN: BYU at home, GT away. No team left the game.
+    const oneSided = withPop({ home_team: popRow.away_team, away_team: null, pending_change: OLD_PENDING as never })
+    for (const [entries_open, n] of [[false, 5], [true, 0], [true, 5]] as const) {
+      const u = popUpdate(planSync(pool({ entries_open }), oneSided, y25, NOW, n))
+      expect(u.home_team).toEqual(popEspn.home_team)
+      expect(u.away_team).toEqual(popEspn.away_team)
+      expect(u.pending_change).toBeNull()
+    }
+  })
+  it('one known team replaced while the other side is named is still held as a team change, teams not written', () => {
+    // Stored: Other at home, away unknown. ESPN: BYU at home, GT away. Other has left the game.
+    const replaced = withPop({ home_team: OTHER as never, away_team: null })
+    const u = popUpdate(planSync(pool(), replaced, y25, NOW, 5))
+    expect(u.home_team).toBeUndefined(); expect(u.away_team).toBeUndefined()
+    expect(u.pending_change).toMatchObject({ kind: 'team_change', home_team: popEspn.home_team, away_team: popEspn.away_team })
+  })
+  it('a known team ESPN now lists as TBD is still held, even with the other team staying on its side', () => {
+    // Stored: BYU at home, GT away. ESPN: BYU at home, away unknown. GT has left the game.
+    const tbd = y25.map(g => (g.espn_event_id === POP_TARTS ? { ...g, away_team: null } : g))
+    const u = popUpdate(planSync(pool(), rows2025, tbd, NOW, 5))
+    expect(u.home_team).toBeUndefined(); expect(u.away_team).toBeUndefined()
+    expect(u.pending_change).toMatchObject({ kind: 'team_change', home_team: popEspn.home_team, away_team: null })
+  })
+  it('a voided row keeps its one stored team where it was when ESPN moves it to the other side', () => {
+    const oneSided = withPop({ home_team: popRow.away_team, away_team: null, voided: true })
+    const u = popUpdate(planSync(pool(), oneSided, y25, NOW, 5))
+    expect(u.home_team).toBeUndefined(); expect(u.away_team).toBeUndefined()
+    expect(u.pending_change).toBeNull()
   })
   it('with entries open and none yet, a changed team is held, not applied', () => {
     const u = popUpdate(planSync(pool({ entries_open: true }), withPop({ away_team: OTHER as never }), y25, NOW, 0))
