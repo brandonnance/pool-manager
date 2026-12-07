@@ -16,19 +16,13 @@ interface Props {
 export function BowlContent({ data, poolName }: Props) {
   return (
     <section className="space-y-6" aria-label={`${poolName} commissioner tools`}>
-      {/* Settings first: the public link and the open/close switch are what a commissioner reaches
-          for day to day, and on a phone the schedule below is some forty games long. */}
+      {/* Settings and Entries first: the public link, the open/close switch and the people are what
+          a commissioner reaches for day to day, and on a phone the schedule below them is some forty
+          games long. Schedule and seeds are setup, done once. */}
       <BowlSettingsCard
         bowlPool={data.bowlPool}
         games={data.games}
         poolStatus={data.poolStatus}
-        entryCount={data.entryCount}
-      />
-      <BowlGamesCard bowlPool={data.bowlPool} games={data.games} entryCount={data.entryCount} />
-      <BowlSeedsCard
-        key={`${JSON.stringify(data.bowlPool.playoff_seeds)}|${data.bowlPool.seeds_confirmed}`}
-        bowlPool={data.bowlPool}
-        games={data.games}
         entryCount={data.entryCount}
       />
       <BowlEntrantsCard
@@ -38,6 +32,13 @@ export function BowlContent({ data, poolName }: Props) {
         owed={data.owed}
         // The same test the notice route refuses on: once it fails, no notice can go.
         picksLocked={!beforeLock(data.bowlPool, data.poolStatus, new Date())}
+      />
+      <BowlGamesCard bowlPool={data.bowlPool} games={data.games} entryCount={data.entryCount} />
+      <BowlSeedsCard
+        key={`${JSON.stringify(data.bowlPool.playoff_seeds)}|${data.bowlPool.seeds_confirmed}`}
+        bowlPool={data.bowlPool}
+        games={data.games}
+        entryCount={data.entryCount}
       />
     </section>
   )
