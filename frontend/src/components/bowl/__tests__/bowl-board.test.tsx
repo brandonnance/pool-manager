@@ -18,6 +18,7 @@ const team = (id: string, abbr: string, name: string): TeamSnap => ({ id, abbr, 
 const T = {
   a: team('a', 'ALA', 'Alabama'), b: team('b', 'BAY', 'Baylor'), c: team('c', 'CAL', 'California'),
   d: team('d', 'DUK', 'Duke'), x: team('x', 'XAV', 'Xavier'), y: team('y', 'YAL', 'Yale'), z: team('z', 'ZAG', 'Gonzaga'),
+  e: team('e', 'EMU', 'Eastern Michigan'), f: team('f', 'FLA', 'Florida'),
 }
 
 function game(over: Partial<BowlGameRow> & { id: string }): BowlGameRow {
@@ -35,12 +36,17 @@ function game(over: Partial<BowlGameRow> & { id: string }): BowlGameRow {
  * Alabama leads Baylor 27-7 (margin 20), Duke leads California 16-10 (margin 6). The Peach Bowl
  * (a semifinal, Xavier v Gonzaga) is next.
  */
-const games = (live: 'in_progress' | 'final' = 'in_progress'): BowlGameRow[] => [
+const games = (live: 'in_progress' | 'final' = 'in_progress', opts: { rose?: boolean; final?: string[] } = {}): BowlGameRow[] => [
   game({ id: 'orange', name: 'Orange Bowl', round: 'qf', bracket_slot: 'QFA', status: 'final', home_team: T.x as never, away_team: T.y as never, home_score: 17, away_score: 15, kickoff_at: '2026-12-27T17:00:00Z' }),
   game({ id: 'gator', name: 'Gator Bowl', status: live, home_team: T.a as never, away_team: T.b as never, home_score: 27, away_score: 7, period: 3, clock: '4:12', kickoff_at: '2026-12-27T20:00:00Z' }),
   game({ id: 'sun', name: 'Sun Bowl', status: live, home_team: T.c as never, away_team: T.d as never, home_score: 10, away_score: 16, period: 2, clock: '1:05', kickoff_at: '2026-12-27T20:30:00Z' }),
+  // With `rose`: a third live game, a quarterfinal. Eastern Michigan leads Florida 14-10 (margin 4).
+  ...(opts.rose
+    ? [game({ id: 'rose', name: 'Rose Bowl', round: 'qf', bracket_slot: 'QFB', status: live, home_team: T.e as never, away_team: T.f as never, home_score: 14, away_score: 10, period: 1, clock: '2:00', kickoff_at: '2026-12-27T21:00:00Z' })]
+    : []),
   game({ id: 'peach', name: 'Peach Bowl', round: 'sf', bracket_slot: 'SFA', home_team: T.x as never, away_team: T.z as never, kickoff_at: '2026-12-28T01:00:00Z' }),
-]
+  // `final` ends the games named (the Peach Bowl, unplayed, ends Xavier 21, Gonzaga 14).
+].map(g => (opts.final?.includes(g.id) ? { ...g, status: 'final', home_score: g.home_score ?? 21, away_score: g.away_score ?? 14 } : g))
 
 /**
  * [entry name, Gator pick, Sun pick, Orange pick] ('-' = no pick). Each entry takes its Orange
@@ -76,20 +82,24 @@ const SPEC: Array<[string, string, string, string]> = [
   ['Yankee', 'b', 'c', 'y'], //   −28
 ]
 
+/**
+ * In the Rose Bowl (only on a board with `rose`) a Yale picker keeps Yale, who are out (a dead
+ * pick: −4); everyone else has Eastern Michigan (+4).
+ */
 const entryRow = ([name, gatorPick, sunPick, orangePick]: [string, string, string, string]): BoardEntryRow => ({
   id: `e-${name.toLowerCase()}`,
   entry_name: name,
   tiebreaker: 50,
-  picks: ([['gator', gatorPick], ['sun', sunPick], ['orange', orangePick], ['peach', orangePick === '-' ? 'z' : orangePick]] as const)
+  picks: ([['gator', gatorPick], ['sun', sunPick], ['orange', orangePick], ['peach', orangePick === '-' ? 'z' : orangePick], ['rose', orangePick === 'y' ? 'y' : 'e']] as const)
     .filter(([, t]) => t !== '-')
     .map(([game_id, team_id]) => ({ game_id, team_id })),
 })
 
-function makeBoard(opts: { live?: 'in_progress' | 'final'; syncedAt?: string; spec?: typeof SPEC } = {}): Board {
+function makeBoard(opts: { live?: 'in_progress' | 'final'; syncedAt?: string; spec?: typeof SPEC; rose?: boolean; final?: string[] } = {}): Board {
   return assembleBoard({
     pool: pool({ public_slug: SLUG, season_year: 2026, lock_at: '2026-12-27T17:00:00Z', last_synced_at: opts.syncedAt ?? FRESH }),
     poolName: 'Office Pool',
-    games: games(opts.live),
+    games: games(opts.live, { rose: opts.rose, final: opts.final }),
     entries: (opts.spec ?? SPEC).map(entryRow),
   })
 }
@@ -389,5 +399,112 @@ describe('BowlBoard', () => {
     expect(screen.getByText('0 entries · 1 of 4 games final · 2 live now')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+  })
+
+  it('keeps each group heading row to the columns on screen, so the header row reaches the right edge on a phone', () => {
+    localStorage.setItem(MINE_KEY, JSON.stringify(['e-delta']))
+    renderBoard()
+    for (const label of ['Your entries', 'Everyone · 25 entries']) {
+      const heading = screen.getByText(label).closest('th')!
+      expect(heading).toHaveAttribute('colspan', '2') // place and entry
+      // Then one empty cell per game column, hidden exactly when that column is, and one under the points.
+      const rest = [...heading.closest('tr')!.cells].slice(1)
+      expect(rest).toHaveLength(4)
+      expect(rest[0]).not.toHaveClass('hidden')
+      expect(rest[1]).not.toHaveClass('hidden')
+      expect(rest[2]).toHaveClass('hidden', 'min-[561px]:table-cell') // the next game, as its column
+      expect(rest[3]).not.toHaveClass('hidden')
+      for (const cell of rest) {
+        expect(cell).toHaveAttribute('aria-hidden', 'true')
+        expect(cell).toBeEmptyDOMElement()
+      }
+    }
+  })
+})
+
+describe('BowlBoard with three live games (a phone stacks the chips under the name)', () => {
+  /** Hides a game column under 561px while the chips stack. */
+  const STACKED_AWAY = 'max-[561px]:hidden'
+  const renderThree = () => renderBoard(makeBoard({ rose: true }))
+  /** The chip line under an entry's name: in the DOM only while the chips stack. */
+  const stackedLine = (name: string) => within(cellsOf(name)[1]).queryByRole('list')
+
+  it('puts one compact chip per live game the entry picked under the name, in kickoff order, only under 561px', () => {
+    renderThree()
+    const line = stackedLine('Alfa')!
+    expect(line).toHaveClass('min-[561px]:hidden')
+    const chips = within(line).getAllByRole('listitem')
+    expect(chips.map(c => c.textContent)).toEqual(['Gator Bowl: ALA+20', 'Sun Bowl: DUK+6', 'Rose Bowl: EMU+4'])
+    // With no column header above it, each chip names its game for screen readers.
+    expect(within(chips[0]).getByText('Gator Bowl:')).toHaveClass('sr-only')
+    // The column chip's tone, in a compact form about 28px tall.
+    expect(chipIn(chips[0])).toHaveClass('bg-hl-green', 'h-7')
+    // The name is still the row's button, and place and points share its line.
+    expect(screen.getByRole('button', { name: 'Alfa' })).toBeInTheDocument()
+    expect(points('Alfa')).toBe('32')
+    expect(cellsOf('Alfa')[0]).toHaveClass('max-[561px]:align-top')
+    expect(cellsOf('Alfa').at(-1)).toHaveClass('max-[561px]:align-top')
+  })
+
+  it('crosses out a dead pick and keeps its points, as the column chip does', () => {
+    renderThree()
+    const rose = within(stackedLine('Delta')!).getAllByRole('listitem')[2]
+    expect(rose).toHaveTextContent('Rose Bowl: YAL−4')
+    expect(within(rose).getByText('YAL')).toHaveClass('line-through')
+    expect(chipIn(rose)).toHaveClass('bg-hl-pink')
+  })
+
+  it('leaves out a game the entry has no pick on', () => {
+    renderThree()
+    const chips = within(stackedLine('Kilo')!).getAllByRole('listitem')
+    expect(chips.map(c => c.textContent)).toEqual(['Sun Bowl: DUK+6', 'Rose Bowl: EMU+4'])
+  })
+
+  it('hides the game columns under 561px and keeps them, chips and all, from 561px', () => {
+    renderThree()
+    const heads = within(table()).getAllByRole('columnheader')
+    expect(heads).toHaveLength(7)
+    expect(heads[4]).toHaveAccessibleName(/Rose Bowl/)
+    for (const h of heads.slice(2, 5)) expect(h).toHaveClass(STACKED_AWAY)
+    // The next game is still the wide column.
+    expect(heads[5]).toHaveAccessibleName(/Peach Bowl/)
+    expect(heads[5]).toHaveClass('hidden', 'min-[561px]:table-cell')
+    for (const h of [heads[0], heads[1], heads[6]]) expect(h).not.toHaveClass(STACKED_AWAY)
+
+    const cells = cellsOf('Alfa')
+    expect(cells).toHaveLength(7)
+    for (const c of cells.slice(2, 5)) expect(c).toHaveClass(STACKED_AWAY)
+    expect(cells[2]).toHaveTextContent(/^ALA\+20$/)
+    expect(cells[4]).toHaveTextContent(/^EMU\+4$/)
+    expect(cells[5]).toHaveClass('hidden', 'min-[561px]:table-cell')
+    for (const c of [cells[0], cells[1], cells[6]]) expect(c).not.toHaveClass(STACKED_AWAY)
+  })
+
+  it('keeps each group heading row to the columns on screen in the stacked layout too', () => {
+    localStorage.setItem(MINE_KEY, JSON.stringify(['e-delta']))
+    renderThree()
+    const heading = screen.getByText('Your entries').closest('th')!
+    expect(heading).toHaveAttribute('colspan', '2')
+    const rest = [...heading.closest('tr')!.cells].slice(1)
+    expect(rest).toHaveLength(5)
+    for (const c of rest.slice(0, 3)) expect(c).toHaveClass(STACKED_AWAY)
+    expect(rest[3]).toHaveClass('hidden', 'min-[561px]:table-cell')
+    expect(rest[4]).not.toHaveClass('hidden')
+    expect(rest[4]).not.toHaveClass(STACKED_AWAY)
+  })
+
+  it('does not stack with two live games, or with one game in focus', async () => {
+    renderBoard()
+    expect(stackedLine('Alfa')).not.toBeInTheDocument()
+    for (const h of within(table()).getAllByRole('columnheader')) expect(h).not.toHaveClass(STACKED_AWAY)
+    for (const c of cellsOf('Alfa')) expect(c).not.toHaveClass(STACKED_AWAY)
+
+    cleanup()
+    const user = userEvent.setup()
+    renderThree()
+    await user.click(screen.getByRole('button', { name: /Gator Bowl/ }))
+    expect(stackedLine('Alfa')).not.toBeInTheDocument()
+    expect(cellsOf('Alfa')).toHaveLength(4)
+    for (const c of cellsOf('Alfa')) expect(c).not.toHaveClass(STACKED_AWAY)
   })
 })

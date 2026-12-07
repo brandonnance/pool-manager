@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { Board, BoardGame } from '../board'
 import {
   signed, plain, ordinal, liveGames, nextGames, gameCounts, boardColumns, pickSplit, chipFor,
-  movement, focusLines, matchEntries, gameStatusText, gameTitle, pollDelayMs,
+  movement, focusLines, matchEntries, gameStatusText, gameTitle, pollDelayMs, stackChips, type BoardColumn,
 } from '../board-view'
 import { eliminatedTeams, standings, type ScoreEntry, type Standing } from '../scoring'
 
@@ -73,6 +73,20 @@ describe('boardColumns', () => {
   })
   it('nothing left to play', () => {
     expect(boardColumns([bg({ status: 'final' })], null)).toEqual([])
+  })
+})
+
+describe('stackChips', () => {
+  const col = (wide = false): BoardColumn => ({ game: bg({ status: 'in_progress' }), wide })
+  it('false for 0, 1 or 2 columns a phone shows', () => {
+    expect(stackChips([])).toBe(false)
+    expect(stackChips([col()])).toBe(false)
+    expect(stackChips([col(), col()])).toBe(false)
+  })
+  it('true for 3', () => expect(stackChips([col(), col(), col()])).toBe(true))
+  it('leaves the wide column out (a phone hides it)', () => {
+    expect(stackChips([col(), col(), col(true)])).toBe(false)
+    expect(stackChips([col(), col(), col(), col(true)])).toBe(true)
   })
 })
 

@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { Board, BoardGame } from '@/lib/bowl/board'
 import {
   boardColumns, chipFor, focusLines, gameCounts, gameStatusText, gameTitle, liveGames, matchEntries,
-  movement, nextGames, pickSplit, plain, pollDelayMs, type BoardColumn,
+  movement, nextGames, pickSplit, plain, pollDelayMs, stackChips, type BoardColumn,
 } from '@/lib/bowl/board-view'
 import { fmtKickoffTime } from '@/lib/bowl/format'
 import { eliminatedTeams, standings } from '@/lib/bowl/scoring'
@@ -112,6 +112,7 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
   const cards = useMemo(() => [...live, ...nextGames(board.games, 2)].map(g => cardView(g, board)), [board, live])
   const columns = useMemo(() => boardColumns(board.games, focused?.id ?? null), [board, focused])
   const columnViews = useMemo(() => columns.map(columnView), [columns])
+  const stacked = stackChips(columns)
 
   const rowViews = useMemo((): RowView[] => {
     const byId = new Map(board.entries.map(e => [e.id, e]))
@@ -119,17 +120,23 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
     const anyLive = live.length > 0
     return rows.map(s => {
       const entry = byId.get(s.entryId)!
+      const chips = columns.map(c => chipFor(c.game, entry.picks[c.game.id], board.teams, eliminated))
       return {
         entryId: s.entryId,
         name: entry.name,
         place: s.rank,
         move: movement(s, anyLive),
-        chips: columns.map(c => chipFor(c.game, entry.picks[c.game.id], board.teams, eliminated)),
+        chips,
+        // The same chips, for the columns a phone shows; a game with no pick gets none, since a
+        // bare dash with no column header above it would not say which game it was.
+        phoneChips: stacked
+          ? columns.flatMap((c, i) => (!c.wide && entry.picks[c.game.id] ? [{ id: c.game.id, title: columnViews[i].title, chip: chips[i] }] : []))
+          : [],
         points: plain(s.total),
         mine: mineSet.has(s.entryId),
       }
     })
-  }, [board, rows, eliminated, columns, live, mine])
+  }, [board, rows, eliminated, columns, columnViews, stacked, live, mine])
 
   const focus = useMemo(
     () => (focused ? focusView(focused, board, eliminated, focusLines(board, rows, focused, mine)) : null),
@@ -210,7 +217,7 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
                 <p className="px-4 py-6 text-sm text-ink-muted">No entry matches that name.</p>
               ) : (
                 <div className="pt-2.5">
-                  <BoardTable columns={columnViews} sections={sections} onToggle={toggle} />
+                  <BoardTable columns={columnViews} sections={sections} stacked={stacked} onToggle={toggle} />
                 </div>
               )}
             </TabsContent>

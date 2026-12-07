@@ -64,3 +64,25 @@ export function PickChip({ chip, roomy = false }: { chip: Chip; roomy?: boolean 
     </span>
   )
 }
+
+/**
+ * The same pick in one line (`NAVY +18`), about 28px tall, for the phone layout that stacks the
+ * chips under the entry name. Not a tap target (the row is). No column header sits above it there,
+ * so it names its game for screen readers.
+ */
+export function CompactPickChip({ chip, title }: { chip: Chip; title: string }) {
+  const marks = pickMarks(chip)
+  return (
+    <span
+      className={cn(
+        'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 text-xs font-bold leading-none',
+        BORDER[chip.tone],
+        PICK_TONE[chip.tone],
+      )}
+    >
+      <span className="sr-only">{`${title}: `}</span>
+      <b className={marks.team}>{chip.abbr}</b>
+      {chip.text && <span className={marks.points}>{chip.text}</span>}
+    </span>
+  )
+}

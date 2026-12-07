@@ -57,6 +57,15 @@ export function boardColumns(games: BoardGame[], focusId: string | null): BoardC
   return cols
 }
 
+/**
+ * Whether a phone (under 561px) stacks the chips under the entry name instead of giving each game
+ * a column: true when more than two columns are not `wide` (the wide one is hidden there anyway),
+ * since a third chip column squeezes the name to a few letters on a 375px screen.
+ */
+export function stackChips(columns: BoardColumn[]): boolean {
+  return columns.filter(c => !c.wide).length > 2
+}
+
 /** How many entries picked each side; a pick that is neither of the game's teams is not counted. */
 export function pickSplit(game: BoardGame, entries: ScoreEntry[]): { home: number; away: number } {
   let home = 0
