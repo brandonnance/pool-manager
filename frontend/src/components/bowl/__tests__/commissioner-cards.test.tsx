@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { pool25, rows2025 } from '@/lib/bowl/__tests__/helpers'
+import { pool25, rows2025, rowsPlaceholders } from '@/lib/bowl/__tests__/helpers'
+import { toast } from 'sonner'
 import { BowlGamesCard } from '../bowl-games-card'
 import { BowlEntrantsCard } from '../bowl-entrants-card'
 import { BowlSettingsCard } from '../bowl-settings-card'
@@ -744,5 +745,205 @@ describe('BowlSettingsCard: the public link heading', () => {
     expect(screen.getByRole('link', { name: 'Open leaderboard' })).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
     expect(screen.queryByText('Public link')).not.toBeInTheDocument()
     expect(screen.getByText(`/bowls/${pool25.public_slug}`)).toBeInTheDocument()
+  })
+})
+
+describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-08T12:00:00Z')) })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks() })
+
+  const OPTIONS = [
+    { espnEventId: 'e1', name: 'Semifinal', kickoffAt: '2027-01-09T00:30:00Z', kickoffTbd: false, teams: ['MI', 'IA'] },
+    { espnEventId: 'e2', name: 'Semifinal', kickoffAt: '2027-01-10T00:30:00Z', kickoffTbd: true, teams: [] },
+  ]
+  type Reply = { ok: boolean; body: unknown }
+  /** A fetch that answers by the action in the request body. */
+  function routeFetch(replies: Record<string, Reply | Reply[]>) {
+    const fn = vi.fn(async (_url: string, init: { body: string }) => {
+      const action = JSON.parse(init.body).action ?? 'sync'
+      const r = replies[action] ?? { ok: true, body: {} }
+      const reply = Array.isArray(r) ? (r.length > 1 ? r.shift()! : r[0]) : r
+      return { ok: reply.ok, json: async () => reply.body }
+    })
+    vi.stubGlobal('fetch', fn)
+    return fn
+  }
+  const bodies = (fn: ReturnType<typeof routeFetch>) => fn.mock.calls.map(c => JSON.parse(c[1].body))
+  const slotRow = (slot: string, over: Partial<BowlGameRow> = {}): [BowlGameRow, BowlGameRow[]] => {
+    // Every other playoff row stays matched, so the one under test has the only Match by hand button.
+    const g = { ...rows2025.find(r => r.bracket_slot === slot)!, espn_event_id: null, home_team: null, away_team: null, ...over } as BowlGameRow
+    return [g, rows2025.map(r => (r.id === g.id ? g : r))]
+  }
+  const matchDialog = () => screen.getByRole('dialog')
+  const openDialog = async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Match by hand' })[0])
+    await waitFor(() => expect(within(matchDialog()).queryByText("Loading ESPN's games…")).not.toBeInTheDocument())
+  }
+
+  it('says a matched playoff row is matched and an unmatched one is not, with Match by hand only on the unmatched one', () => {
+    render(<BowlGamesCard bowlPool={pool25} games={rowsPlaceholders} entryCount={0} />)
+    const unmatched = 'Not matched to an ESPN game yet. It matches by itself once ESPN names a team in it.'
+    // 11 placeholder playoff rows, each in both layouts
+    expect(screen.getAllByText(unmatched)).toHaveLength(22)
+    expect(screen.getAllByRole('button', { name: 'Match by hand' })).toHaveLength(22)
+    expect(screen.queryByText('Matched to an ESPN game.')).not.toBeInTheDocument()
+  })
+
+  it('has one pair of match lines and buttons for a single unmatched row among matched ones', () => {
+    const [, games] = slotRow('SFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    expect(screen.getAllByRole('button', { name: 'Match by hand' })).toHaveLength(2)
+    expect(screen.getAllByText('Matched to an ESPN game.')).toHaveLength(20)
+  })
+
+  it('says a matched row is matched and gives it no Match by hand button', () => {
+    render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={0} />)
+    expect(screen.getAllByText('Matched to an ESPN game.')).toHaveLength(22)
+    expect(screen.queryByText(/Not matched to an ESPN game yet/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Match by hand' })).not.toBeInTheDocument()
+  })
+
+  it('shows no match line or button on a bowl row', () => {
+    const bowls = rows2025.filter(r => r.round === 'bowl')
+    render(<BowlGamesCard bowlPool={pool25} games={bowls} entryCount={0} />)
+    expect(screen.queryByText(/ESPN game/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Match by hand' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Unmatch' })).not.toBeInTheDocument()
+  })
+
+  it('shows the match lines and buttons after the lock too', () => {
+    vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
+    render(<BowlGamesCard bowlPool={pool25} games={rowsPlaceholders} entryCount={2} />)
+    expect(screen.getAllByRole('button', { name: 'Match by hand' })).toHaveLength(22)
+  })
+
+  it("opens the dialog, lists ESPN's games with Central kickoff, and enables Match only once one is chosen", async () => {
+    const fetchMock = routeFetch({ slot_options: { ok: true, body: { options: OPTIONS } } })
+    const [g, games] = slotRow('SFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Match by hand' })[0])
+    expect(within(matchDialog()).getByText("Loading ESPN's games…")).toBeInTheDocument()
+    expect(within(matchDialog()).getByText("Match by hand: Semifinal · 1 and 4 seeds' side")).toBeInTheDocument()
+    await within(matchDialog()).findByRole('radio', { name: /Semifinal · .*CT · MI vs IA/ })
+    expect(bodies(fetchMock)).toEqual([{ bowlPoolId: pool25.id, action: 'slot_options', gameId: g.id }])
+    const radios = within(matchDialog()).getAllByRole('radio')
+    expect(radios).toHaveLength(2)
+    expect(radios[0]).toHaveAccessibleName('Semifinal · Fri, Jan 8, 6:30 PM CT · MI vs IA')
+    expect(radios[1]).toHaveAccessibleName('Semifinal · Sat, Jan 9 time TBD')
+    expect(within(matchDialog()).getByText('If this turns out wrong, the app moves the game to the right row once ESPN names a team in it.')).toHaveClass('text-ink-muted')
+    const match = within(matchDialog()).getByRole('button', { name: 'Match' })
+    expect(match).toBeDisabled()
+    fireEvent.click(radios[1])
+    expect(match).toBeEnabled()
+    expect(radios[1]).toBeChecked()
+    fireEvent.click(radios[0])
+    expect(radios[0]).toBeChecked()
+    expect(radios[1]).not.toBeChecked()
+  })
+
+  it('posts match_slot with the chosen game and says "Matched to ESPN\'s game." on success', async () => {
+    const fetchMock = routeFetch({
+      slot_options: { ok: true, body: { options: OPTIONS } },
+      match_slot: { ok: true, body: { success: true, synced: true } },
+    })
+    const [g, games] = slotRow('SFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    await openDialog()
+    fireEvent.click(within(matchDialog()).getAllByRole('radio')[1])
+    fireEvent.click(within(matchDialog()).getByRole('button', { name: 'Match' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Matched to ESPN's game."))
+    expect(bodies(fetchMock).at(-1)).toEqual({ bowlPoolId: pool25.id, action: 'match_slot', gameId: g.id, espnEventId: 'e2' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('says "Matched. Press Sync to fill in the date." when the reply has synced false', async () => {
+    routeFetch({
+      slot_options: { ok: true, body: { options: OPTIONS } },
+      match_slot: { ok: true, body: { success: true, synced: false } },
+    })
+    const [, games] = slotRow('SFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    await openDialog()
+    fireEvent.click(within(matchDialog()).getAllByRole('radio')[0])
+    fireEvent.click(within(matchDialog()).getByRole('button', { name: 'Match' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Matched. Press Sync to fill in the date.'))
+  })
+
+  it('shows "Could not reach ESPN. Try again." with a Try again button when the options fail to load, and loads them on Try again', async () => {
+    const fetchMock = routeFetch({
+      slot_options: [
+        { ok: false, body: { error: 'Could not reach ESPN. Try again.' } },
+        { ok: true, body: { options: OPTIONS } },
+      ],
+    })
+    const [, games] = slotRow('SFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    await openDialog()
+    expect(within(matchDialog()).getByText('Could not reach ESPN. Try again.')).toBeInTheDocument()
+    expect(within(matchDialog()).queryByRole('radio')).not.toBeInTheDocument()
+    fireEvent.click(within(matchDialog()).getByRole('button', { name: 'Try again' }))
+    await within(matchDialog()).findAllByRole('radio')
+    expect(bodies(fetchMock).filter(b => b.action === 'slot_options')).toHaveLength(2)
+    expect(within(matchDialog()).queryByText('Could not reach ESPN. Try again.')).not.toBeInTheDocument()
+  })
+
+  it('says "ESPN lists no unmatched game for this round." when there is none', async () => {
+    routeFetch({ slot_options: { ok: true, body: { options: [] } } })
+    const [, games] = slotRow('QFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    await openDialog()
+    expect(within(matchDialog()).getByText('ESPN lists no unmatched game for this round.')).toBeInTheDocument()
+    expect(within(matchDialog()).getByRole('button', { name: 'Match' })).toBeDisabled()
+  })
+
+  it('keeps the dialog open and shows the reason when the match is refused', async () => {
+    routeFetch({
+      slot_options: { ok: true, body: { options: OPTIONS } },
+      match_slot: { ok: false, body: { error: 'That ESPN game is already matched to another row.' } },
+    })
+    const [, games] = slotRow('SFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    await openDialog()
+    fireEvent.click(within(matchDialog()).getAllByRole('radio')[0])
+    fireEvent.click(within(matchDialog()).getByRole('button', { name: 'Match' }))
+    expect(await within(matchDialog()).findByText('That ESPN game is already matched to another row.')).toBeInTheDocument()
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(within(matchDialog()).getByRole('button', { name: 'Match' })).toBeEnabled()
+  })
+
+  it('closes the dialog on Cancel without writing', async () => {
+    const fetchMock = routeFetch({ slot_options: { ok: true, body: { options: OPTIONS } } })
+    const [, games] = slotRow('SFA')
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    await openDialog()
+    fireEvent.click(within(matchDialog()).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(bodies(fetchMock).map(b => b.action)).toEqual(['slot_options'])
+  })
+
+  it('shows Unmatch only on a matched playoff row with no team named, posts unmatch_slot, and shows a refusal on the row', async () => {
+    const fetchMock = routeFetch({ unmatch_slot: { ok: false, body: { error: 'This game is matched by its teams. It cannot be unmatched.' } } })
+    const [g, games] = slotRow('QFA', { espn_event_id: '401', home_team: null, away_team: null })
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    expect(screen.getAllByText('Matched to an ESPN game.')).toHaveLength(22)
+    expect(screen.getAllByRole('button', { name: 'Unmatch' })).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Unmatch' })[0])
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(bodies(fetchMock)[0]).toEqual({ bowlPoolId: pool25.id, action: 'unmatch_slot', gameId: g.id })
+    expect((await screen.findAllByRole('alert'))[0]).toHaveTextContent('This game is matched by its teams. It cannot be unmatched.')
+  })
+
+  it('gives no Unmatch to a matched row a team backs or to the championship', () => {
+    const named = { id: 'mi', abbr: 'MI', name: 'Miami', rank: null, logo: null }
+    const [, games] = slotRow('QFA', { espn_event_id: '401', home_team: named as never })
+    render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
+    expect(screen.queryByRole('button', { name: 'Unmatch' })).not.toBeInTheDocument()
+  })
+
+  it('shows the busy message when Sync answers 409', async () => {
+    routeFetch({ sync: { ok: false, body: { error: 'A sync is already running. Try again in a few seconds.' } } })
+    render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={0} />)
+    fireEvent.click(screen.getByRole('button', { name: /Sync from ESPN/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('A sync is already running. Try again in a few seconds.'))
   })
 })

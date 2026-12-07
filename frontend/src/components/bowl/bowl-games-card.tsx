@@ -13,7 +13,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
+import { SlotMatchDialog, fmtCT, fmtDayCT } from './slot-match-dialog'
+import { canUnmatch } from '@/lib/bowl/slot-match'
 import { includeChange } from '@/lib/bowl/settings'
 import { SLOTS, type TeamSnap } from '@/lib/bowl/bracket'
 import { PLAYOFF_CANCEL_ERROR, TEAMS_NOT_KNOWN_ERROR, VOID_REASON_ERROR, seenOf } from '@/lib/bowl/game-actions'
@@ -23,17 +24,6 @@ interface Props {
   bowlPool: BowlPoolRow
   games: BowlGameRow[]
   entryCount: number
-}
-
-const fmtDayCT = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-US', { timeZone: POOL_TIMEZONE, weekday: 'short', month: 'short', day: 'numeric' })
-
-/** "Sat, Dec 12, 11:00 AM CT" */
-function fmtCT(iso: string): string {
-  const d = new Date(iso)
-  const day = fmtDayCT(iso)
-  const time = d.toLocaleTimeString('en-US', { timeZone: POOL_TIMEZONE, hour: 'numeric', minute: '2-digit' })
-  return `${day}, ${time} CT`
 }
 
 const LOCK_REASON_ID = 'bowl-games-lock-reason'
@@ -97,6 +87,7 @@ type DialogState =
   | { kind: 'confirm'; game: BowlGameRow; pending: PendingChange; locked: boolean }
   | { kind: 'include'; game: BowlGameRow; included: boolean }
   | { kind: 'void'; game: BowlGameRow }
+  | { kind: 'match'; game: BowlGameRow }
 
 /** The Use / Drop / Void button a held change gets, or null when no button would do anything. */
 function confirmLabel(game: BowlGameRow, pending: PendingChange, locked: boolean): string | null {
@@ -241,6 +232,14 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     setDialog(null)
   }
 
+  const unmatch = async (game: BowlGameRow) => {
+    setTogglingId(game.id)
+    setRowError(game, null)
+    const error = await postSetting(game, { action: 'unmatch_slot' }, 'Could not unmatch the game')
+    if (error) setRowError(game, error)
+    setTogglingId(null)
+  }
+
   const undoVoid = async (game: BowlGameRow) => {
     setTogglingId(game.id)
     setRowError(game, null)
@@ -299,6 +298,17 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         )}
         {locked && isBowl && !dropped && !g.voided && !pending && (
           <Button variant="outline" disabled={busy} onClick={() => openDialog({ kind: 'void', game: g })}>Void</Button>
+        )}
+        {!isBowl && (g.espn_event_id ? (
+          <p className="text-ink-muted">Matched to an ESPN game.</p>
+        ) : (
+          <>
+            <p className="text-ink-muted">Not matched to an ESPN game yet. It matches by itself once ESPN names a team in it.</p>
+            <Button variant="outline" disabled={busy} onClick={() => setDialog({ kind: 'match', game: g })}>Match by hand</Button>
+          </>
+        ))}
+        {!isBowl && canUnmatch(g) && (
+          <Button variant="outline" disabled={busy} onClick={() => void unmatch(g)}>Unmatch</Button>
         )}
         {includeReason && <p id={reasonId(g, layout)} className="text-ink-muted">{includeReason}</p>}
         {error && <p className="font-semibold text-stamp" role="alert">{error}</p>}
@@ -394,8 +404,21 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
           </>
         )}
 
-        <AlertDialog open={dialog !== null} onOpenChange={open => { if (!open && !dialogBusy) setDialog(null) }}>
-          {dialog && (() => {
+        {dialog?.kind === 'match' && (
+          <SlotMatchDialog
+            bowlPoolId={bowlPool.id}
+            game={dialog.game}
+            onClose={() => setDialog(null)}
+            onMatched={synced => {
+              setDialog(null)
+              toast.success(synced ? "Matched to ESPN's game." : 'Matched. Press Sync to fill in the date.')
+              refresh()
+            }}
+          />
+        )}
+
+        <AlertDialog open={dialog !== null && dialog.kind !== 'match'} onOpenChange={open => { if (!open && !dialogBusy) setDialog(null) }}>
+          {dialog && dialog.kind !== 'match' && (() => {
             const g = dialog.game
             const copy =
               dialog.kind === 'confirm'
