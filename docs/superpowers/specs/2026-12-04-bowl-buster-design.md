@@ -489,3 +489,32 @@ winner, and the pool can never be marked finished (so it can never be archived).
 
 Where the hand-match list is fetched; the shape of the new settings actions; how the sync moves a
 game between rows; the banner's layout; component and file names.
+
+### 12.9 What the build decided
+
+- **Moving a game between rows.** `bowl_games` has `unique (bowl_pool_id, espn_event_id)`, so a game
+  cannot be on two rows even for a moment. A sync that moves a game first writes the row that gives
+  it up with the full detached patch (ESPN event, teams, scores, kickoff and held change cleared),
+  then writes the row that takes it. A sync that stops halfway leaves an unmatched row, which the
+  next sync fills; it never leaves stale teams to be scored against.
+- **Hand match and the same constraint.** Two commissioners matching the same ESPN game to two rows
+  cannot both succeed: the database refuses the second and the route answers 409. There is no
+  re-read-and-undo step.
+- **A known team that only changed sides is not a team change.** Plan 2 applied a home/away flip of
+  the same two teams with entries in. The later rounds fill one team at a time, and ESPN can re-order
+  home and away when it names the second team. The sync now applies ESPN's sides whenever every
+  stored team is still one of ESPN's two; a stored team that was replaced, or that ESPN lists as TBD
+  again, is still held for the commissioner. Picks name teams, not sides, so no pick changes meaning.
+- **Over means every counted game has a result.** A game counts as done when it is voided, or final
+  with both teams and both scores. A final title game with a missing score does not end the pool.
+- **A finished pool is not frozen.** `Finish the pool` stops the syncs that page loads start and lets
+  the pool be archived. The Sync button, void, un-void and matching still work, so a final score
+  ESPN corrects later can be brought in, and the result shown follows the games. There is no
+  un-finish.
+- **The Sync button waits its turn.** It takes the same claim the background and live syncs take
+  (15 seconds) and answers "A sync is already running" while another holds it.
+- **The public page's stamp** is rendered on the server, so a tab left open through the last whistle
+  reads `Locked` until it is reloaded; the banner and standings on it update by themselves.
+- **After each playoff round** the commissioner opens the schedule card and checks that the next
+  round's rows are matched, show the right teams and hold no change. The two semifinals had no
+  bracket side in ESPN's feed on 2026-12-07 (§12.2), so this check matters most on 2027-01-01.
