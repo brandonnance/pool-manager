@@ -1,8 +1,10 @@
 /**
  * Saving an ESPN score to a multi-game squares game (NFL playoffs, March
  * Madness). `espnScorePatch` is the one rule for what an ESPN reply writes to a
- * game row; the page-view refresh (refresh-scores.ts) and the commissioner's
- * `Sync now` (`applyEspnScore`, through POST /api/squares/sync-score) both use it.
+ * game row; the page-view refresh (refresh-scores.ts), the commissioner's
+ * `Sync now` (`applyEspnScore`, through POST /api/squares/sync-score) and linking
+ * a game that has started (`applyEspnScore`, through POST /api/squares/game-teams)
+ * all use it.
  *
  * A linked NFL playoffs or March Madness game takes ESPN's two team names in
  * ESPN's order on every write, before or after kickoff, whenever ESPN names both
@@ -37,6 +39,46 @@ export interface LiveSyncGame {
   colNumbers: number[] | null
   /** NFL playoffs and March Madness: the row takes ESPN's team names (see `espnTeams`) */
   takesEspnTeams: boolean
+  /** The halftime score already on the row: it still counts when a reply carries none */
+  halftimeHomeScore: number | null
+  halftimeAwayScore: number | null
+}
+
+/** A write to a game row: what an ESPN reply writes, plus the ESPN id when a game is linked. */
+export type GameRowWrite = GamePatch & { espn_game_id?: string | null }
+
+/**
+ * The game as `applyEspnScore` needs it: its pool's grid (the numbers only once
+ * they are locked, so no winner is saved before) and the halftime score already
+ * on the row. A linked NFL playoffs or March Madness game takes ESPN's names.
+ */
+export async function liveSyncGame(
+  supabase: SupabaseClient<Database>,
+  sqPoolId: string,
+  game: {
+    id: string
+    pays_halftime: boolean | null
+    halftime_home_score: number | null
+    halftime_away_score: number | null
+  }
+): Promise<LiveSyncGame> {
+  const { data: grid } = await supabase
+    .from('sq_pools')
+    .select('numbers_locked, row_numbers, col_numbers, reverse_scoring')
+    .eq('id', sqPoolId)
+    .maybeSingle()
+  const numbersLocked = grid?.numbers_locked === true
+  return {
+    gameId: game.id,
+    sqPoolId,
+    paysHalftime: game.pays_halftime === true,
+    reverseScoring: grid?.reverse_scoring === true,
+    rowNumbers: numbersLocked ? (grid?.row_numbers ?? null) : null,
+    colNumbers: numbersLocked ? (grid?.col_numbers ?? null) : null,
+    takesEspnTeams: true,
+    halftimeHomeScore: game.halftime_home_score,
+    halftimeAwayScore: game.halftime_away_score,
+  }
 }
 
 /**
@@ -94,23 +136,33 @@ export function espnScorePatch(
   return patch
 }
 
+/**
+ * Save one ESPN reply to a game row and settle its winners. `alsoWrite` goes in
+ * the same update (linking a game: its ESPN id, kickoff time and names).
+ */
 export async function applyEspnScore(
   supabase: SupabaseClient<Database>,
   game: LiveSyncGame,
-  score: EspnGameSnapshot
+  score: EspnGameSnapshot,
+  alsoWrite: GameRowWrite = {}
 ): Promise<{ error: string | null; final: boolean }> {
-  const updates = espnScorePatch(score, game.paysHalftime, game.takesEspnTeams)
+  const updates: GameRowWrite = { ...alsoWrite, ...espnScorePatch(score, game.paysHalftime, game.takesEspnTeams) }
   // Nothing to save (not started, no names to take), and a live game stays live
-  if (!updates) return { error: null, final: false }
+  if (Object.keys(updates).length === 0) return { error: null, final: false }
 
   // Which scores have decided a winner: halftime once the half is in (on a game
-  // that pays it), the final once the game is final
+  // that pays it; the row's stored half when this reply carries none), the final
+  // once the game is final
+  const [halftimeHome, halftimeAway] =
+    updates.halftime_home_score != null && updates.halftime_away_score != null
+      ? [updates.halftime_home_score, updates.halftime_away_score]
+      : [game.halftimeHomeScore, game.halftimeAwayScore]
   const counting = countingScores({
     status: score.status,
     home_score: score.homeScore,
     away_score: score.awayScore,
-    halftime_home_score: updates.halftime_home_score ?? null,
-    halftime_away_score: updates.halftime_away_score ?? null,
+    halftime_home_score: halftimeHome,
+    halftime_away_score: halftimeAway,
     pays_halftime: game.paysHalftime,
   })
   const numbersReady = game.rowNumbers?.length === 10 && game.colNumbers?.length === 10

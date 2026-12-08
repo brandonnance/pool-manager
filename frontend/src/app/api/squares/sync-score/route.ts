@@ -26,7 +26,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchEspnGameById, type EspnGameSnapshot } from '@/lib/squares/espn-game'
 import { linksGamesToEspnById, perGameEspnSport } from '@/lib/squares/event-types'
-import { applyEspnScore } from '@/lib/squares/live-sync'
+import { applyEspnScore, liveSyncGame } from '@/lib/squares/live-sync'
 import { isUuid, requireSquaresCommissioner } from '@/lib/squares/server-auth'
 import { createClient } from '@/lib/supabase/server'
 
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
   const lookup = await createClient()
   const { data: game } = await lookup
     .from('sq_games')
-    .select('id, sq_pool_id, espn_game_id, pays_halftime')
+    .select('id, sq_pool_id, espn_game_id, pays_halftime, halftime_home_score, halftime_away_score')
     .eq('id', sqGameId)
     .maybeSingle()
   if (!game?.sq_pool_id) return NextResponse.json({ error: 'Game not found' }, { status: 404 })
@@ -84,26 +84,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `Game ${game.espn_game_id} not found in ESPN data` }, { status: 404 })
   }
 
-  const { data: grid } = await ctx.supabase
-    .from('sq_pools')
-    .select('numbers_locked, row_numbers, col_numbers, reverse_scoring')
-    .eq('id', ctx.sqPool.id)
-    .maybeSingle()
-  const numbersLocked = grid?.numbers_locked === true
-
-  const result = await applyEspnScore(
-    ctx.supabase,
-    {
-      gameId: game.id,
-      sqPoolId: ctx.sqPool.id,
-      paysHalftime: game.pays_halftime === true,
-      reverseScoring: grid?.reverse_scoring === true,
-      rowNumbers: numbersLocked ? (grid?.row_numbers ?? null) : null,
-      colNumbers: numbersLocked ? (grid?.col_numbers ?? null) : null,
-      takesEspnTeams: true,
-    },
-    snapshot
-  )
+  const result = await applyEspnScore(ctx.supabase, await liveSyncGame(ctx.supabase, ctx.sqPool.id, game), snapshot)
   if (result.error) {
     return NextResponse.json({ error: result.error }, { status: 500, headers: NO_STORE })
   }

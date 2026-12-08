@@ -48,6 +48,8 @@ const game = {
   rowNumbers: digits,
   colNumbers: digits,
   takesEspnTeams: true,
+  halftimeHomeScore: null,
+  halftimeAwayScore: null,
 }
 
 const score: EspnGameSnapshot = {
@@ -201,6 +203,37 @@ describe('applyEspnScore', () => {
     expect(result).toEqual({ error: null, final: true })
     expect(gameUpdate(steps)).toMatchObject({ status: 'final', home_score: 27, away_score: 13 })
     expect(steps.some((s) => s.kind === 'rpc' || s.target === 'sq_squares')).toBe(false)
+  })
+
+  it('keeps the halftime winner from the stored half when the reply carries no halftime score', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(
+      client,
+      { ...game, paysHalftime: true, reverseScoring: false, halftimeHomeScore: 10, halftimeAwayScore: 3 },
+      { ...score, status: 'final', homeScore: 27, awayScore: 13, period: 4 }
+    )
+    expect(winnersWritten(steps)).toEqual([
+      ['halftime', 'sq-0-3'],
+      ['normal', 'sq-7-3'],
+    ])
+    // The stored half is not rewritten
+    expect(gameUpdate(steps)).not.toHaveProperty('halftime_home_score')
+  })
+
+  it('writes extra columns (the ESPN id when a game is linked) in the same update as the score', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, game, { ...score, status: 'final', homeScore: 27, awayScore: 13 }, {
+      espn_game_id: '401',
+      game_time: '2026-12-19T17:00:00.000Z',
+    })
+    expect(steps.filter((s) => s.kind === 'update')).toHaveLength(1)
+    expect(gameUpdate(steps)).toMatchObject({
+      espn_game_id: '401',
+      game_time: '2026-12-19T17:00:00.000Z',
+      home_team: 'Home',
+      status: 'final',
+      home_score: 27,
+    })
   })
 
   it('does not take a running second-quarter score as the half, even if one is passed in', async () => {

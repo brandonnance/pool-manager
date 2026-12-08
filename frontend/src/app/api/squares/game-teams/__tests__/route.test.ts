@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import nflFinal from '@/lib/squares/__tests__/fixtures/espn-summary-nfl-final.json'
 import ncaabFinal from '@/lib/squares/__tests__/fixtures/espn-summary-ncaab-final.json'
-import { nflFinalReply } from '@/lib/squares/__tests__/fixtures/espn-summary-live'
+import { liveNflReply, nflFinalReply } from '@/lib/squares/__tests__/fixtures/espn-summary-live'
 
 const GAME_ID = '11111111-1111-4111-8111-111111111111'
 const SQ_POOL_ID = '22222222-2222-4222-8222-222222222222'
@@ -19,10 +19,14 @@ const NCAAB_ID = '401921882'
 
 type Row = Record<string, unknown>
 
-// A small fake of the signed-in server client: rows per table, filtered by .eq(); updates recorded
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+// A small fake of the signed-in server client: rows per table, filtered by .eq(); updates and the
+// winners RPC recorded
 let user: { id: string } | null
 let tables: Record<string, Row[]>
 let writes: Array<{ table: string; values: Row; where: Array<[string, unknown]> }>
+let rpcs: Array<{ name: string; args: Record<string, unknown> }>
 let updateError: { message: string } | null
 
 function fakeClient() {
@@ -38,6 +42,7 @@ function fakeClient() {
           return builder
         },
         maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
+        then: (resolve: (value: { data: Row[]; error: null }) => unknown) => resolve({ data: rows(), error: null }),
         update: (values: Row) => ({
           eq: async (column: string, value: unknown) => {
             writes.push({ table, values, where: [[column, value]] })
@@ -46,6 +51,10 @@ function fakeClient() {
         }),
       }
       return builder
+    },
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      rpcs.push({ name, args })
+      return { error: null }
     },
   }
 }
@@ -61,10 +70,35 @@ beforeEach(() => {
   mockFetch.mockReset()
   user = { id: USER_ID }
   writes = []
+  rpcs = []
   updateError = null
   tables = {
-    sq_games: [{ id: GAME_ID, sq_pool_id: SQ_POOL_ID, espn_game_id: null, home_team: 'TBD', away_team: 'TBD' }],
-    sq_pools: [{ id: SQ_POOL_ID, pool_id: POOL_ID, event_type: 'nfl_playoffs', mode: 'full_playoff' }],
+    // As create-pool-button creates an NFL playoffs row: no ESPN id, no kickoff time
+    sq_games: [
+      {
+        id: GAME_ID,
+        sq_pool_id: SQ_POOL_ID,
+        espn_game_id: null,
+        home_team: 'TBD',
+        away_team: 'TBD',
+        game_time: null,
+        pays_halftime: false,
+        halftime_home_score: null,
+        halftime_away_score: null,
+      },
+    ],
+    sq_pools: [
+      {
+        id: SQ_POOL_ID,
+        pool_id: POOL_ID,
+        event_type: 'nfl_playoffs',
+        mode: 'full_playoff',
+        numbers_locked: false,
+        row_numbers: null,
+        col_numbers: null,
+        reverse_scoring: false,
+      },
+    ],
     pools: [
       { id: POOL_ID, org_id: ORG_ID, status: 'open' },
       { id: OTHER_POOL_ID, org_id: ORG_ID, status: 'open' },
@@ -164,14 +198,13 @@ describe('POST /api/squares/game-teams: linking a game to ESPN', () => {
       espnGameId: ESPN_ID,
     })
     expect(response.status).toBe(200)
-    // An NFL pool names teams by nickname
-    expect(writes).toEqual([
-      {
-        table: 'sq_games',
-        values: { espn_game_id: ESPN_ID, home_team: 'Rams', away_team: 'Chiefs' },
-        where: [['id', GAME_ID]],
-      },
-    ])
+    // An NFL pool names teams by nickname; one write, to this game
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      table: 'sq_games',
+      values: { espn_game_id: ESPN_ID, home_team: 'Rams', away_team: 'Chiefs' },
+      where: [['id', GAME_ID]],
+    })
     expect(await response.json()).toEqual({
       success: true,
       espnGameId: ESPN_ID,
@@ -184,7 +217,7 @@ describe('POST /api/squares/game-teams: linking a game to ESPN', () => {
     tables.sq_pools[0].event_type = 'march_madness'
     espnReplies(ncaabFinal)
     await post({ sqGameId: GAME_ID, homeTeam: 'Indiana', awayTeam: 'Iowa', espnGameId: NCAAB_ID })
-    expect(writes[0].values).toEqual({ espn_game_id: NCAAB_ID, home_team: 'Iowa Hawkeyes', away_team: 'Indiana Hoosiers' })
+    expect(writes[0].values).toMatchObject({ espn_game_id: NCAAB_ID, home_team: 'Iowa Hawkeyes', away_team: 'Indiana Hoosiers' })
   })
 
   it('saves the same names the check showed', async () => {
@@ -208,14 +241,15 @@ describe('POST /api/squares/game-teams: linking a game to ESPN', () => {
   it('keeps the typed names while ESPN has not named both teams', async () => {
     espnReplies(awayTbdReply())
     await post({ sqGameId: GAME_ID, homeTeam: ' Rams ', awayTeam: 'Chiefs', espnGameId: ESPN_ID })
-    expect(writes[0].values).toEqual({ espn_game_id: ESPN_ID, home_team: 'Rams', away_team: 'Chiefs' })
+    expect(writes[0].values).toMatchObject({ espn_game_id: ESPN_ID, home_team: 'Rams', away_team: 'Chiefs' })
   })
 
   it('re-takes ESPN\'s names when a linked game is saved again with its id unchanged', async () => {
     tables.sq_games[0] = { ...tables.sq_games[0], espn_game_id: ESPN_ID }
     espnReplies(nflFinal)
     await post({ sqGameId: GAME_ID, homeTeam: 'Chiefs', awayTeam: 'Rams', espnGameId: ESPN_ID })
-    expect(writes[0].values).toEqual({ home_team: 'Rams', away_team: 'Chiefs' })
+    expect(writes[0].values).toMatchObject({ home_team: 'Rams', away_team: 'Chiefs' })
+    expect(writes[0].values).not.toHaveProperty('espn_game_id')
   })
 
   it('refuses an id ESPN does not know, and writes nothing', async () => {
@@ -234,6 +268,16 @@ describe('POST /api/squares/game-teams: linking a game to ESPN', () => {
 
     mockFetch.mockRejectedValueOnce(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
     expect((await post({ sqGameId: GAME_ID, homeTeam: 'A', awayTeam: 'B', espnGameId: ESPN_ID })).status).toBe(502)
+    expect(writes).toEqual([])
+  })
+
+  it('refuses an id sent as anything but a string, without asking ESPN or clearing the link', async () => {
+    tables.sq_games[0] = { ...tables.sq_games[0], espn_game_id: ESPN_ID }
+    for (const espnGameId of [Number(ESPN_ID), null, { id: ESPN_ID }, [ESPN_ID], true]) {
+      const response = await post({ sqGameId: GAME_ID, homeTeam: 'A', awayTeam: 'B', espnGameId })
+      expect(response.status).toBe(400)
+    }
+    expect(mockFetch).not.toHaveBeenCalled()
     expect(writes).toEqual([])
   })
 
@@ -261,6 +305,89 @@ describe('POST /api/squares/game-teams: linking a game to ESPN', () => {
     updateError = { message: 'permission denied' }
     const response = await post({ sqGameId: GAME_ID, homeTeam: 'Bills', awayTeam: 'Chiefs' })
     expect(response.status).toBe(500)
+  })
+})
+
+// ESPN's reply decides what a link writes: a game not started takes ESPN's names and
+// kickoff time; a game already under way or over takes everything Sync now writes
+describe('POST /api/squares/game-teams: what linking writes', () => {
+  it('a game not started: the id, ESPN\'s names and ESPN\'s kickoff time, nothing else', async () => {
+    espnReplies(liveNflReply({ status: 'STATUS_SCHEDULED', quarters: 0 }))
+    expect((await post({ sqGameId: GAME_ID, homeTeam: 'Chiefs', awayTeam: 'Rams', espnGameId: ESPN_ID })).status).toBe(200)
+    expect(writes).toEqual([
+      {
+        table: 'sq_games',
+        values: { espn_game_id: ESPN_ID, home_team: 'Rams', away_team: 'Chiefs', game_time: '2026-12-04T01:15:00.000Z' },
+        where: [['id', GAME_ID]],
+      },
+    ])
+    expect(rpcs).toEqual([])
+  })
+
+  it('a game under way: the score, status and clock in the same write as the id and names', async () => {
+    espnReplies(liveNflReply({ status: 'STATUS_IN_PROGRESS', period: 3, clock: '7:45', quarters: 3 }))
+    await post({ sqGameId: GAME_ID, homeTeam: 'Chiefs', awayTeam: 'Rams', espnGameId: ESPN_ID })
+    expect(writes).toHaveLength(1)
+    expect(writes[0].values).toEqual({
+      espn_game_id: ESPN_ID,
+      game_time: '2026-12-04T01:15:00.000Z',
+      home_team: 'Rams',
+      away_team: 'Chiefs',
+      status: 'in_progress',
+      home_score: 10,
+      away_score: 9,
+      current_period: 3,
+      current_clock: '7:45',
+      q1_home_score: 0,
+      q1_away_score: 0,
+    })
+  })
+
+  it('a hand-scored final typed the other way round ends with names, scores and winners all in ESPN\'s order', async () => {
+    // Typed Chiefs at home with the final entered by hand (Chiefs 17, Rams 10), its winner recorded
+    tables.sq_games[0] = {
+      ...tables.sq_games[0],
+      home_team: 'Chiefs',
+      away_team: 'Rams',
+      status: 'final',
+      home_score: 17,
+      away_score: 10,
+    }
+    tables.sq_pools[0] = { ...tables.sq_pools[0], numbers_locked: true, row_numbers: DIGITS, col_numbers: DIGITS }
+    tables.sq_squares = DIGITS.flatMap((r) =>
+      DIGITS.map((c) => ({ id: `sq-${r}-${c}`, sq_pool_id: SQ_POOL_ID, row_index: r, col_index: c, participant_name: `P${r}${c}` }))
+    )
+    tables.sq_winners = [{ sq_game_id: GAME_ID, square_id: 'sq-7-0', win_type: 'normal' }]
+
+    // ESPN has the Rams at home: Rams 10, Chiefs 17
+    espnReplies(nflFinal)
+    const response = await post({ sqGameId: GAME_ID, homeTeam: 'Chiefs', awayTeam: 'Rams', espnGameId: ESPN_ID })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ homeTeam: 'Rams', awayTeam: 'Chiefs' })
+
+    expect(writes).toHaveLength(1)
+    expect(writes[0].values).toMatchObject({
+      espn_game_id: ESPN_ID,
+      home_team: 'Rams',
+      home_score: 10,
+      away_team: 'Chiefs',
+      away_score: 17,
+      status: 'final',
+    })
+    // Home 10 is the row digit 0, away 17 the column digit 7: the Rams' row, the Chiefs' column
+    expect(rpcs).toHaveLength(1)
+    expect(rpcs[0].name).toBe('replace_sq_game_winners')
+    expect(rpcs[0].args).toMatchObject({
+      p_sq_game_id: GAME_ID,
+      p_winners: [{ square_id: 'sq-0-7', win_type: 'normal', winner_name: 'P07' }],
+    })
+  })
+
+  it('records no winner on a linked final while numbers are not locked', async () => {
+    espnReplies(nflFinal)
+    await post({ sqGameId: GAME_ID, homeTeam: 'Chiefs', awayTeam: 'Rams', espnGameId: ESPN_ID })
+    expect(writes[0].values).toMatchObject({ status: 'final', home_score: 10, away_score: 17 })
+    expect(rpcs).toEqual([])
   })
 })
 
