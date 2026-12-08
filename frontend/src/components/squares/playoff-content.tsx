@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import type { WinningRound } from './square-cell'
 import { winningRoundFor } from '@/lib/squares'
-import { isBowlSeason, refreshesFromEspn } from '@/lib/squares/event-types'
+import { isBowlSeason, perGameEspnSport, refreshesFromEspn } from '@/lib/squares/event-types'
 import { gameCounts, isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import {
@@ -93,6 +93,7 @@ function SimplePlayoffGameCard({
   squares,
   rowNumbers,
   colNumbers,
+  linksToEspn,
 }: {
   game: SqGame
   isCommissioner: boolean
@@ -100,6 +101,8 @@ function SimplePlayoffGameCard({
   squares: Square[]
   rowNumbers: number[]
   colNumbers: number[]
+  /** NFL playoffs and March Madness: the edit dialog offers the ESPN game id */
+  linksToEspn: boolean
 }) {
   const hasScores = game.home_score !== null && game.away_score !== null
   const isFinal = game.status === 'final'
@@ -174,6 +177,7 @@ function SimplePlayoffGameCard({
             homeTeam={game.home_team}
             awayTeam={game.away_team}
             espnGameId={game.espn_game_id}
+            linksToEspn={linksToEspn}
             triggerClassName="size-11"
           />
           <LiveScoringControl gameId={game.id} espnGameId={game.espn_game_id} currentStatus={game.status} />
@@ -204,6 +208,8 @@ export function PlayoffContent({
   const bowlSeason = isBowlSeason(eventType)
   // College Football, NFL playoffs and March Madness scores come from ESPN on their own
   const espnScores = refreshesFromEspn(eventType)
+  // Games linked to ESPN by hand, one by one (never a single-game pool)
+  const linksToEspn = mode !== 'single_game' && perGameEspnSport(eventType) !== null
   const isCompleted = poolStatus === 'completed'
 
   // Local state for squares with realtime updates
@@ -553,6 +559,7 @@ export function PlayoffContent({
                             squares={squares}
                             rowNumbers={rowNumbers ?? []}
                             colNumbers={colNumbers ?? []}
+                            linksToEspn={linksToEspn}
                           />
                         ))}
                       </div>
@@ -575,6 +582,7 @@ export function PlayoffContent({
                           squares={squares}
                           rowNumbers={rowNumbers ?? []}
                           colNumbers={colNumbers ?? []}
+                          linksToEspn={linksToEspn}
                         />
                       ))}
                     </div>

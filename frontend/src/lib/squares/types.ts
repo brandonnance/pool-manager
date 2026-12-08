@@ -128,3 +128,14 @@ export type PoolMode = 'single_game' | 'full_playoff'
  * Scoring modes for single game
  */
 export type ScoringMode = 'quarter' | 'score_change'
+
+/**
+ * What ESPN lists for a game id (GET /api/squares/game-teams, the edit dialog's
+ * check): ESPN's names in ESPN's order; `bothNamed` is false while either is TBD.
+ */
+export interface EspnGameCheck {
+  espnGameId: string
+  homeTeam: string
+  awayTeam: string
+  bothNamed: boolean
+}

@@ -10,6 +10,8 @@
  * week is still found), and saves it with `applyEspnScore`
  * (lib/squares/live-sync.ts): the score, then the winners once numbers are
  * locked. ESPN's league comes from the pool's event type, never from the request.
+ * On an NFL playoffs or March Madness pool the row also takes ESPN's team names
+ * in ESPN's order, in the same write as the scores.
  * The save runs as the signed-in commissioner, so the same row-level rules
  * apply as to any score they enter by hand. Nothing is written from the browser.
  *
@@ -89,6 +91,8 @@ export async function POST(request: NextRequest) {
       reverseScoring: grid?.reverse_scoring === true,
       rowNumbers: numbersLocked ? (grid?.row_numbers ?? null) : null,
       colNumbers: numbersLocked ? (grid?.col_numbers ?? null) : null,
+      // NFL playoffs and March Madness take ESPN's names; College Football keeps its own rule
+      takesEspnTeams: perGameEspnSport(ctx.sqPool.event_type) !== null,
     },
     snapshot
   )

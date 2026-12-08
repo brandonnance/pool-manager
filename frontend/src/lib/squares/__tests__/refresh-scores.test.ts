@@ -490,6 +490,44 @@ describe('refreshBowlSeasonScores for an NFL playoffs or March Madness pool', ()
     expect(replaced).toEqual([])
   })
 
+  it('corrects a reversed pair after kickoff in the same write as the scores', async () => {
+    // Typed the other way round from ESPN: Chiefs at home on ESPN, Bills at home here
+    const w = nflWorld([
+      nflGame({ status: 'in_progress', home_team: 'Buffalo Bills', away_team: 'Kansas City Chiefs', home_score: 0, away_score: 0 }),
+    ])
+    const { store, updates, replaced } = fakeStore(w)
+    const d = byId({ '401': snapshot({ status: 'final', homeScore: 21, awayScore: 10, period: 4, clock: '0:00' }) })
+    await refreshBowlSeasonScores(store, 'sq1', d)
+    expect(updates).toHaveLength(1)
+    expect(updates[0].patch).toMatchObject({
+      home_team: 'Kansas City Chiefs',
+      home_score: 21,
+      away_team: 'Buffalo Bills',
+      away_score: 10,
+    })
+    // The winning square is the Chiefs' digit (1) on the rows, the Bills' (0) on the columns
+    expect(replaced[0].winners[0]).toMatchObject({ square_id: 'sq-1-0', win_type: 'normal' })
+  })
+
+  it('resets the names to ESPN\'s order before kickoff, and writes no score or status', async () => {
+    const w = nflWorld([
+      nflGame({ game_time: '2026-12-19T18:04:00.000Z', home_team: 'Bills', away_team: 'Chiefs' }),
+    ])
+    const { store, updates } = fakeStore(w)
+    const d = byId({ '401': snapshot({ status: 'scheduled', homeScore: null, awayScore: null, period: null, clock: null }) })
+    await refreshBowlSeasonScores(store, 'sq1', d)
+    expect(updates).toEqual([{ id: 'g1', patch: { home_team: 'Kansas City Chiefs', away_team: 'Buffalo Bills' } }])
+    expect(w.games[0].status).toBe('scheduled')
+  })
+
+  it('keeps the typed names while ESPN still lists a side as TBD', async () => {
+    const w = nflWorld([nflGame({ game_time: '2026-12-19T18:04:00.000Z', home_team: 'Bills', away_team: 'Chiefs' })])
+    const { store, updates } = fakeStore(w)
+    const d = byId({ '401': snapshot({ awayTeam: 'TBD', status: 'scheduled', homeScore: null, awayScore: null, period: null, clock: null }) })
+    await refreshBowlSeasonScores(store, 'sq1', d)
+    expect(updates).toEqual([])
+  })
+
   it('still updates the other games when ESPN fails or does not know one', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const w = nflWorld([

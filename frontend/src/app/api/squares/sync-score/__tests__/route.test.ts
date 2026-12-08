@@ -254,9 +254,33 @@ describe('POST /api/squares/sync-score: saving the score', () => {
     expect(gameUpdate()?.status).toBe('in_progress')
   })
 
-  it('writes nothing when ESPN says the game has not started', async () => {
+  it('writes only ESPN\'s teams when ESPN says the game has not started', async () => {
     espnReplies(liveNfl('STATUS_SCHEDULED', 0, 0))
     expect(await (await post({ sqGameId: GAME_ID })).json()).toMatchObject({ success: true, status: 'scheduled' })
-    expect(writes).toEqual([])
+    expect(writes).toEqual([
+      { kind: 'update', target: 'sq_games', args: { home_team: 'Los Angeles Rams', away_team: 'Kansas City Chiefs' } },
+    ])
+  })
+
+  it('corrects teams typed the other way round in the same write as the scores', async () => {
+    tables.sq_games[0] = { ...tables.sq_games[0], home_team: 'Kansas City Chiefs', away_team: 'Los Angeles Rams' }
+    espnReplies(nflFinal)
+    await post({ sqGameId: GAME_ID })
+    expect(writes.filter((w) => w.kind === 'update')).toHaveLength(1)
+    expect(gameUpdate()).toMatchObject({
+      home_team: 'Los Angeles Rams',
+      home_score: 10,
+      away_team: 'Kansas City Chiefs',
+      away_score: 17,
+    })
+  })
+
+  it('leaves a College Football game\'s names to its own refresh', async () => {
+    tables.sq_pools[0].event_type = 'custom'
+    espnReplies(nflFinal)
+    await post({ sqGameId: GAME_ID })
+    expect(gameUpdate()).toMatchObject({ home_score: 10, away_score: 17 })
+    expect(gameUpdate()).not.toHaveProperty('home_team')
+    expect(gameUpdate()).not.toHaveProperty('away_team')
   })
 })

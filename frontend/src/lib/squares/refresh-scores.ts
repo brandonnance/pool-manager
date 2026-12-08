@@ -173,8 +173,9 @@ export async function refreshBowlSeasonScores(
 }
 
 /**
- * Read each due game from ESPN by its id and save what changed. One game ESPN
- * fails on, or does not know, is skipped; the rest still update.
+ * Read each due game from ESPN by its id and save what changed, ESPN's team
+ * names in ESPN's order included (`espnScorePatch`). One game ESPN fails on, or
+ * does not know, is skipped; the rest still update.
  */
 async function refreshGamesById(
   store: ScoreStore,
@@ -193,7 +194,7 @@ async function refreshGamesById(
       failed = true
       continue
     }
-    const patch = changedFields(row, espnScorePatch(reply.value, Boolean(row.pays_halftime)))
+    const patch = changedFields(row, espnScorePatch(reply.value, Boolean(row.pays_halftime), true))
     if (!patch) continue
     await store.updateGame(row.id, patch)
     updated.set(row.id, patch)

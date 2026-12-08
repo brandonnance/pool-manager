@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { applyEspnScore } from '../live-sync'
+import { applyEspnScore, espnScorePatch } from '../live-sync'
 import { mapEspnSummary, type EspnGameSnapshot } from '../espn-game'
 import { liveNflReply } from './fixtures/espn-summary-live'
 
@@ -47,6 +47,7 @@ const game = {
   reverseScoring: true,
   rowNumbers: digits,
   colNumbers: digits,
+  takesEspnTeams: true,
 }
 
 const score: EspnGameSnapshot = {
@@ -152,7 +153,7 @@ describe('applyEspnScore', () => {
     expect(result.error).toMatch(/failed/)
   })
 
-  it('never moves a game back to scheduled: a scheduled reply from ESPN writes nothing', async () => {
+  it('never moves a game back to scheduled: a scheduled reply writes only ESPN\'s teams', async () => {
     const { client, steps } = fakeSupabase()
     const result = await applyEspnScore(client, game, {
       ...score,
@@ -163,7 +164,30 @@ describe('applyEspnScore', () => {
       clock: null,
     })
     expect(result).toEqual({ error: null, final: false })
+    expect(gameUpdate(steps)).toEqual({ home_team: 'Home', away_team: 'Away' })
+    expect(steps.some((s) => s.kind === 'rpc')).toBe(false)
+  })
+
+  it('a scheduled reply that names a side TBD writes nothing', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, game, {
+      ...score,
+      awayTeam: 'TBD',
+      status: 'scheduled',
+      homeScore: null,
+      awayScore: null,
+      period: null,
+      clock: null,
+    })
     expect(steps.some((s) => s.kind === 'update')).toBe(false)
+  })
+
+  it('on a pool that keeps its own names (College Football) writes no team names', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, { ...game, takesEspnTeams: false }, score)
+    expect(gameUpdate(steps)).toMatchObject({ home_score: 14, away_score: 7 })
+    expect(gameUpdate(steps)).not.toHaveProperty('home_team')
+    expect(gameUpdate(steps)).not.toHaveProperty('away_team')
   })
 
   it('saves the score but no winner while numbers are not locked', async () => {
@@ -229,5 +253,40 @@ describe('an ESPN reply run through applyEspnScore on a game that pays halftime'
     const { client, steps } = fakeSupabase()
     await applyEspnScore(client, halftimeGame, espnReply('STATUS_END_PERIOD', 1, 1))
     expect(gameUpdate(steps).status).toBe('in_progress')
+  })
+})
+
+// A linked NFL playoffs or March Madness game takes ESPN's teams in ESPN's order
+// on every ESPN write, so a score is never saved under the other team's name
+describe('espnScorePatch: the teams', () => {
+  const sb = { ...score, homeTeam: 'Kansas City Chiefs', awayTeam: 'Buffalo Bills', homeScore: 21, awayScore: 10 }
+
+  it('after kickoff writes ESPN\'s names and ESPN\'s scores together, home score under the home name', () => {
+    expect(espnScorePatch(sb, false, true)).toMatchObject({
+      home_team: 'Kansas City Chiefs',
+      home_score: 21,
+      away_team: 'Buffalo Bills',
+      away_score: 10,
+    })
+  })
+
+  it('before kickoff writes only the names', () => {
+    expect(espnScorePatch({ ...sb, status: 'scheduled', homeScore: null, awayScore: null }, false, true)).toEqual({
+      home_team: 'Kansas City Chiefs',
+      away_team: 'Buffalo Bills',
+    })
+  })
+
+  it('keeps the row\'s names while ESPN lists a side as TBD', () => {
+    const patch = espnScorePatch({ ...sb, homeTeam: 'TBD' }, false, true)
+    expect(patch).toMatchObject({ home_score: 21, away_score: 10 })
+    expect(patch).not.toHaveProperty('home_team')
+    expect(patch).not.toHaveProperty('away_team')
+    expect(espnScorePatch({ ...sb, awayTeam: 'TBD', status: 'scheduled', homeScore: null, awayScore: null }, false, true)).toBeNull()
+  })
+
+  it('writes no names when told not to', () => {
+    expect(espnScorePatch(sb, false, false)).not.toHaveProperty('home_team')
+    expect(espnScorePatch({ ...sb, status: 'scheduled' }, false, false)).toBeNull()
   })
 })

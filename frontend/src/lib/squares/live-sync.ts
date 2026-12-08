@@ -4,9 +4,15 @@
  * game row; the page-view refresh (refresh-scores.ts) and the commissioner's
  * `Sync now` (`applyEspnScore`, through POST /api/squares/sync-score) both use it.
  *
- * A reply that says the game has not started writes nothing, so a live game is
- * never moved back to scheduled. The halftime score counts only once the half
- * is over (halftime, a later period, or final), never a running second-quarter score.
+ * A linked NFL playoffs or March Madness game takes ESPN's two team names in
+ * ESPN's order on every write, before or after kickoff, whenever ESPN names both
+ * (`espnTeams`), so a score is never saved under the other team's name. College
+ * Football keeps its own rule (`planScoreRefresh` in bowl-season.ts).
+ *
+ * A reply that says the game has not started writes no score or status (only
+ * the names), so a live game is never moved back to scheduled. The halftime
+ * score counts only once the half is over (halftime, a later period, or final),
+ * never a running second-quarter score.
  *
  * `applyEspnScore` saves winners BEFORE the game is marked final. If they do
  * not save, the game stays in progress and the caller is told, so the next
@@ -16,6 +22,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import type { GamePatch } from './bowl-season'
 import type { EspnGameSnapshot } from './espn-game'
+import { TBD_TEAM } from './espn-competition'
 import { computeGameWinners, countingScores, sameWinners } from './game-winners'
 import { replaceGameWinners } from './winners'
 
@@ -27,18 +34,39 @@ export interface LiveSyncGame {
   /** Null (or not ten digits) until numbers are locked: the score saves, no winner does */
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  /** NFL playoffs and March Madness: the row takes ESPN's team names (see `espnTeams`) */
+  takesEspnTeams: boolean
 }
 
 /**
- * What one ESPN reply writes to a game row; null when it writes nothing (the
- * game has not started, or is postponed or canceled). The halftime score is
- * kept only on a game that pays halftime and only once the half is over; a
- * period score ESPN does not give yet is left as it is, never blanked.
+ * ESPN's home and away names for a game row, in ESPN's order; null while ESPN
+ * lists either side as TBD (the row's names are kept then).
  */
-export function espnScorePatch(score: EspnGameSnapshot, paysHalftime: boolean): GamePatch | null {
-  if (score.status === 'scheduled') return null
+export function espnTeams(score: Pick<EspnGameSnapshot, 'homeTeam' | 'awayTeam'>): {
+  home_team: string
+  away_team: string
+} | null {
+  if (score.homeTeam === TBD_TEAM || score.awayTeam === TBD_TEAM) return null
+  return { home_team: score.homeTeam, away_team: score.awayTeam }
+}
+
+/**
+ * What one ESPN reply writes to a game row; null when it writes nothing. With
+ * `takeTeams`, ESPN's names come first (`espnTeams`). A game that has not
+ * started (or is postponed or canceled) gets no score or status. The halftime
+ * score is kept only on a game that pays halftime and only once the half is
+ * over; a period score ESPN does not give yet is left as it is, never blanked.
+ */
+export function espnScorePatch(
+  score: EspnGameSnapshot,
+  paysHalftime: boolean,
+  takeTeams: boolean
+): GamePatch | null {
+  const teams = takeTeams ? espnTeams(score) : null
+  if (score.status === 'scheduled') return teams ? { ...teams } : null
 
   const patch: GamePatch = {
+    ...teams,
     status: score.status,
     home_score: score.homeScore,
     away_score: score.awayScore,
@@ -66,8 +94,8 @@ export async function applyEspnScore(
   game: LiveSyncGame,
   score: EspnGameSnapshot
 ): Promise<{ error: string | null; final: boolean }> {
-  const updates = espnScorePatch(score, game.paysHalftime)
-  // Not started (or postponed): nothing to save, and a live game stays live
+  const updates = espnScorePatch(score, game.paysHalftime, game.takesEspnTeams)
+  // Nothing to save (not started, no names to take), and a live game stays live
   if (!updates) return { error: null, final: false }
 
   // Which scores have decided a winner: halftime once the half is in (on a game
