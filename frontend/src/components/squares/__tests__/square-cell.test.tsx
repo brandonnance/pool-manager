@@ -214,6 +214,7 @@ describe('SquareCell', () => {
       'conference',
       'super_bowl',
       'super_bowl_halftime',
+      'cfp_final_halftime',
       'single_game',
       'score_change_forward',
       'score_change_reverse',
@@ -246,6 +247,18 @@ describe('SquareCell', () => {
       )
 
       expect(screen.getByRole('button')).toHaveTextContent('Winner')
+    })
+
+    it('draws the championship halftime winner as a highlight, not as the circled champion', () => {
+      render(<SquareCell {...defaultProps} participantName="Half" winningRound="cfp_final_halftime" />)
+      const button = screen.getByRole('button')
+      expect(button).toHaveAttribute('data-mark', 'forward')
+      expect(button).not.toHaveAttribute('data-final')
+    })
+
+    it('still circles the championship winner', () => {
+      render(<SquareCell {...defaultProps} participantName="Champ" winningRound="cfp_final" />)
+      expect(screen.getByRole('button')).toHaveAttribute('data-final', 'true')
     })
 
     it('splits the square diagonally for score_change_both', () => {

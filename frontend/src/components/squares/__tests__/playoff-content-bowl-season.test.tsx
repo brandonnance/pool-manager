@@ -71,6 +71,7 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
     )
     expect(screen.getByText('College Football Postseason')).toBeInTheDocument()
     expect(screen.getByText('Championship (circled)')).toBeInTheDocument()
+    expect(screen.getByText('Championship half')).toBeInTheDocument()
     expect(screen.queryByText('Bowl game')).not.toBeInTheDocument()
     expect(screen.queryByText('Wild card')).not.toBeInTheDocument()
   })
@@ -124,6 +125,7 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
     )
     expect(screen.getByText('Bowl Season')).toBeInTheDocument()
     expect(screen.getByText('Bowl game')).toBeInTheDocument()
+    expect(screen.queryByText('Championship half')).not.toBeInTheDocument()
   })
 
   it('shows all 100 squares open for assigning', () => {

@@ -29,7 +29,8 @@ export const ROUND_HIERARCHY: Record<string, number> = {
   cfp_r1: 2,
   cfp_qf: 3,
   cfp_sf: 4,
-  cfp_final: 5,
+  cfp_final_halftime: 5,
+  cfp_final: 6,
   // Single game
   single_game: 1,
   // Score change mode
@@ -57,7 +58,7 @@ export const ROUND_HIERARCHY: Record<string, number> = {
 /**
  * The grid color a win belongs to. A win takes its game's round, except that a
  * halftime win gets the round's own halftime color where one exists (today only
- * the Super Bowl's). Bowl-season games pay halftime per game and keep one color.
+ * the Super Bowl's and the College Football championship's). Bowl-season games pay halftime per game and keep one color.
  */
 export function winningRoundFor(gameRound: string, winType: string): WinningRound {
   const isHalftime = winType === 'halftime' || winType === 'halftime_reverse'

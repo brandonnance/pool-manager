@@ -224,7 +224,13 @@ describe('bowl season (event_type custom)', () => {
     expect(roundHierarchy.cfp_r1).toBe(2)
     expect(roundHierarchy.cfp_qf).toBe(3)
     expect(roundHierarchy.cfp_sf).toBe(4)
-    expect(roundHierarchy.cfp_final).toBe(5)
+    expect(roundHierarchy.cfp_final_halftime).toBe(5)
+    expect(roundHierarchy.cfp_final).toBe(6)
+  })
+
+  it('counts and abbreviates a championship halftime win just before the title', () => {
+    expect(getRoundConfig('custom').roundAbbrevs.cfp_final_halftime).toBe('FH')
+    expect(formatRoundWins('custom', { cfp_final_halftime: 1, cfp_final: 1, cfp_sf: 1 })).toBe('1SF, 1FH, 1F')
   })
 
   it('formats wins by round in order', () => {

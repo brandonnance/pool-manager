@@ -26,6 +26,7 @@ export type WinningRound =
   | 'cfp_qf'
   | 'cfp_sf'
   | 'cfp_final'
+  | 'cfp_final_halftime'
   | 'score_change_forward'
   | 'score_change_reverse'
   | 'score_change_both'

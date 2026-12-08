@@ -491,6 +491,37 @@ describe('buildWinningRoundsMap', () => {
     ).toBe('cfp_sf')
   })
 
+  it('colors a championship halftime win with the championship halftime round, not the title', () => {
+    const bowlGames: Game[] = [
+      { id: 'f', round: 'cfp_final', home_score: 27, away_score: 21, status: 'in_progress' },
+    ]
+    expect(
+      buildWinningRoundsMap([winner({ sq_game_id: 'f', win_type: 'halftime' })], bowlGames).get('sq-1')
+    ).toBe('cfp_final_halftime')
+    expect(
+      buildWinningRoundsMap([winner({ sq_game_id: 'f', win_type: 'halftime_reverse' })], bowlGames).get('sq-1')
+    ).toBe('cfp_final_halftime')
+  })
+
+  it('lets the championship final outrank its halftime on the same square', () => {
+    const bowlGames: Game[] = [
+      { id: 'f', round: 'cfp_final', home_score: 27, away_score: 21, status: 'final' },
+    ]
+    const result = buildWinningRoundsMap(
+      [
+        winner({ id: 'w1', sq_game_id: 'f', win_type: 'halftime' }),
+        winner({ id: 'w2', sq_game_id: 'f', win_type: 'normal' }),
+      ],
+      bowlGames
+    )
+    expect(result.get('sq-1')).toBe('cfp_final')
+  })
+
+  it('ranks the championship halftime above the semifinal and below the title', () => {
+    expect(ROUND_HIERARCHY.cfp_final_halftime).toBeGreaterThan(ROUND_HIERARCHY.cfp_sf)
+    expect(ROUND_HIERARCHY.cfp_final_halftime).toBeLessThan(ROUND_HIERARCHY.cfp_final)
+  })
+
   it('shows the highest bowl-season round a square has won', () => {
     const bowlGames: Game[] = [
       { id: 'b1', round: 'cfb_bowl', home_score: 20, away_score: 17, status: 'final' },
@@ -576,9 +607,15 @@ describe('winningRoundFor', () => {
     expect(winningRoundFor('super_bowl', 'halftime_reverse')).toBe('super_bowl_halftime')
   })
 
+  it('gives the College Football championship its own halftime round', () => {
+    expect(winningRoundFor('cfp_final', 'halftime')).toBe('cfp_final_halftime')
+    expect(winningRoundFor('cfp_final', 'halftime_reverse')).toBe('cfp_final_halftime')
+    expect(winningRoundFor('cfp_final', 'normal')).toBe('cfp_final')
+    expect(winningRoundFor('cfp_sf', 'halftime')).toBe('cfp_sf')
+  })
+
   it('keeps one color per round for every other game that pays halftime', () => {
     expect(winningRoundFor('cfb_bowl', 'halftime')).toBe('cfb_bowl')
-    expect(winningRoundFor('cfp_final', 'halftime_reverse')).toBe('cfp_final')
     expect(winningRoundFor('wild_card', 'halftime')).toBe('wild_card')
   })
 })
