@@ -18,8 +18,10 @@
  * apply as to any score they enter by hand. Nothing is written from the browser.
  *
  * ESPN is given 8 seconds. Between-period, delayed and halftime statuses are in
- * progress, a reply that says the game has not started writes nothing, and a
- * period's score counts only once the game is past that period (lib/squares/espn-game.ts).
+ * progress. A reply that says the game has not started writes only ESPN's team
+ * names and kickoff time: no score and no status, so a live game is never moved
+ * back to scheduled. A period's score counts only once the game is past that
+ * period (lib/squares/espn-competition.ts).
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchEspnGameById, type EspnGameSnapshot } from '@/lib/squares/espn-game'
@@ -30,7 +32,10 @@ import { createClient } from '@/lib/supabase/server'
 
 export interface SyncScoreResponse {
   success: true
-  /** ESPN's status for the game: 'scheduled' means nothing was saved */
+  /**
+   * ESPN's status for the game: 'scheduled' means only ESPN's names and kickoff
+   * time were saved, no score or status
+   */
   status: EspnGameSnapshot['status']
   final: boolean
   lastUpdated: string

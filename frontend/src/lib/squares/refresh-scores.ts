@@ -17,9 +17,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database, Json } from '@/types/database'
 import {
   SCORE_REFRESH_INTERVAL_MS,
-  isLiveOrDue,
   needsEspnRefresh,
+  perGameRefreshDue,
   planScoreRefresh,
+  sameInstant,
   teamFillDue,
   type BowlGameRow,
   type GamePatch,
@@ -113,10 +114,14 @@ export async function refreshBowlSeasonScores(
   let games = await store.getGames(sqPoolId)
   const numbersReady =
     pool.numbers_locked && pool.row_numbers?.length === 10 && pool.col_numbers?.length === 10
-  // ESPN is asked when a linked game is live or due. College Football also asks
+  // ESPN is asked when a linked game is live or due. A linked NFL playoffs or March
+  // Madness game with no kickoff time, or still scheduled well past it, is asked
+  // about once per half hour (`perGameRefreshDue`). College Football also asks
   // about every half hour while a playoff slot is still TBD, so teams fill in as
   // earlier rounds finish, and for a finished game still missing its halftime score.
-  const dueGames = perGameSport ? games.filter((g) => isLiveOrDue(g, now)) : []
+  const dueGames = perGameSport
+    ? games.filter((g) => perGameRefreshDue(g, pool.scores_synced_at, now))
+    : []
   const espnDue = perGameSport
     ? dueGames.length > 0
     : needsEspnRefresh(games, now) || teamFillDue(games, pool.scores_synced_at, now)
@@ -202,11 +207,15 @@ async function refreshGamesById(
   return { updated, failed }
 }
 
-/** The part of a patch that differs from the row; null when nothing does. */
+/** The part of a patch that differs from the row (a kickoff time by instant); null when nothing does. */
 function changedFields(row: BowlGameRow, patch: GamePatch | null): GamePatch | null {
   if (!patch) return null
   const changed = Object.fromEntries(
-    Object.entries(patch).filter(([key, value]) => row[key as keyof BowlGameRow] !== value)
+    Object.entries(patch).filter(([key, value]) =>
+      key === 'game_time'
+        ? !sameInstant(row.game_time, value as string | null)
+        : row[key as keyof BowlGameRow] !== value
+    )
   ) as GamePatch
   return Object.keys(changed).length > 0 ? changed : null
 }

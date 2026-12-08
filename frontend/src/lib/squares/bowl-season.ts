@@ -215,7 +215,8 @@ export function planGameLoad(
   return plan
 }
 
-function sameInstant(a: string | null, b: string | null): boolean {
+/** Whether two stored times are the same instant, however each is written; two nulls are. */
+export function sameInstant(a: string | null, b: string | null): boolean {
   if (a === null || b === null) return a === b
   return new Date(a).getTime() === new Date(b).getTime()
 }
@@ -258,6 +259,46 @@ export function isLiveOrDue(
 export const TEAM_FILL_INTERVAL_MS = 30 * 60 * 1000
 
 /**
+ * Whether this is the first refresh in a new half-hour slot of the clock since
+ * the pool's sync stamp (or the pool was never synced). Slots rather than "30
+ * minutes since the last one" because the pool's one sync stamp is also moved
+ * by refreshes that never call ESPN, or that call it about other games.
+ */
+function slowSlotDue(lastSyncedAt: string | null, now: Date): boolean {
+  if (!lastSyncedAt) return true
+  const slot = (ms: number) => Math.floor(ms / TEAM_FILL_INTERVAL_MS)
+  return slot(now.getTime()) > slot(new Date(lastSyncedAt).getTime())
+}
+
+/** How long past its kickoff a game ESPN still calls scheduled is asked about every minute. */
+const OVERDUE_KICKOFF_MS = 30 * 60 * 1000
+
+/**
+ * NFL playoffs and March Madness: whether a view of the pool should ask ESPN
+ * about this one linked, included game that is not final.
+ * - Every minute: in progress, or its kickoff is from five minutes ahead to 30
+ *   minutes past.
+ * - Once per half-hour slot (as `teamFillDue`): no kickoff time known yet (rows
+ *   linked before the link wrote one), or ESPN still calls it scheduled more than
+ *   30 minutes past its kickoff (postponed or delayed). The reply writes ESPN's
+ *   kickoff time, so such a game moves to the every-minute rule once ESPN has one.
+ * College Football uses `needsEspnRefresh` and `teamFillDue` instead.
+ */
+export function perGameRefreshDue(
+  game: Pick<BowlGameRow, 'espn_game_id' | 'included' | 'status' | 'game_time'>,
+  lastSyncedAt: string | null,
+  now: Date = new Date()
+): boolean {
+  if (!game.espn_game_id || !isIncluded(game) || game.status === 'final') return false
+  if (game.status === 'in_progress') return true
+  const kickoff = game.game_time === null ? NaN : new Date(game.game_time).getTime()
+  if (Number.isNaN(kickoff)) return slowSlotDue(lastSyncedAt, now)
+  if (kickoff - PREGAME_WINDOW_MS > now.getTime()) return false
+  if (now.getTime() - kickoff > OVERDUE_KICKOFF_MS) return slowSlotDue(lastSyncedAt, now)
+  return true
+}
+
+/**
  * Whether a view of the pool should ask ESPN for teams it does not know yet,
  * so playoff slots fill in as rounds finish without the commissioner pressing
  * anything. Due once per half-hour slot of the clock: the first refresh in a
@@ -269,10 +310,7 @@ export function teamFillDue(games: BowlGameRow[], lastSyncedAt: string | null, n
   const waiting = games.some(
     (g) => Boolean(g.espn_game_id) && isIncluded(g) && (g.status ?? 'scheduled') === 'scheduled' && hasTbdTeam(g)
   )
-  if (!waiting) return false
-  if (!lastSyncedAt) return true
-  const slot = (ms: number) => Math.floor(ms / TEAM_FILL_INTERVAL_MS)
-  return slot(now.getTime()) > slot(new Date(lastSyncedAt).getTime())
+  return waiting && slowSlotDue(lastSyncedAt, now)
 }
 
 /**

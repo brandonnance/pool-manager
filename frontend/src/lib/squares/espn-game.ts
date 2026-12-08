@@ -38,6 +38,8 @@ const TEAM_NAME_STYLE: Record<EspnSport, TeamNameStyle> = {
 
 export interface EspnGameSnapshot extends CompetitionCore {
   espnGameId: string
+  /** ESPN's kickoff time as an ISO instant (`header.competitions[0].date`); null when ESPN sends none */
+  gameTime: string | null
 }
 
 export function espnSummaryUrl(sport: EspnSport, espnGameId: string): string {
@@ -62,7 +64,7 @@ export async function fetchEspnGameById(sport: EspnSport, espnGameId: string): P
 
 /**
  * Map an ESPN summary reply (`header.competitions[0]`) to one game, its teams
- * named in the league's style; null if it holds no game.
+ * named in the league's style, with its kickoff time; null if it holds no game.
  */
 export function mapEspnSummary(body: unknown, sport: EspnSport): EspnGameSnapshot | null {
   if (!isRecord(body) || !isRecord(body.header)) return null
@@ -72,5 +74,11 @@ export function mapEspnSummary(body: unknown, sport: EspnSport): EspnGameSnapsho
   if (!id) return null
   // A final summary carries no period, so the periods listed stand in
   const core = mapCompetition(comp, { teamName: TEAM_NAME_STYLE[sport], periodFromLineScores: true })
-  return core ? { espnGameId: id, ...core } : null
+  return core ? { espnGameId: id, ...core, gameTime: kickoffTime(comp) } : null
+}
+
+/** The competition's kickoff time as an ISO instant; null when it has no usable date. */
+function kickoffTime(comp: unknown): string | null {
+  const date = new Date(isRecord(comp) ? (str(comp.date) ?? '') : '')
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }

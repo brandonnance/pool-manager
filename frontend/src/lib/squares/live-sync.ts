@@ -10,7 +10,8 @@
  * Football keeps its own rule (`planScoreRefresh` in bowl-season.ts).
  *
  * A reply that says the game has not started writes no score or status (only
- * the names), so a live game is never moved back to scheduled. The halftime
+ * the names and ESPN's kickoff time, since kickoffs move), so a live game is
+ * never moved back to scheduled. The halftime
  * score counts only once the half is over (halftime, a later period, or final),
  * never a running second-quarter score.
  *
@@ -53,9 +54,10 @@ export function espnTeams(score: Pick<EspnGameSnapshot, 'homeTeam' | 'awayTeam'>
 /**
  * What one ESPN reply writes to a game row; null when it writes nothing. With
  * `takeTeams`, ESPN's names come first (`espnTeams`). A game that has not
- * started (or is postponed or canceled) gets no score or status. The halftime
- * score is kept only on a game that pays halftime and only once the half is
- * over; a period score ESPN does not give yet is left as it is, never blanked.
+ * started (or is postponed or canceled) gets no score or status, only ESPN's
+ * kickoff time (never a null one, so a stored time is never cleared). The
+ * halftime score is kept only on a game that pays halftime and only once the
+ * half is over; a period score ESPN does not give yet is left as it is, never blanked.
  */
 export function espnScorePatch(
   score: EspnGameSnapshot,
@@ -63,7 +65,10 @@ export function espnScorePatch(
   takeTeams: boolean
 ): GamePatch | null {
   const teams = takeTeams ? espnTeams(score) : null
-  if (score.status === 'scheduled') return teams ? { ...teams } : null
+  if (score.status === 'scheduled') {
+    const patch: GamePatch = { ...teams, ...(score.gameTime ? { game_time: score.gameTime } : {}) }
+    return Object.keys(patch).length > 0 ? patch : null
+  }
 
   const patch: GamePatch = {
     ...teams,

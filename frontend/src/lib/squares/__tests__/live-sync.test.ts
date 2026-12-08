@@ -67,6 +67,7 @@ const score: EspnGameSnapshot = {
   q3AwayScore: null,
   period: 2,
   clock: '4:12',
+  gameTime: null,
 }
 
 const winnersWritten = (steps: Step[]) =>
@@ -283,6 +284,25 @@ describe('espnScorePatch: the teams', () => {
     expect(patch).not.toHaveProperty('home_team')
     expect(patch).not.toHaveProperty('away_team')
     expect(espnScorePatch({ ...sb, awayTeam: 'TBD', status: 'scheduled', homeScore: null, awayScore: null }, false, true)).toBeNull()
+  })
+
+  it('before kickoff also writes ESPN\'s kickoff time, since kickoffs move', () => {
+    const scheduled = { ...sb, status: 'scheduled' as const, homeScore: null, awayScore: null }
+    expect(espnScorePatch({ ...scheduled, gameTime: '2027-01-10T21:30:00.000Z' }, false, true)).toEqual({
+      home_team: 'Kansas City Chiefs',
+      away_team: 'Buffalo Bills',
+      game_time: '2027-01-10T21:30:00.000Z',
+    })
+    // Even while ESPN lists a side as TBD
+    expect(espnScorePatch({ ...scheduled, awayTeam: 'TBD', gameTime: '2027-01-10T21:30:00.000Z' }, false, true)).toEqual({
+      game_time: '2027-01-10T21:30:00.000Z',
+    })
+  })
+
+  it('never clears a kickoff time, and leaves it alone once the game has started', () => {
+    expect(espnScorePatch({ ...sb, status: 'scheduled', homeScore: null, awayScore: null, gameTime: null }, false, true))
+      .not.toHaveProperty('game_time')
+    expect(espnScorePatch({ ...sb, gameTime: '2027-01-10T21:30:00.000Z' }, false, true)).not.toHaveProperty('game_time')
   })
 
   it('writes no names when told not to', () => {

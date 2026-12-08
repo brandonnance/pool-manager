@@ -337,6 +337,7 @@ function snapshot(over: Partial<EspnGameSnapshot> = {}): EspnGameSnapshot {
     isHalftime: false,
     period: 2,
     clock: '4:12',
+    gameTime: null,
     ...over,
   }
 }
@@ -557,6 +558,107 @@ describe('refreshBowlSeasonScores for an NFL playoffs or March Madness pool', ()
     const result = await refreshBowlSeasonScores(store, 'sq1', d)
     expect(result).toMatchObject({ reason: 'espn_failed', gamesUpdated: 1 })
     expect(updates.map((u) => u.id)).toEqual(['c'])
+    vi.restoreAllMocks()
+  })
+})
+
+// A linked game with no kickoff time (NFL playoff rows are created without one),
+// or one ESPN still calls scheduled well past its kickoff, is asked about once per
+// half-hour slot of the clock (keyed on the pool's sync stamp, as `teamFillDue` is)
+describe('refreshBowlSeasonScores: kickoff times for linked NFL playoffs and March Madness games', () => {
+  const scheduledReply = (over: Partial<EspnGameSnapshot> = {}) =>
+    snapshot({ status: 'scheduled', homeScore: null, awayScore: null, q1HomeScore: null, q1AwayScore: null, period: null, clock: null, ...over })
+  const at = (iso: string) => () => new Date(iso)
+
+  it('an NFL row created with no kickoff time takes ESPN\'s, then refreshes at kickoff with no Sync now', async () => {
+    // As create-pool-button creates it: no kickoff time; then linked to ESPN
+    const w = nflWorld([nflGame({ game_time: null })])
+    const { store, updates } = fakeStore(w)
+    const kickoff = '2026-12-19T21:30:00.000Z'
+
+    const first = byId({ '401': scheduledReply({ gameTime: kickoff }) })
+    expect(await refreshBowlSeasonScores(store, 'sq1', first)).toMatchObject({ reason: 'ok', gamesUpdated: 1 })
+    expect(updates).toEqual([{ id: 'g1', patch: { game_time: kickoff } }])
+    w.pool = { ...w.pool!, scores_synced_at: NOW.toISOString() }
+
+    // An hour before kickoff, in the same half-hour slot: nothing due
+    const before = byId({})
+    expect(await refreshBowlSeasonScores(store, 'sq1', { ...before, now: at('2026-12-19T18:20:00Z') })).toMatchObject({
+      reason: 'nothing_due',
+    })
+    expect(before.fetchGameById).not.toHaveBeenCalled()
+
+    // At kickoff a page view picks the game up by itself
+    const live = byId({ '401': snapshot({ homeScore: 7, awayScore: 0, period: 1, clock: '9:00', q1HomeScore: null, q1AwayScore: null }) })
+    w.pool = { ...w.pool!, scores_synced_at: '2026-12-19T21:29:00.000Z' }
+    await refreshBowlSeasonScores(store, 'sq1', { ...live, now: at('2026-12-19T21:30:30Z') })
+    expect(live.fetchGameById).toHaveBeenCalledWith('nfl', '401')
+    expect(w.games[0]).toMatchObject({ status: 'in_progress', home_score: 7, away_score: 0 })
+  })
+
+  it('a linked row with no kickoff time is asked about once per half hour: not every minute, and not never', async () => {
+    const run = async (lastSynced: string | null, games = [nflGame({ game_time: null })]) => {
+      const w = nflWorld(games)
+      w.pool = { ...w.pool!, numbers_locked: false, scores_synced_at: lastSynced }
+      const d = byId({ '401': scheduledReply(), '402': snapshot({ espnGameId: '402' }) })
+      const result = await refreshBowlSeasonScores(fakeStore(w).store, 'sq1', d)
+      return { reason: result.reason, asked: d.fetchGameById.mock.calls.map((c) => c[1]) }
+    }
+    // NOW is 18:00:00Z: never synced, or last synced in the half hour before, asks
+    expect(await run(null)).toEqual({ reason: 'ok', asked: ['401'] })
+    expect(await run('2026-12-19T17:59:00.000Z')).toEqual({ reason: 'ok', asked: ['401'] })
+    // Synced in this half hour already: not asked again
+    expect(await run('2026-12-19T18:00:00.000Z')).toEqual({ reason: 'nothing_due', asked: [] })
+    // Another game live every minute does not drag it along
+    const withLive = [nflGame({ game_time: null }), nflGame({ id: 'g2', espn_game_id: '402', status: 'in_progress' })]
+    expect(await run('2026-12-19T18:00:00.000Z', withLive)).toEqual({ reason: 'ok', asked: ['402'] })
+  })
+
+  it('a game ESPN still calls scheduled 45 minutes after its kickoff is asked about on the half hour only', async () => {
+    const run = async (gameTime: string, lastSynced: string) => {
+      const w = nflWorld([nflGame({ game_time: gameTime })])
+      w.pool = { ...w.pool!, numbers_locked: false, scores_synced_at: lastSynced }
+      const d = byId({ '401': scheduledReply({ gameTime }) })
+      const result = await refreshBowlSeasonScores(fakeStore(w).store, 'sq1', d)
+      return { reason: result.reason, calls: d.fetchGameById.mock.calls.length }
+    }
+    // Postponed or delayed: 45 minutes past kickoff
+    expect(await run('2026-12-19T17:15:00.000Z', '2026-12-19T17:59:00.000Z')).toEqual({ reason: 'ok', calls: 1 })
+    expect(await run('2026-12-19T17:15:00.000Z', '2026-12-19T18:00:00.000Z')).toEqual({ reason: 'nothing_due', calls: 0 })
+    // 20 minutes past kickoff it is still asked about every minute
+    expect(await run('2026-12-19T17:40:00.000Z', '2026-12-19T18:00:00.000Z')).toEqual({ reason: 'ok', calls: 1 })
+  })
+
+  it('a scheduled reply with a new kickoff time moves the game; the same instant written another way does not', async () => {
+    const moved = nflWorld([nflGame({ game_time: '2026-12-19T18:04:00+00:00' })])
+    const a = fakeStore(moved)
+    await refreshBowlSeasonScores(a.store, 'sq1', byId({ '401': scheduledReply({ gameTime: '2026-12-19T19:00:00.000Z' }) }))
+    expect(a.updates).toEqual([{ id: 'g1', patch: { game_time: '2026-12-19T19:00:00.000Z' } }])
+
+    const same = nflWorld([nflGame({ game_time: '2026-12-19T18:04:00+00:00' })])
+    const b = fakeStore(same)
+    await refreshBowlSeasonScores(b.store, 'sq1', byId({ '401': scheduledReply({ gameTime: '2026-12-19T18:04:00.000Z' }) }))
+    expect(b.updates).toEqual([])
+
+    // ESPN sending no time never clears the one the row has
+    const none = nflWorld([nflGame({ game_time: '2026-12-19T18:04:00+00:00' })])
+    const c = fakeStore(none)
+    await refreshBowlSeasonScores(c.store, 'sq1', byId({ '401': scheduledReply({ gameTime: null }) }))
+    expect(c.updates).toEqual([])
+  })
+
+  it('a slow-slot game ESPN does not know is reported as failed only when it is actually asked about', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const run = async (lastSynced: string) => {
+      const w = nflWorld([
+        nflGame({ id: 'unknown', espn_game_id: '409', game_time: null }),
+        nflGame({ id: 'live', espn_game_id: '401', status: 'in_progress' }),
+      ])
+      w.pool = { ...w.pool!, numbers_locked: false, scores_synced_at: lastSynced }
+      return (await refreshBowlSeasonScores(fakeStore(w).store, 'sq1', byId({ '401': snapshot(), '409': null }))).reason
+    }
+    expect(await run('2026-12-19T18:00:00.000Z')).toBe('ok')
+    expect(await run('2026-12-19T17:59:00.000Z')).toBe('espn_failed')
     vi.restoreAllMocks()
   })
 })

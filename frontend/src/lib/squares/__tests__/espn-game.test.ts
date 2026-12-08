@@ -30,7 +30,21 @@ describe('mapEspnSummary', () => {
       // ESPN's final summary carries no period: the periods played stand in
       period: 4,
       clock: null,
+      // ESPN's kickoff time (`header.competitions[0].date`), as an ISO instant
+      gameTime: '2026-12-04T01:15:00.000Z',
     })
+  })
+
+  it('reads the kickoff time, and gives none when ESPN sends no usable date', () => {
+    const scheduled = live({ status: 'STATUS_SCHEDULED', quarters: 0 }) as unknown as {
+      header: { competitions: Array<Record<string, unknown>> }
+    }
+    scheduled.header.competitions[0].date = '2027-01-10T21:30Z'
+    expect(mapEspnSummary(scheduled, 'nfl')?.gameTime).toBe('2027-01-10T21:30:00.000Z')
+    delete scheduled.header.competitions[0].date
+    expect(mapEspnSummary(scheduled, 'nfl')?.gameTime).toBeNull()
+    scheduled.header.competitions[0].date = 'TBD'
+    expect(mapEspnSummary(scheduled, 'nfl')?.gameTime).toBeNull()
   })
 
   it('names NFL teams by nickname and college teams by their full name', () => {

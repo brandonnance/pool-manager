@@ -294,11 +294,15 @@ describe('POST /api/squares/sync-score: saving the score', () => {
     expect(gameUpdate()?.status).toBe('in_progress')
   })
 
-  it('writes only ESPN\'s teams when ESPN says the game has not started', async () => {
+  it('writes only ESPN\'s teams and kickoff time when ESPN says the game has not started', async () => {
     espnReplies(liveNfl('STATUS_SCHEDULED', 0, 0))
     expect(await (await post({ sqGameId: GAME_ID })).json()).toMatchObject({ success: true, status: 'scheduled' })
     expect(writes).toEqual([
-      { kind: 'update', target: 'sq_games', args: { home_team: 'Rams', away_team: 'Chiefs' } },
+      {
+        kind: 'update',
+        target: 'sq_games',
+        args: { home_team: 'Rams', away_team: 'Chiefs', game_time: '2026-12-04T01:15:00.000Z' },
+      },
     ])
   })
 
