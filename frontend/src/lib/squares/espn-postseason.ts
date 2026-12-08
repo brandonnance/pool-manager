@@ -4,7 +4,9 @@
 // (fetchPostseason / mapBowlEvent on the bowl-buster branch). This is the minimum
 // copied from that tested reader, plus the per-period scores squares needs for halftime.
 
-import { mapEspnStatus } from '@/lib/desperation/schedule'
+import { TBD_TEAM, isRecord, mapCompetition, str } from './espn-competition'
+
+export { TBD_TEAM }
 
 export type BowlSeasonRound = 'cfb_bowl' | 'cfp_r1' | 'cfp_qf' | 'cfp_sf' | 'cfp_final'
 
@@ -37,8 +39,6 @@ const BASE = 'https://site.api.espn.com/apis/site/v2/sports/football/college-foo
 /** Give up on ESPN after this long so a slow upstream can't hang a page. */
 const ESPN_TIMEOUT_MS = 8_000
 
-export const TBD_TEAM = 'TBD'
-
 /** The season a bowl game belongs to: January bowls belong to the previous year's season. */
 export function postseasonSeasonYear(now: Date = new Date()): number {
   const year = now.getUTCFullYear()
@@ -63,19 +63,6 @@ export async function fetchPostseason(seasonYear: number): Promise<PostseasonGam
   const body: unknown = await res.json()
   const events = isRecord(body) && Array.isArray(body.events) ? body.events : []
   return events.map(mapPostseasonEvent).filter((g): g is PostseasonGame => g !== null)
-}
-
-type Rec = Record<string, unknown>
-
-function isRecord(v: unknown): v is Rec {
-  return typeof v === 'object' && v !== null && !Array.isArray(v)
-}
-function str(v: unknown): string | null {
-  return typeof v === 'string' && v !== '' ? v : null
-}
-function num(v: unknown): number | null {
-  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
-  return typeof n === 'number' && Number.isFinite(n) ? n : null
 }
 
 function roundOf(headline: string): BowlSeasonRound {
@@ -104,39 +91,13 @@ function nameOf(round: BowlSeasonRound, headline: string): string {
   }
 }
 
-function teamName(competitor: Rec): string {
-  const team = competitor.team
-  if (!isRecord(team)) return TBD_TEAM
-  const id = str(team.id)
-  const abbr = str(team.abbreviation)
-  // Unfilled slots come back as team id "-1"/"-2" with abbreviation "TBD"
-  if (!id || id.startsWith('-') || !abbr || abbr === TBD_TEAM) return TBD_TEAM
-  return str(team.shortDisplayName) ?? str(team.displayName) ?? abbr
-}
-
-/** Points scored in periods 1..through, or null if any of those periods is missing. */
-function cumulative(competitor: Rec, through: number): number | null {
-  const lines = Array.isArray(competitor.linescores) ? competitor.linescores.filter(isRecord) : []
-  let total = 0
-  for (let period = 1; period <= through; period++) {
-    const line = lines.find((l) => num(l.period) === period)
-    const value = line ? num(line.value) : null
-    if (value === null) return null
-    total += value
-  }
-  return total
-}
-
 export function mapPostseasonEvent(event: unknown): PostseasonGame | null {
   if (!isRecord(event)) return null
   const id = str(event.id)
   const comp = Array.isArray(event.competitions) ? event.competitions[0] : undefined
-  if (!id || !isRecord(comp) || !Array.isArray(comp.competitors)) return null
-
-  const competitors = comp.competitors.filter(isRecord)
-  const home = competitors.find((c) => c.homeAway === 'home')
-  const away = competitors.find((c) => c.homeAway === 'away')
-  if (!home || !away) return null
+  if (!id || !isRecord(comp)) return null
+  const core = mapCompetition(comp, { teamName: 'short', periodFromLineScores: false })
+  if (!core) return null
 
   const date = new Date(str(event.date) ?? str(comp.date) ?? '')
   if (Number.isNaN(date.getTime())) return null
@@ -147,39 +108,24 @@ export function mapPostseasonEvent(event: unknown): PostseasonGame | null {
     .join('; ')
   const round = roundOf(headline)
 
-  const statusRec = isRecord(comp.status) ? comp.status : {}
-  const typeName = (isRecord(statusRec.type) ? str(statusRec.type.name) : null) ?? 'STATUS_SCHEDULED'
-  const mapped = mapEspnStatus(typeName)
-  const canceled = mapped === 'canceled'
-  const status: PostseasonGame['status'] =
-    mapped === 'postponed' || mapped === 'canceled' ? 'scheduled' : mapped
-  const started = status === 'in_progress' || status === 'final'
-  const period = num(statusRec.period)
-
-  // A period's score is settled once the game has moved past it
-  const isFinal = status === 'final'
-  const past = (p: number) =>
-    started && (isFinal || (period !== null && period > p) || (p === 2 && typeName === 'STATUS_HALFTIME'))
-  const at = (c: Rec, p: number) => (past(p) ? cumulative(c, p) : null)
-
   return {
     espn_game_id: id,
     game_name: nameOf(round, headline) || str(event.name) || id,
     round,
     game_time: date.toISOString(),
-    home_team: teamName(home),
-    away_team: teamName(away),
-    home_score: started ? num(home.score) : null,
-    away_score: started ? num(away.score) : null,
-    q1_home_score: at(home, 1),
-    q1_away_score: at(away, 1),
-    halftime_home_score: at(home, 2),
-    halftime_away_score: at(away, 2),
-    q3_home_score: at(home, 3),
-    q3_away_score: at(away, 3),
-    status,
-    canceled,
-    period,
-    clock: str(statusRec.displayClock),
+    home_team: core.homeTeam,
+    away_team: core.awayTeam,
+    home_score: core.homeScore,
+    away_score: core.awayScore,
+    q1_home_score: core.q1HomeScore,
+    q1_away_score: core.q1AwayScore,
+    halftime_home_score: core.halftimeHomeScore,
+    halftime_away_score: core.halftimeAwayScore,
+    q3_home_score: core.q3HomeScore,
+    q3_away_score: core.q3AwayScore,
+    status: core.status,
+    canceled: core.canceled,
+    period: core.period,
+    clock: core.clock,
   }
 }
