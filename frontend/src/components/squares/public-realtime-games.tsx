@@ -12,7 +12,7 @@ import { sheetHeadingClass } from '@/components/brand/public-shell'
 import { MARKS } from './square-cell'
 import { formatRoundWins as formatRoundWinsFromConfig } from '@/lib/squares/round-config'
 import { winningRoundFor } from '@/lib/squares'
-import { isBowlSeason, refreshesFromEspn } from '@/lib/squares/event-types'
+import { isBowlSeason } from '@/lib/squares/event-types'
 import { isIncluded } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import { onPoolGameRows } from '@/lib/squares/realtime-filter'
@@ -88,6 +88,11 @@ interface PublicRealtimeGamesProps {
   eventType?: string
   /** Before numbers are drawn a bowl-season pool still shows its schedule */
   numbersLocked?: boolean
+  /**
+   * Keep asking the server to refresh scores from ESPN while the page is open:
+   * the page's own `refreshesScoresOnView` (never a single-game or completed pool)
+   */
+  refreshesScores?: boolean
 }
 
 function createAnonClient() {
@@ -109,6 +114,7 @@ export function PublicRealtimeGames({
   scoringMode,
   eventType = 'nfl_playoffs',
   numbersLocked = true,
+  refreshesScores = false,
 }: PublicRealtimeGamesProps) {
   const router = useRouter()
   const { onChannelStatus, forgetChannel } = usePageFreshness()
@@ -150,11 +156,13 @@ export function PublicRealtimeGames({
   // College Football, NFL playoffs and March Madness: keep scores moving while
   // the page is open. The page's own server render already asked once, so no
   // extra request on load.
-  useScoreRefresh(sqPoolId, { enabled: refreshesFromEspn(eventType), onChanged: () => refreshSoon.current() })
+  useScoreRefresh(sqPoolId, { enabled: refreshesScores, onChanged: () => refreshSoon.current() })
 
-  // Stable game IDs for subscription filtering (on the server for up to 100 games,
-  // and in the handlers always) - only changes when initialGames changes
-  const gameIds = useMemo(() => initialGames.map((g) => g.id), [initialGames])
+  // This pool's game ids for subscription filtering (on the server for up to 100
+  // games, and in the handlers always). Keyed on the ids themselves, so a page
+  // refresh that brings the same games keeps the channels open.
+  const gameIdsKey = useMemo(() => initialGames.map((g) => g.id).sort().join(','), [initialGames])
+  const gameIds = useMemo(() => (gameIdsKey ? gameIdsKey.split(',') : []), [gameIdsKey])
 
   // Create a lookup map for squares by position
   const squaresByPosition = useMemo(() => {

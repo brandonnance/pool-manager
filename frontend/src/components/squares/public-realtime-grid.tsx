@@ -71,8 +71,11 @@ export function PublicRealtimeGrid({
   }
 
   // Game IDs for this pool: the winners subscription is filtered to them (sq_winners
-  // has no sq_pool_id column), on the server for up to 100 games and here always
-  const gameIdList = useMemo(() => initialGames.map((g) => g.id), [initialGames])
+  // has no sq_pool_id column), on the server for up to 100 games and here always.
+  // Keyed on the ids themselves, so a page refresh that brings the same games
+  // keeps the channel open.
+  const gameIdsKey = useMemo(() => initialGames.map((g) => g.id).sort().join(','), [initialGames])
+  const gameIdList = useMemo(() => (gameIdsKey ? gameIdsKey.split(',') : []), [gameIdsKey])
   const gameIds = useMemo(() => new Set(gameIdList), [gameIdList])
 
   // Winning square highlights, recomputed whenever winners change
@@ -258,7 +261,8 @@ export function PublicRealtimeGrid({
   // Subscribe to winners changes and patch state directly - avoids a full
   // router.refresh() for every viewer each time winners are recorded
   useEffect(() => {
-    // No games, no winners: nothing to listen for (a new game arrives with a page refresh)
+    // No games yet means no winners to listen for. A game added later shows once the
+    // page is loaded again (a reload, or the page catching up after the tab was away)
     if (!numbersLocked || gameIdList.length === 0) return
 
     const supabase = createAnonClient()

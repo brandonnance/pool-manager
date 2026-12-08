@@ -43,7 +43,7 @@ import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
 import { shareMetadata } from '@/lib/share-metadata'
 import { squaresFormatLabel } from '@/lib/squares/labels'
-import { isBowlSeason, refreshesFromEspn } from '@/lib/squares/event-types'
+import { isBowlSeason, refreshesScoresOnView } from '@/lib/squares/event-types'
 import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { refreshBowlSeasonScoresSafely } from '@/lib/squares/refresh-scores'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -178,8 +178,10 @@ export default async function PublicViewPage({ params }: PageProps) {
 
   // College Football, NFL playoffs and March Madness: scores come from ESPN when
   // anyone views the pool. Throttled on the server (one ESPN call a minute per
-  // pool at most) and never fails the page. Single-game pools are scored by hand.
-  if (refreshesFromEspn(sqPool.event_type) && sqPool.mode !== 'single_game' && pool.status !== 'completed') {
+  // pool at most) and never fails the page. Single-game pools are scored by hand,
+  // and a completed pool is done. The open page keeps asking only under the same test.
+  const refreshesScores = refreshesScoresOnView(sqPool, pool.status)
+  if (refreshesScores) {
     try {
       await refreshBowlSeasonScoresSafely(createAdminClient(), sqPool.id)
     } catch (error) {
@@ -321,6 +323,7 @@ export default async function PublicViewPage({ params }: PageProps) {
             scoringMode={sqPool.scoring_mode}
             eventType={sqPool.event_type ?? 'nfl_playoffs'}
             numbersLocked={sqPool.numbers_locked ?? false}
+            refreshesScores={refreshesScores}
           />
         )}
 

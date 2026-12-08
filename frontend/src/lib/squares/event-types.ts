@@ -50,3 +50,16 @@ export function linksGamesToEspnById(pool: {
 export function refreshesFromEspn(eventType: string | null | undefined): boolean {
   return isBowlSeason(eventType) || perGameEspnSport(eventType) !== null
 }
+
+/**
+ * Whether viewing a pool refreshes its scores from ESPN: the page's own server
+ * render asks once, and the open page asks about once a minute. Only a pool whose
+ * scores come from ESPN (`refreshesFromEspn`), never a single-game pool (told by
+ * its mode), and not once the pool is completed.
+ */
+export function refreshesScoresOnView(
+  pool: { mode?: string | null; event_type?: string | null },
+  poolStatus: string | null | undefined
+): boolean {
+  return refreshesFromEspn(pool.event_type) && pool.mode !== 'single_game' && poolStatus !== 'completed'
+}
