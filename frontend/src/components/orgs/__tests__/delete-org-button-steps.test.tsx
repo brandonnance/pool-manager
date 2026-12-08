@@ -22,7 +22,7 @@ async function deleteOrg() {
 }
 
 const squaresOrg = {
-  pools: [{ id: 'pool-1', type: 'squares' }],
+  pools: [{ id: 'pool-1', name: '', type: 'squares' }],
   sq_pools: { id: 'sq-1' },
   sq_games: [{ id: 'g1' }],
 }
@@ -36,11 +36,33 @@ describe('DeleteOrgButton delete steps', () => {
     fake = makeFakeSupabase({ 'sq_games:delete': { data: null, error: { message: 'boom' } } }, squaresOrg)
     await deleteOrg()
 
-    expect(await screen.findByText(/could not delete a squares pool's games/i)).toBeInTheDocument()
+    expect(await screen.findByText(/could not delete the games of the squares pool "pool-1"/i)).toBeInTheDocument()
     expect(fake.calls.some(c => c.startsWith('sq_squares:delete'))).toBe(false)
     expect(fake.calls.some(c => c.startsWith('pools:delete'))).toBe(false)
     expect(fake.calls.some(c => c.startsWith('organizations:delete'))).toBe(false)
     expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('a failure on the second pool names that pool and says earlier data was already removed', async () => {
+    fake = makeFakeSupabase({ 'sq_games:delete': { data: null, error: { message: 'boom' } } }, {
+      ...squaresOrg,
+      pools: [
+        { id: 'p1', name: 'First Pool', type: 'nfl_desperation' },
+        { id: 'p2', name: 'Second Pool', type: 'squares' },
+      ],
+    })
+    await deleteOrg()
+
+    expect(await screen.findByText(/the squares pool "Second Pool"/i)).toBeInTheDocument()
+    expect(screen.getByText(/already removed.*press delete again/i)).toBeInTheDocument()
+  })
+
+  it('a failure before any pool step removed anything keeps the plain message', async () => {
+    fake = makeFakeSupabase({ 'sq_games:select': { data: null, error: { message: 'boom' } } }, squaresOrg)
+    await deleteOrg()
+
+    expect(await screen.findByText(/could not delete the games of the squares pool/i)).toBeInTheDocument()
+    expect(screen.queryByText(/already removed/i)).not.toBeInTheDocument()
   })
 
   it('an organizations delete that RLS skipped (zero rows) is a failure, not success', async () => {
@@ -66,7 +88,7 @@ describe('DeleteOrgButton delete steps', () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/orgs'))
     expect(fake.calls).toEqual([
       'profiles:select("is_super_admin").eq("id","user-1").single',
-      'pools:select("id, type").eq("org_id","org-1")',
+      'pools:select("id, name, type").eq("org_id","org-1")',
       'pool_memberships:delete.eq("pool_id","pool-1")',
       'join_links:delete.eq("pool_id","pool-1")',
       'audit_log:delete.eq("pool_id","pool-1")',
