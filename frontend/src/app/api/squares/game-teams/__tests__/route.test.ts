@@ -10,6 +10,7 @@ const POOL_ID = '33333333-3333-4333-8333-333333333333'
 const ORG_ID = '44444444-4444-4444-8444-444444444444'
 const USER_ID = '55555555-5555-4555-8555-555555555555'
 const OTHER_POOL_ID = '66666666-6666-4666-8666-666666666666'
+const OTHER_SQ_POOL_ID = '77777777-7777-4777-8777-777777777777'
 
 // The NFL final fixture's ESPN id: Rams at home, Chiefs away
 const ESPN_ID = '401873096'
@@ -122,6 +123,25 @@ describe('POST /api/squares/game-teams: who may save', () => {
     user = { id: USER_ID }
     tables.pool_memberships = [{ pool_id: POOL_ID, user_id: USER_ID, role: 'member', status: 'approved' }]
     expect((await post({ sqGameId: GAME_ID, homeTeam: 'A', awayTeam: 'B', espnGameId: ESPN_ID })).status).toBe(403)
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(writes).toEqual([])
+  })
+
+  it('lets a super admin who is not a member of the pool or its org save', async () => {
+    tables.pool_memberships = []
+    tables.org_memberships = []
+    tables.profiles = [{ id: USER_ID, is_super_admin: true }]
+    const response = await post({ sqGameId: GAME_ID, homeTeam: 'Bills', awayTeam: 'Chiefs' })
+    expect(response.status).toBe(200)
+    expect(writes.map((w) => w.values)).toEqual([{ home_team: 'Bills', away_team: 'Chiefs' }])
+  })
+
+  it('answers 403 to a commissioner of another pool, without asking ESPN or writing', async () => {
+    tables.sq_pools.push({ ...tables.sq_pools[0], id: OTHER_SQ_POOL_ID, pool_id: OTHER_POOL_ID })
+    tables.pool_memberships = [{ pool_id: OTHER_POOL_ID, user_id: USER_ID, role: 'commissioner', status: 'approved' }]
+    const response = await post({ sqGameId: GAME_ID, homeTeam: 'A', awayTeam: 'B', espnGameId: ESPN_ID })
+    expect(response.status).toBe(403)
+    expect((await get({ sqGameId: GAME_ID, espnGameId: ESPN_ID })).status).toBe(403)
     expect(mockFetch).not.toHaveBeenCalled()
     expect(writes).toEqual([])
   })

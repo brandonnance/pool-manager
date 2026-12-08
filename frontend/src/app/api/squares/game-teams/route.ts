@@ -23,7 +23,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchEspnGameById, type EspnGameSnapshot, type EspnSport } from '@/lib/squares/espn-game'
-import { perGameEspnSport } from '@/lib/squares/event-types'
+import { linksGamesToEspnById, perGameEspnSport } from '@/lib/squares/event-types'
 import { espnTeams } from '@/lib/squares/live-sync'
 import {
   isUuid,
@@ -74,7 +74,7 @@ async function resolveGame(sqGameId: unknown): Promise<GameContext | NextRespons
   const ctx = await requireSquaresCommissioner(game.sq_pool_id)
   if (ctx instanceof NextResponse) return ctx
 
-  const sport = ctx.sqPool.mode === 'single_game' ? null : perGameEspnSport(ctx.sqPool.event_type)
+  const sport = linksGamesToEspnById(ctx.sqPool) ? perGameEspnSport(ctx.sqPool.event_type) : null
   return { game: { id: game.id, espn_game_id: game.espn_game_id }, ctx, sport }
 }
 

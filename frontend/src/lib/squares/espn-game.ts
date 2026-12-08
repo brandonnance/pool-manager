@@ -40,13 +40,6 @@ export interface EspnGameSnapshot extends CompetitionCore {
   espnGameId: string
 }
 
-/** The sync route's `sport` values; anything else is the NFL. */
-export function espnSportOf(value: string | null | undefined): EspnSport {
-  if (value === 'cfb' || value === 'college_football') return 'cfb'
-  if (value === 'ncaab' || value === 'march_madness') return 'ncaab'
-  return 'nfl'
-}
-
 export function espnSummaryUrl(sport: EspnSport, espnGameId: string): string {
   return `https://site.api.espn.com/apis/site/v2/sports/${SPORT_PATH[sport]}/summary?event=${encodeURIComponent(espnGameId)}`
 }

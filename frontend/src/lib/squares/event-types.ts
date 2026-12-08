@@ -29,6 +29,20 @@ export function perGameEspnSport(eventType: string | null | undefined): 'nfl' | 
 }
 
 /**
+ * The one rule for whether a pool's games are linked to ESPN one by one: each
+ * linked game takes ESPN's team names in ESPN's order and can be synced by its
+ * ESPN id. NFL playoffs and March Madness pools, never a single-game pool
+ * (told by its mode, whatever its event type says). College Football games take
+ * their ids from "Load games from ESPN" and follow their own refresh rules.
+ */
+export function linksGamesToEspnById(pool: {
+  mode?: string | null
+  event_type?: string | null
+}): boolean {
+  return pool.mode !== 'single_game' && perGameEspnSport(pool.event_type) !== null
+}
+
+/**
  * Whether a pool's scores refresh from ESPN on their own while anyone views it:
  * College Football, NFL playoffs and March Madness pools. A single-game pool
  * (event type 'single_game') is scored by hand.

@@ -26,7 +26,7 @@ import {
 } from './bowl-season'
 import { fetchPostseason, postseasonSeasonYear, type PostseasonGame } from './espn-postseason'
 import { fetchEspnGameById, type EspnGameSnapshot, type EspnSport } from './espn-game'
-import { isBowlSeason, perGameEspnSport } from './event-types'
+import { isBowlSeason, linksGamesToEspnById, perGameEspnSport } from './event-types'
 import { computeGameWinners, countingScores, sameWinners, type WinnerSquare } from './game-winners'
 import { espnScorePatch } from './live-sync'
 import type { WinnerInsert } from './winners'
@@ -106,7 +106,7 @@ export async function refreshBowlSeasonScores(
   const pool = await store.getPool(sqPoolId)
   if (!pool || pool.mode === 'single_game') return skipped('not_espn_pool')
   // NFL playoffs and March Madness read each game by id; College Football the whole postseason
-  const perGameSport = perGameEspnSport(pool.event_type)
+  const perGameSport = linksGamesToEspnById(pool) ? perGameEspnSport(pool.event_type) : null
   if (!perGameSport && !isBowlSeason(pool.event_type)) return skipped('not_espn_pool')
   if (pool.pool_status === 'completed') return skipped('completed')
 

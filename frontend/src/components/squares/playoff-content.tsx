@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import type { WinningRound } from './square-cell'
 import { winningRoundFor } from '@/lib/squares'
-import { isBowlSeason, perGameEspnSport, refreshesFromEspn } from '@/lib/squares/event-types'
+import { isBowlSeason, linksGamesToEspnById, refreshesFromEspn } from '@/lib/squares/event-types'
 import { gameCounts, isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import {
@@ -209,7 +209,7 @@ export function PlayoffContent({
   // College Football, NFL playoffs and March Madness scores come from ESPN on their own
   const espnScores = refreshesFromEspn(eventType)
   // Games linked to ESPN by hand, one by one (never a single-game pool)
-  const linksToEspn = mode !== 'single_game' && perGameEspnSport(eventType) !== null
+  const linksToEspn = linksGamesToEspnById({ mode, event_type: eventType })
   const isCompleted = poolStatus === 'completed'
 
   // Local state for squares with realtime updates

@@ -9,6 +9,9 @@ const SQ_POOL_ID = '22222222-2222-4222-8222-222222222222'
 const POOL_ID = '33333333-3333-4333-8333-333333333333'
 const ORG_ID = '44444444-4444-4444-8444-444444444444'
 const USER_ID = '55555555-5555-4555-8555-555555555555'
+// A second pool in the same org: its commissioner has no say over GAME_ID's pool
+const OTHER_SQ_POOL_ID = '66666666-6666-4666-8666-666666666666'
+const OTHER_POOL_ID = '77777777-7777-4777-8777-777777777777'
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 type Row = Record<string, unknown>
@@ -154,6 +157,25 @@ describe('POST /api/squares/sync-score: who may ask', () => {
     expect((await post({ sqGameId: GAME_ID })).status).toBe(200)
   })
 
+  it('lets a super admin who is not a member of the pool or its org sync', async () => {
+    tables.pool_memberships = []
+    tables.org_memberships = []
+    tables.profiles = [{ id: USER_ID, is_super_admin: true }]
+    espnReplies(nflFinal)
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(200)
+    expect(gameUpdate()).toMatchObject({ status: 'final' })
+  })
+
+  it("answers 403 to a commissioner of another pool, without asking ESPN or writing", async () => {
+    tables.sq_pools.push({ ...tables.sq_pools[0], id: OTHER_SQ_POOL_ID, pool_id: OTHER_POOL_ID })
+    tables.pools.push({ id: OTHER_POOL_ID, org_id: ORG_ID, status: 'open' })
+    tables.pool_memberships = [{ pool_id: OTHER_POOL_ID, user_id: USER_ID, role: 'commissioner', status: 'approved' }]
+    const response = await post({ sqGameId: GAME_ID, sqPoolId: OTHER_SQ_POOL_ID, poolId: OTHER_POOL_ID })
+    expect(response.status).toBe(403)
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(writes).toEqual([])
+  })
+
   it('says so when the game has no ESPN id', async () => {
     tables.sq_games = [{ id: GAME_ID, sq_pool_id: SQ_POOL_ID, espn_game_id: null, pays_halftime: false }]
     const response = await post({ sqGameId: GAME_ID })
@@ -172,14 +194,31 @@ describe('POST /api/squares/sync-score: the ESPN lookup', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
-  it.each([
-    ['march_madness', 'basketball/mens-college-basketball'],
-    ['custom', 'football/college-football'],
-  ])("asks the league of the pool's event type (%s), whatever sport is sent", async (eventType, path) => {
-    tables.sq_pools[0].event_type = eventType
+  it("asks the league of the pool's event type (march_madness), whatever sport is sent", async () => {
+    tables.sq_pools[0].event_type = 'march_madness'
     espnReplies({})
     await post({ sqGameId: GAME_ID, sport: 'nfl' })
-    expect(mockFetch.mock.calls[0][0]).toBe(`https://site.api.espn.com/apis/site/v2/sports/${path}/summary?event=401873096`)
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/summary?event=401873096'
+    )
+  })
+
+  it('refuses a College Football game (it follows its own refresh), without asking ESPN or writing', async () => {
+    tables.sq_pools[0].event_type = 'custom'
+    const response = await post({ sqGameId: GAME_ID })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe("This pool's games are not synced from ESPN one by one.")
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(writes).toEqual([])
+  })
+
+  it('refuses a single-game pool, whatever its event type says, without asking ESPN or writing', async () => {
+    tables.sq_pools[0] = { ...tables.sq_pools[0], event_type: 'single_game', mode: 'single_game' }
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(400)
+    tables.sq_pools[0].event_type = 'nfl_playoffs'
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(400)
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(writes).toEqual([])
   })
 
   it('answers 502 when ESPN fails, and writes nothing', async () => {
@@ -282,14 +321,5 @@ describe('POST /api/squares/sync-score: saving the score', () => {
     espnReplies({ ...ncaabFinal, header: { ...ncaabFinal.header, id: '401873096' } })
     await post({ sqGameId: GAME_ID })
     expect(gameUpdate()).toMatchObject({ home_team: 'Iowa Hawkeyes', away_team: 'Indiana Hoosiers' })
-  })
-
-  it('leaves a College Football game\'s names to its own refresh', async () => {
-    tables.sq_pools[0].event_type = 'custom'
-    espnReplies(nflFinal)
-    await post({ sqGameId: GAME_ID })
-    expect(gameUpdate()).toMatchObject({ home_score: 10, away_score: 17 })
-    expect(gameUpdate()).not.toHaveProperty('home_team')
-    expect(gameUpdate()).not.toHaveProperty('away_team')
   })
 })

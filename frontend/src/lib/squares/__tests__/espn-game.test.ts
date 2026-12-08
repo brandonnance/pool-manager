@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { espnSportOf, espnSummaryUrl, fetchEspnGameById, mapEspnSummary } from '../espn-game'
+import { espnSummaryUrl, fetchEspnGameById, mapEspnSummary } from '../espn-game'
 import nflFinal from './fixtures/espn-summary-nfl-final.json'
 import cfbFinalOt from './fixtures/espn-summary-cfb-final-ot.json'
 import ncaabFinal from './fixtures/espn-summary-ncaab-final.json'
@@ -172,16 +172,7 @@ describe('mapEspnSummary', () => {
   })
 })
 
-describe('espnSportOf and espnSummaryUrl', () => {
-  it('keeps the sync route sport values, NFL by default', () => {
-    expect(espnSportOf(null)).toBe('nfl')
-    expect(espnSportOf('nfl')).toBe('nfl')
-    expect(espnSportOf('ncaab')).toBe('ncaab')
-    expect(espnSportOf('march_madness')).toBe('ncaab')
-    expect(espnSportOf('cfb')).toBe('cfb')
-    expect(espnSportOf('college_football')).toBe('cfb')
-  })
-
+describe('espnSummaryUrl', () => {
   it("asks ESPN's per-game summary for the sport", () => {
     expect(espnSummaryUrl('nfl', '401873096')).toBe(
       'https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=401873096'
