@@ -21,6 +21,13 @@ interface DeleteOrgButtonProps {
   orgName: string
 }
 
+// Names the step that failed; the organization itself is never reported as deleted.
+function stepFailed(what: string) {
+  return new Error(
+    `Could not delete a squares pool's ${what}. Nothing else was deleted after that step.`
+  )
+}
+
 export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [confirmText, setConfirmText] = useState('')
@@ -74,44 +81,53 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
 
           if (sqPool) {
             // Get all game ids for this sq_pool
-            const { data: sqGames } = await supabase
+            const { data: sqGames, error: sqGamesError } = await supabase
               .from('sq_games')
               .select('id')
               .eq('sq_pool_id', sqPool.id)
+            if (sqGamesError) throw stepFailed('games')
 
             const gameIds = sqGames?.map(g => g.id) ?? []
 
             if (gameIds.length > 0) {
               // Delete score changes
-              await supabase
+              const { error: changesError } = await supabase
                 .from('sq_score_changes')
                 .delete()
                 .in('sq_game_id', gameIds)
+              if (changesError) throw stepFailed('score changes')
 
               // Delete winners
-              await supabase
+              const { error: winnersError } = await supabase
                 .from('sq_winners')
                 .delete()
                 .in('sq_game_id', gameIds)
+              if (winnersError) throw stepFailed('winners')
             }
 
             // Delete games
-            await supabase
+            const { error: gamesError } = await supabase
               .from('sq_games')
               .delete()
               .eq('sq_pool_id', sqPool.id)
+            if (gamesError) throw stepFailed('games')
 
             // Delete squares
-            await supabase
+            const { error: squaresError } = await supabase
               .from('sq_squares')
               .delete()
               .eq('sq_pool_id', sqPool.id)
+            if (squaresError) throw stepFailed('squares')
 
-            // Delete sq_pool
-            await supabase
+            // Delete sq_pool (a row we know exists: zero rows deleted means it was skipped)
+            const { data: deletedSqPools, error: sqPoolError } = await supabase
               .from('sq_pools')
               .delete()
               .eq('id', sqPool.id)
+              .select('id')
+            if (sqPoolError || !deletedSqPools || deletedSqPools.length === 0) {
+              throw stepFailed('squares setup')
+            }
           }
         }
 
@@ -136,10 +152,19 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
       }
 
       // Delete all pools in the org
-      await supabase
+      const { data: deletedPools, error: poolsError } = await supabase
         .from('pools')
         .delete()
         .eq('org_id', orgId)
+        .select('id')
+      if (poolsError) {
+        throw new Error("Could not delete this organization's pools. The organization was not deleted.")
+      }
+      if ((deletedPools?.length ?? 0) < (pools?.length ?? 0)) {
+        throw new Error(
+          "Some of this organization's pools were not deleted: the database did not remove them, possibly because you lack permission. The organization was not deleted."
+        )
+      }
 
       // Delete org memberships
       await supabase
@@ -154,13 +179,19 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
         .eq('org_id', orgId)
 
       // Finally delete the org itself
-      const { error: orgError } = await supabase
+      const { data: deletedOrgs, error: orgError } = await supabase
         .from('organizations')
         .delete()
         .eq('id', orgId)
+        .select('id')
 
       if (orgError) {
         throw orgError
+      }
+      if (!deletedOrgs || deletedOrgs.length === 0) {
+        throw new Error(
+          'The organization was not deleted: the database did not remove it, possibly because you lack permission.'
+        )
       }
 
       setIsOpen(false)

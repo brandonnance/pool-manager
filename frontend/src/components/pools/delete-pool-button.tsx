@@ -23,6 +23,13 @@ interface DeletePoolButtonProps {
   orgId: string
 }
 
+// Names the step that failed; the pool itself is never reported as deleted.
+function stepFailed(what: string) {
+  return new Error(
+    `Could not delete this pool's ${what}. Nothing else was deleted after that step.`
+  )
+}
+
 export function DeletePoolButton({ poolId, poolName, poolType, orgId }: DeletePoolButtonProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [confirmText, setConfirmText] = useState('')
@@ -81,44 +88,53 @@ export function DeletePoolButton({ poolId, poolName, poolType, orgId }: DeletePo
 
         if (sqPool) {
           // Get all game ids for this sq_pool
-          const { data: sqGames } = await supabase
+          const { data: sqGames, error: sqGamesError } = await supabase
             .from('sq_games')
             .select('id')
             .eq('sq_pool_id', sqPool.id)
+          if (sqGamesError) throw stepFailed('games')
 
           const gameIds = sqGames?.map(g => g.id) ?? []
 
           if (gameIds.length > 0) {
             // Delete score changes
-            await supabase
+            const { error: changesError } = await supabase
               .from('sq_score_changes')
               .delete()
               .in('sq_game_id', gameIds)
+            if (changesError) throw stepFailed('score changes')
 
             // Delete winners
-            await supabase
+            const { error: winnersError } = await supabase
               .from('sq_winners')
               .delete()
               .in('sq_game_id', gameIds)
+            if (winnersError) throw stepFailed('winners')
           }
 
           // Delete games
-          await supabase
+          const { error: gamesError } = await supabase
             .from('sq_games')
             .delete()
             .eq('sq_pool_id', sqPool.id)
+          if (gamesError) throw stepFailed('games')
 
           // Delete squares
-          await supabase
+          const { error: squaresError } = await supabase
             .from('sq_squares')
             .delete()
             .eq('sq_pool_id', sqPool.id)
+          if (squaresError) throw stepFailed('squares')
 
-          // Delete sq_pool
-          await supabase
+          // Delete sq_pool (a row we know exists: zero rows deleted means it was skipped)
+          const { data: deletedSqPools, error: sqPoolError } = await supabase
             .from('sq_pools')
             .delete()
             .eq('id', sqPool.id)
+            .select('id')
+          if (sqPoolError || !deletedSqPools || deletedSqPools.length === 0) {
+            throw stepFailed('squares setup')
+          }
         }
       } else if (poolType === 'golf') {
         // Get gp_pool id first
@@ -185,13 +201,19 @@ export function DeletePoolButton({ poolId, poolName, poolType, orgId }: DeletePo
         .eq('pool_id', poolId)
 
       // Finally delete the pool itself
-      const { error: poolError } = await supabase
+      const { data: deletedPools, error: poolError } = await supabase
         .from('pools')
         .delete()
         .eq('id', poolId)
+        .select('id')
 
       if (poolError) {
         throw poolError
+      }
+      if (!deletedPools || deletedPools.length === 0) {
+        throw new Error(
+          'The pool was not deleted: the database did not remove it, possibly because you lack permission.'
+        )
       }
 
       setIsOpen(false)

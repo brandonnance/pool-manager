@@ -138,6 +138,43 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
     form.setValue('publicSlug', formatted, { shouldValidate: true })
   }
 
+  // A squares pool is several inserts. When one after the `pools` row fails, remove what this
+  // submit already inserted (games, then the type row, then the `pools` row) and show the
+  // original error. If a cleanup delete fails too, say a half-made pool may remain.
+  const failSquaresCreate = async (
+    supabase: ReturnType<typeof createClient>,
+    poolId: string,
+    sqPoolId: string | null,
+    message: string
+  ) => {
+    let cleanedUp = true
+    if (sqPoolId) {
+      const { error: gamesError } = await supabase.from('sq_games').delete().eq('sq_pool_id', sqPoolId)
+      if (gamesError) cleanedUp = false
+      if (cleanedUp) {
+        const { data, error: sqPoolDeleteError } = await supabase
+          .from('sq_pools')
+          .delete()
+          .eq('id', sqPoolId)
+          .select('id')
+        if (sqPoolDeleteError || !data || data.length === 0) cleanedUp = false
+      }
+    }
+    if (cleanedUp) {
+      const { data, error: poolDeleteError } = await supabase
+        .from('pools')
+        .delete()
+        .eq('id', poolId)
+        .select('id')
+      if (poolDeleteError || !data || data.length === 0) cleanedUp = false
+    }
+    setError(
+      cleanedUp
+        ? message
+        : `${message} A half-made pool may remain; you can delete it from the organization page.`
+    )
+  }
+
   const onSubmit = async (values: CreatePoolValues) => {
     setError(null)
 
@@ -192,7 +229,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
         .single()
 
       if (sqPoolError) {
-        setError(sqPoolError.message)
+        await failSquaresCreate(supabase, pool.id, null, sqPoolError.message)
         return
       }
 
@@ -213,7 +250,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
         if (gamesToInsert.length > 0) {
           const { error: gamesError } = await supabase.from('sq_games').insert(gamesToInsert)
           if (gamesError) {
-            setError(gamesError.message)
+            await failSquaresCreate(supabase, pool.id, sqPool.id, gamesError.message)
             return
           }
         }
@@ -231,7 +268,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
             status: 'scheduled',
           })
         if (gameError) {
-          setError(gameError.message)
+          await failSquaresCreate(supabase, pool.id, sqPool.id, gameError.message)
           return
         }
       }
