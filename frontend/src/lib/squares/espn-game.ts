@@ -11,7 +11,7 @@
  * or at halftime stays in progress, and a period's score is given only once
  * the game is past that period.
  */
-import { isRecord, mapCompetition, str, type CompetitionCore } from './espn-competition'
+import { isRecord, mapCompetition, str, type CompetitionCore, type TeamNameStyle } from './espn-competition'
 
 /** The sports the squares ESPN sync reads */
 export type EspnSport = 'nfl' | 'ncaab' | 'cfb'
@@ -23,6 +23,17 @@ const SPORT_PATH: Record<EspnSport, string> = {
   nfl: 'football/nfl',
   ncaab: 'basketball/mens-college-basketball',
   cfb: 'football/college-football',
+}
+
+/**
+ * How each league's teams are named on a game row, the one place this is
+ * decided: NFL pools name teams by nickname ("Chiefs"), March Madness (and
+ * college football) by ESPN's full name ("Iowa State Cyclones").
+ */
+const TEAM_NAME_STYLE: Record<EspnSport, TeamNameStyle> = {
+  nfl: 'nickname',
+  ncaab: 'full',
+  cfb: 'full',
 }
 
 export interface EspnGameSnapshot extends CompetitionCore {
@@ -52,18 +63,21 @@ export async function fetchEspnGameById(sport: EspnSport, espnGameId: string): P
   })
   if (res.status === 400 || res.status === 404) return null
   if (!res.ok) throw new Error(`ESPN ${res.status} ${res.statusText} for game ${espnGameId}`)
-  const game = mapEspnSummary(await res.json())
+  const game = mapEspnSummary(await res.json(), sport)
   return game && game.espnGameId === espnGameId ? game : null
 }
 
-/** Map an ESPN summary reply (`header.competitions[0]`) to one game; null if it holds no game. */
-export function mapEspnSummary(body: unknown): EspnGameSnapshot | null {
+/**
+ * Map an ESPN summary reply (`header.competitions[0]`) to one game, its teams
+ * named in the league's style; null if it holds no game.
+ */
+export function mapEspnSummary(body: unknown, sport: EspnSport): EspnGameSnapshot | null {
   if (!isRecord(body) || !isRecord(body.header)) return null
   const header = body.header
   const comp = Array.isArray(header.competitions) ? header.competitions[0] : undefined
   const id = str(header.id) ?? (isRecord(comp) ? str(comp.id) : null)
   if (!id) return null
-  // Teams by ESPN's full name; a final summary carries no period, so the periods listed stand in
-  const core = mapCompetition(comp, { teamName: 'full', periodFromLineScores: true })
+  // A final summary carries no period, so the periods listed stand in
+  const core = mapCompetition(comp, { teamName: TEAM_NAME_STYLE[sport], periodFromLineScores: true })
   return core ? { espnGameId: id, ...core } : null
 }

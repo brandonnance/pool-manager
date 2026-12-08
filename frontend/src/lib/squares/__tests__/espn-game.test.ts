@@ -12,10 +12,10 @@ const live = liveNflReply
 
 describe('mapEspnSummary', () => {
   it('reads a final NFL game: teams in ESPN home/away order, every period settled', () => {
-    expect(mapEspnSummary(nflFinal)).toEqual({
+    expect(mapEspnSummary(nflFinal, 'nfl')).toEqual({
       espnGameId: '401873096',
-      homeTeam: 'Los Angeles Rams',
-      awayTeam: 'Kansas City Chiefs',
+      homeTeam: 'Rams',
+      awayTeam: 'Chiefs',
       homeScore: 10,
       awayScore: 17,
       q1HomeScore: 0,
@@ -33,8 +33,22 @@ describe('mapEspnSummary', () => {
     })
   })
 
+  it('names NFL teams by nickname and college teams by their full name', () => {
+    // ESPN's summary carries no shortDisplayName: the NFL nickname is the team's `name`
+    expect(mapEspnSummary(nflFinal, 'nfl')).toMatchObject({ homeTeam: 'Rams', awayTeam: 'Chiefs' })
+    expect(mapEspnSummary(ncaabFinal, 'ncaab')).toMatchObject({ homeTeam: 'Iowa Hawkeyes', awayTeam: 'Indiana Hoosiers' })
+    // A shortDisplayName, when ESPN sends one, comes first
+    const body = nflFinalReply()
+    ;(body.header.competitions[0].competitors[0].team as Record<string, unknown>).shortDisplayName = 'LA Rams'
+    expect(mapEspnSummary(body, 'nfl')?.homeTeam).toBe('LA Rams')
+    // No nickname either: the full name
+    const bare = nflFinalReply()
+    delete (bare.header.competitions[0].competitors[0].team as Record<string, unknown>).name
+    expect(mapEspnSummary(bare, 'nfl')?.homeTeam).toBe('Los Angeles Rams')
+  })
+
   it('reads a college football final that went to overtime', () => {
-    expect(mapEspnSummary(cfbFinalOt)).toMatchObject({
+    expect(mapEspnSummary(cfbFinalOt, 'cfb')).toMatchObject({
       espnGameId: '401869532',
       homeTeam: 'UTSA Roadrunners',
       awayTeam: 'North Texas Mean Green',
@@ -50,7 +64,7 @@ describe('mapEspnSummary', () => {
   })
 
   it('reads a college basketball final (two halves: period 1 is the first half)', () => {
-    expect(mapEspnSummary(ncaabFinal)).toMatchObject({
+    expect(mapEspnSummary(ncaabFinal, 'ncaab')).toMatchObject({
       espnGameId: '401921882',
       homeTeam: 'Iowa Hawkeyes',
       awayTeam: 'Indiana Hoosiers',
@@ -64,7 +78,7 @@ describe('mapEspnSummary', () => {
   })
 
   it('during the second quarter has Q1 but no halftime score yet', () => {
-    const game = mapEspnSummary(live({ status: 'STATUS_IN_PROGRESS', period: 2, clock: '4:12', quarters: 2 }))
+    const game = mapEspnSummary(live({ status: 'STATUS_IN_PROGRESS', period: 2, clock: '4:12', quarters: 2 }), 'nfl')
     expect(game).toMatchObject({
       status: 'in_progress',
       homeScore: 7,
@@ -82,7 +96,7 @@ describe('mapEspnSummary', () => {
   })
 
   it('at halftime has the halftime score', () => {
-    const game = mapEspnSummary(live({ status: 'STATUS_HALFTIME', period: 2, quarters: 2 }))
+    const game = mapEspnSummary(live({ status: 'STATUS_HALFTIME', period: 2, quarters: 2 }), 'nfl')
     expect(game).toMatchObject({
       status: 'in_progress',
       isHalftime: true,
@@ -93,24 +107,24 @@ describe('mapEspnSummary', () => {
   })
 
   it('in the third quarter has the halftime score but not the Q3 score', () => {
-    const game = mapEspnSummary(live({ status: 'STATUS_IN_PROGRESS', period: 3, quarters: 3 }))
+    const game = mapEspnSummary(live({ status: 'STATUS_IN_PROGRESS', period: 3, quarters: 3 }), 'nfl')
     expect(game).toMatchObject({ halftimeHomeScore: 7, halftimeAwayScore: 9, q3HomeScore: null, q3AwayScore: null })
   })
 
   it.each(['STATUS_END_PERIOD', 'STATUS_DELAYED', 'STATUS_SUSPENDED'])(
     'keeps a live game live through %s (never back to scheduled)',
     (status) => {
-      expect(mapEspnSummary(live({ status, period: 1, quarters: 1 }))?.status).toBe('in_progress')
+      expect(mapEspnSummary(live({ status, period: 1, quarters: 1 }), 'nfl')?.status).toBe('in_progress')
     }
   )
 
   it('falls back to the periods ESPN has listed when a live reply has no period', () => {
-    const game = mapEspnSummary(live({ status: 'STATUS_IN_PROGRESS', quarters: 2 }))
+    const game = mapEspnSummary(live({ status: 'STATUS_IN_PROGRESS', quarters: 2 }), 'nfl')
     expect(game).toMatchObject({ period: 2, q1HomeScore: 0, halftimeHomeScore: null })
   })
 
   it('reads a game not yet started as scheduled with no scores', () => {
-    const game = mapEspnSummary(live({ status: 'STATUS_SCHEDULED', quarters: 0 }))
+    const game = mapEspnSummary(live({ status: 'STATUS_SCHEDULED', quarters: 0 }), 'nfl')
     expect(game).toMatchObject({
       status: 'scheduled',
       canceled: false,
@@ -122,11 +136,11 @@ describe('mapEspnSummary', () => {
   })
 
   it('reads a postponed game as scheduled and a canceled one as scheduled and canceled', () => {
-    expect(mapEspnSummary(live({ status: 'STATUS_POSTPONED', quarters: 0 }))).toMatchObject({
+    expect(mapEspnSummary(live({ status: 'STATUS_POSTPONED', quarters: 0 }), 'nfl')).toMatchObject({
       status: 'scheduled',
       canceled: false,
     })
-    expect(mapEspnSummary(live({ status: 'STATUS_CANCELED', quarters: 0 }))).toMatchObject({
+    expect(mapEspnSummary(live({ status: 'STATUS_CANCELED', quarters: 0 }), 'nfl')).toMatchObject({
       status: 'scheduled',
       canceled: true,
     })
@@ -135,7 +149,7 @@ describe('mapEspnSummary', () => {
   it('names a team ESPN has not filled in yet TBD', () => {
     const body = nflFinalReply()
     body.header.competitions[0].competitors[0].team = { id: '-1', abbreviation: 'TBD', displayName: 'TBD' }
-    expect(mapEspnSummary(body)?.homeTeam).toBe('TBD')
+    expect(mapEspnSummary(body, 'nfl')?.homeTeam).toBe('TBD')
   })
 
   it('reads the scoreboard linescore shape too ({ value, period })', () => {
@@ -148,13 +162,13 @@ describe('mapEspnSummary', () => {
       { value: 3, period: 3 },
       { value: 0, period: 4 },
     ]
-    expect(mapEspnSummary(body)).toMatchObject({ q1HomeScore: 3, halftimeHomeScore: 7, q3HomeScore: 10 })
+    expect(mapEspnSummary(body, 'nfl')).toMatchObject({ q1HomeScore: 3, halftimeHomeScore: 7, q3HomeScore: 10 })
   })
 
   it('returns null for a reply without a game', () => {
-    expect(mapEspnSummary({})).toBeNull()
-    expect(mapEspnSummary(null)).toBeNull()
-    expect(mapEspnSummary({ header: { id: '1', competitions: [{ competitors: [] }] } })).toBeNull()
+    expect(mapEspnSummary({}, 'nfl')).toBeNull()
+    expect(mapEspnSummary(null, 'nfl')).toBeNull()
+    expect(mapEspnSummary({ header: { id: '1', competitions: [{ competitors: [] }] } }, 'nfl')).toBeNull()
   })
 })
 
@@ -198,12 +212,17 @@ describe('fetchEspnGameById', () => {
 
     const game = await fetchEspnGameById('nfl', '401873096')
 
-    expect(game?.homeTeam).toBe('Los Angeles Rams')
+    expect(game?.homeTeam).toBe('Rams')
     const [url, init] = mockFetch.mock.calls[0]
     expect(url).toBe('https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=401873096')
     expect(init).toMatchObject({ cache: 'no-store' })
     expect(init.signal).toBeInstanceOf(AbortSignal)
     expect(timeout).toHaveBeenCalledWith(8_000)
+  })
+
+  it('names the teams in the style of the league it was asked', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ncaabFinal })
+    expect(await fetchEspnGameById('ncaab', '401921882')).toMatchObject({ homeTeam: 'Iowa Hawkeyes' })
   })
 
   it('returns null when ESPN does not know the game', async () => {

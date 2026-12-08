@@ -10,6 +10,7 @@ import type { PostseasonGame } from '../espn-postseason'
 import type { EspnGameSnapshot } from '../espn-game'
 import type { WinnerSquare } from '../game-winners'
 import type { WinnerInsert } from '../winners'
+import nflFinal from './fixtures/espn-summary-nfl-final.json'
 
 const NOW = new Date('2026-12-19T18:00:00Z')
 const ROWS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -507,6 +508,22 @@ describe('refreshBowlSeasonScores for an NFL playoffs or March Madness pool', ()
     })
     // The winning square is the Chiefs' digit (1) on the rows, the Bills' (0) on the columns
     expect(replaced[0].winners[0]).toMatchObject({ square_id: 'sq-1-0', win_type: 'normal' })
+  })
+
+  it('names NFL teams by nickname, read through ESPN\'s real per-game reply', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => nflFinal }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const w = nflWorld([
+        nflGame({ espn_game_id: '401873096', status: 'in_progress', home_team: 'Chiefs', away_team: 'Rams' }),
+      ])
+      const { store, updates } = fakeStore(w)
+      // No fetchGameById: the real by-id reader, on a stubbed fetch
+      await refreshBowlSeasonScores(store, 'sq1', { now: () => NOW })
+      expect(updates[0].patch).toMatchObject({ home_team: 'Rams', home_score: 10, away_team: 'Chiefs', away_score: 17 })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('resets the names to ESPN\'s order before kickoff, and writes no score or status', async () => {

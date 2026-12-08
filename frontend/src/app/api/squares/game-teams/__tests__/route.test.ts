@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import nflFinal from '@/lib/squares/__tests__/fixtures/espn-summary-nfl-final.json'
+import ncaabFinal from '@/lib/squares/__tests__/fixtures/espn-summary-ncaab-final.json'
 import { nflFinalReply } from '@/lib/squares/__tests__/fixtures/espn-summary-live'
 
 const GAME_ID = '11111111-1111-4111-8111-111111111111'
@@ -12,6 +13,8 @@ const OTHER_POOL_ID = '66666666-6666-4666-8666-666666666666'
 
 // The NFL final fixture's ESPN id: Rams at home, Chiefs away
 const ESPN_ID = '401873096'
+// The college basketball final fixture's ESPN id: Iowa at home, Indiana away
+const NCAAB_ID = '401921882'
 
 type Row = Record<string, unknown>
 
@@ -136,24 +139,40 @@ describe('POST /api/squares/game-teams: linking a game to ESPN', () => {
     espnReplies(nflFinal)
     const response = await post({
       sqGameId: GAME_ID,
-      homeTeam: 'Kansas City Chiefs',
-      awayTeam: 'Los Angeles Rams',
+      homeTeam: 'Chiefs',
+      awayTeam: 'Rams',
       espnGameId: ESPN_ID,
     })
     expect(response.status).toBe(200)
+    // An NFL pool names teams by nickname
     expect(writes).toEqual([
       {
         table: 'sq_games',
-        values: { espn_game_id: ESPN_ID, home_team: 'Los Angeles Rams', away_team: 'Kansas City Chiefs' },
+        values: { espn_game_id: ESPN_ID, home_team: 'Rams', away_team: 'Chiefs' },
         where: [['id', GAME_ID]],
       },
     ])
     expect(await response.json()).toEqual({
       success: true,
       espnGameId: ESPN_ID,
-      homeTeam: 'Los Angeles Rams',
-      awayTeam: 'Kansas City Chiefs',
+      homeTeam: 'Rams',
+      awayTeam: 'Chiefs',
     })
+  })
+
+  it("writes ESPN's full team names on a March Madness pool", async () => {
+    tables.sq_pools[0].event_type = 'march_madness'
+    espnReplies(ncaabFinal)
+    await post({ sqGameId: GAME_ID, homeTeam: 'Indiana', awayTeam: 'Iowa', espnGameId: NCAAB_ID })
+    expect(writes[0].values).toEqual({ espn_game_id: NCAAB_ID, home_team: 'Iowa Hawkeyes', away_team: 'Indiana Hoosiers' })
+  })
+
+  it('saves the same names the check showed', async () => {
+    espnReplies(nflFinal)
+    const shown = await (await get({ sqGameId: GAME_ID, espnGameId: ESPN_ID })).json()
+    espnReplies(nflFinal)
+    await post({ sqGameId: GAME_ID, homeTeam: 'x', awayTeam: 'y', espnGameId: ESPN_ID })
+    expect(writes[0].values).toMatchObject({ home_team: shown.homeTeam, away_team: shown.awayTeam })
   })
 
   it("looks the id up in the pool's league: men's college basketball for March Madness", async () => {
@@ -176,7 +195,7 @@ describe('POST /api/squares/game-teams: linking a game to ESPN', () => {
     tables.sq_games[0] = { ...tables.sq_games[0], espn_game_id: ESPN_ID }
     espnReplies(nflFinal)
     await post({ sqGameId: GAME_ID, homeTeam: 'Chiefs', awayTeam: 'Rams', espnGameId: ESPN_ID })
-    expect(writes[0].values).toEqual({ home_team: 'Los Angeles Rams', away_team: 'Kansas City Chiefs' })
+    expect(writes[0].values).toEqual({ home_team: 'Rams', away_team: 'Chiefs' })
   })
 
   it('refuses an id ESPN does not know, and writes nothing', async () => {
@@ -274,8 +293,8 @@ describe('GET /api/squares/game-teams: what ESPN lists for an id', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     expect(await response.json()).toEqual({
       espnGameId: ESPN_ID,
-      homeTeam: 'Los Angeles Rams',
-      awayTeam: 'Kansas City Chiefs',
+      homeTeam: 'Rams',
+      awayTeam: 'Chiefs',
       bothNamed: true,
     })
     expect(mockFetch).toHaveBeenCalledTimes(1)

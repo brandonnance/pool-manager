@@ -9,7 +9,9 @@
  * On an NFL playoffs or March Madness pool a game linked to ESPN takes ESPN's
  * home and away names in ESPN's order (`espnTeams`, lib/squares/live-sync.ts,
  * the same rule as the score refresh and Sync now), so a score is never saved
- * under the other team's name. Saving looks the id up first: an id ESPN does
+ * under the other team's name. Names follow the league (`TEAM_NAME_STYLE`,
+ * lib/squares/espn-game.ts): NFL nicknames, March Madness full names; the check
+ * and the save read them the same way, so the dialog shows what is saved. Saving looks the id up first: an id ESPN does
  * not know is refused (422) and ESPN failing is a 502; either way nothing is
  * written. While ESPN lists a side as TBD the typed names are saved.
  *

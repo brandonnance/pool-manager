@@ -19,8 +19,8 @@ const reply = (status: number, body: unknown) => ({ ok: status < 400, status, js
 const props = {
   gameId: 'game-1',
   gameName: 'Super Bowl',
-  homeTeam: 'Kansas City Chiefs',
-  awayTeam: 'Los Angeles Rams',
+  homeTeam: 'Chiefs',
+  awayTeam: 'Rams',
   espnGameId: null,
 }
 
@@ -56,7 +56,7 @@ describe('EditGameTeamsButton on a single-game pool or a College Football game',
     const [url, init] = mockFetch.mock.calls[0]
     expect(url).toBe('/api/squares/game-teams')
     expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body)).toEqual({ sqGameId: 'game-1', homeTeam: 'Kansas City Chiefs', awayTeam: 'Los Angeles Rams' })
+    expect(JSON.parse(init.body)).toEqual({ sqGameId: 'game-1', homeTeam: 'Chiefs', awayTeam: 'Rams' })
     expect(createClient).not.toHaveBeenCalled()
   })
 
@@ -72,14 +72,14 @@ describe('EditGameTeamsButton on a single-game pool or a College Football game',
 describe('EditGameTeamsButton on an NFL playoffs or March Madness game', () => {
   it('shows the teams ESPN lists before saving, and saves only after the check', async () => {
     mockFetch.mockResolvedValueOnce(
-      reply(200, { espnGameId: '401873096', homeTeam: 'Los Angeles Rams', awayTeam: 'Kansas City Chiefs', bothNamed: true })
+      reply(200, { espnGameId: '401873096', homeTeam: 'Rams', awayTeam: 'Chiefs', bothNamed: true })
     )
     open({ linksToEspn: true })
     fireEvent.change(espnField()!, { target: { value: ' 401873096 ' } })
     expect(save()).toBeDisabled()
 
     fireEvent.click(screen.getByRole('button', { name: /check/i }))
-    expect(await screen.findByText('ESPN lists: Kansas City Chiefs at Los Angeles Rams')).toBeInTheDocument()
+    expect(await screen.findByText('ESPN lists: Chiefs at Rams')).toBeInTheDocument()
     expect(mockFetch.mock.calls[0][0]).toBe('/api/squares/game-teams?sqGameId=game-1&espnGameId=401873096')
     expect(save()).toBeEnabled()
 
@@ -88,8 +88,8 @@ describe('EditGameTeamsButton on an NFL playoffs or March Madness game', () => {
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled())
     expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({
       sqGameId: 'game-1',
-      homeTeam: 'Kansas City Chiefs',
-      awayTeam: 'Los Angeles Rams',
+      homeTeam: 'Chiefs',
+      awayTeam: 'Rams',
       espnGameId: '401873096',
     })
     expect(createClient).not.toHaveBeenCalled()
@@ -97,7 +97,7 @@ describe('EditGameTeamsButton on an NFL playoffs or March Madness game', () => {
 
   it('needs a new check once the id is edited', async () => {
     mockFetch.mockResolvedValueOnce(
-      reply(200, { espnGameId: '401873096', homeTeam: 'Los Angeles Rams', awayTeam: 'Kansas City Chiefs', bothNamed: true })
+      reply(200, { espnGameId: '401873096', homeTeam: 'Rams', awayTeam: 'Chiefs', bothNamed: true })
     )
     open({ linksToEspn: true })
     fireEvent.change(espnField()!, { target: { value: '401873096' } })
@@ -118,11 +118,11 @@ describe('EditGameTeamsButton on an NFL playoffs or March Madness game', () => {
   })
 
   it('says the typed names are kept while ESPN has not named both teams', async () => {
-    mockFetch.mockResolvedValueOnce(reply(200, { espnGameId: '401', homeTeam: 'Los Angeles Rams', awayTeam: 'TBD', bothNamed: false }))
+    mockFetch.mockResolvedValueOnce(reply(200, { espnGameId: '401', homeTeam: 'Rams', awayTeam: 'TBD', bothNamed: false }))
     open({ linksToEspn: true })
     fireEvent.change(espnField()!, { target: { value: '401' } })
     fireEvent.click(screen.getByRole('button', { name: /check/i }))
-    expect(await screen.findByText('ESPN lists: TBD at Los Angeles Rams')).toBeInTheDocument()
+    expect(await screen.findByText('ESPN lists: TBD at Rams')).toBeInTheDocument()
     expect(screen.getByText(/the names above are kept/i)).toBeInTheDocument()
   })
 

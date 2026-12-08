@@ -218,7 +218,7 @@ describe('applyEspnScore', () => {
 describe('an ESPN reply run through applyEspnScore on a game that pays halftime', () => {
   // The NFL final fixture (Rams 10, Chiefs 17: quarters 0-7-3-0 and 0-9-0-8) with a live status
   function espnReply(status: string, period: number, quarters: number): EspnGameSnapshot {
-    const snapshot = mapEspnSummary(liveNflReply({ status, period, clock: '4:12', quarters }))
+    const snapshot = mapEspnSummary(liveNflReply({ status, period, clock: '4:12', quarters }), 'nfl')
     if (!snapshot) throw new Error('fixture did not map')
     return snapshot
   }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import nflFinal from '@/lib/squares/__tests__/fixtures/espn-summary-nfl-final.json'
+import ncaabFinal from '@/lib/squares/__tests__/fixtures/espn-summary-ncaab-final.json'
 import { liveNflReply } from '@/lib/squares/__tests__/fixtures/espn-summary-live'
 
 const GAME_ID = '11111111-1111-4111-8111-111111111111'
@@ -258,21 +259,29 @@ describe('POST /api/squares/sync-score: saving the score', () => {
     espnReplies(liveNfl('STATUS_SCHEDULED', 0, 0))
     expect(await (await post({ sqGameId: GAME_ID })).json()).toMatchObject({ success: true, status: 'scheduled' })
     expect(writes).toEqual([
-      { kind: 'update', target: 'sq_games', args: { home_team: 'Los Angeles Rams', away_team: 'Kansas City Chiefs' } },
+      { kind: 'update', target: 'sq_games', args: { home_team: 'Rams', away_team: 'Chiefs' } },
     ])
   })
 
   it('corrects teams typed the other way round in the same write as the scores', async () => {
-    tables.sq_games[0] = { ...tables.sq_games[0], home_team: 'Kansas City Chiefs', away_team: 'Los Angeles Rams' }
+    tables.sq_games[0] = { ...tables.sq_games[0], home_team: 'Chiefs', away_team: 'Rams' }
     espnReplies(nflFinal)
     await post({ sqGameId: GAME_ID })
     expect(writes.filter((w) => w.kind === 'update')).toHaveLength(1)
+    // NFL teams by nickname, as NFL pools name them
     expect(gameUpdate()).toMatchObject({
-      home_team: 'Los Angeles Rams',
+      home_team: 'Rams',
       home_score: 10,
-      away_team: 'Kansas City Chiefs',
+      away_team: 'Chiefs',
       away_score: 17,
     })
+  })
+
+  it('writes ESPN\'s full team names on a March Madness pool', async () => {
+    tables.sq_pools[0].event_type = 'march_madness'
+    espnReplies({ ...ncaabFinal, header: { ...ncaabFinal.header, id: '401873096' } })
+    await post({ sqGameId: GAME_ID })
+    expect(gameUpdate()).toMatchObject({ home_team: 'Iowa Hawkeyes', away_team: 'Indiana Hoosiers' })
   })
 
   it('leaves a College Football game\'s names to its own refresh', async () => {

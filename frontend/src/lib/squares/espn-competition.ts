@@ -30,18 +30,25 @@ export function num(v: unknown): number | null {
 }
 
 /**
- * A competitor's team name, or TBD for an unfilled slot. `short` prefers ESPN's
- * shortDisplayName ("Minnesota"), `full` its displayName ("Minnesota Golden Gophers").
+ * How a team is named:
+ * - `short`: ESPN's shortDisplayName ("Minnesota"), else its displayName
+ * - `nickname`: shortDisplayName, else the team's `name` ("Chiefs"; a per-game
+ *   summary carries no shortDisplayName), else its displayName
+ * - `full`: displayName ("Minnesota Golden Gophers")
  */
-export function teamName(competitor: Rec, prefer: 'short' | 'full'): string {
+export type TeamNameStyle = 'short' | 'nickname' | 'full'
+
+/** A competitor's team name in the given style, or TBD for an unfilled slot. */
+export function teamName(competitor: Rec, prefer: TeamNameStyle): string {
   const team = competitor.team
   if (!isRecord(team)) return TBD_TEAM
   const id = str(team.id)
   const abbr = str(team.abbreviation)
   // Unfilled slots come back as team id "-1"/"-2" with abbreviation "TBD"
   if (!id || id.startsWith('-') || !abbr || abbr === TBD_TEAM) return TBD_TEAM
-  const short = prefer === 'short' ? str(team.shortDisplayName) : null
-  return short ?? str(team.displayName) ?? abbr
+  const short = prefer === 'full' ? null : str(team.shortDisplayName)
+  const nickname = prefer === 'nickname' ? str(team.name) : null
+  return short ?? nickname ?? str(team.displayName) ?? abbr
 }
 
 function lineScores(competitor: Rec): Rec[] {
@@ -89,7 +96,7 @@ export interface CompetitionCore {
 
 export interface CompetitionOptions {
   /** Which team name to use (see `teamName`) */
-  teamName: 'short' | 'full'
+  teamName: TeamNameStyle
   /**
    * When ESPN's status has no period (a per-game summary of a finished game),
    * take the number of periods listed in the line scores for a started game.
