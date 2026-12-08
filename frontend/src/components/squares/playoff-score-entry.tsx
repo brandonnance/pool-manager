@@ -262,7 +262,7 @@ export function PlayoffScoreEntry({
                   type="button"
                   variant={status === 'in_progress' ? 'default' : 'outline'}
                   onClick={() => setStatus('in_progress')}
-                  className={status === 'in_progress' ? 'bg-stamp text-white hover:bg-stamp/90' : ''}
+                  className={status === 'in_progress' ? 'bg-stamp text-paper hover:bg-stamp/90' : ''}
                   size="sm"
                 >
                   In Progress

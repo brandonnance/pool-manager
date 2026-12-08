@@ -20,10 +20,9 @@ export default async function Image({ params }: { params: Promise<{ slug: string
     : { data: null }
   if (!sqPool || !pool) return renderShareCard(BRAND_CARD)
 
-  // A college pool is named for its games (playoff only, or bowls too), as on the page.
-  // select('*') so this still works before the `included` column exists.
+  // A college pool is named for its games (playoff only, or bowls too), as on the page
   const { data: games } = isBowlSeason(sqPool.event_type)
-    ? await supabase.from('sq_games').select('*').eq('sq_pool_id', sqPool.id)
+    ? await supabase.from('sq_games').select('round, included').eq('sq_pool_id', sqPool.id)
     : { data: null }
 
   const final = pool.status === 'completed'

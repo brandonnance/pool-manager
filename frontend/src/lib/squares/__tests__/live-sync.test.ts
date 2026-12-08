@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { applyEspnScore } from '../live-sync'
+import { applyEspnScore, espnScorePatch } from '../live-sync'
+import { mapEspnSummary, type EspnGameSnapshot } from '../espn-game'
+import { liveNflReply } from './fixtures/espn-summary-live'
 
 type Step = { kind: string; target: string; args: unknown }
 
@@ -45,16 +47,17 @@ const game = {
   reverseScoring: true,
   rowNumbers: digits,
   colNumbers: digits,
+  takesEspnTeams: true,
+  halftimeHomeScore: null,
+  halftimeAwayScore: null,
 }
-import type { SyncScoreResponse } from '@/app/api/squares/sync-score/route'
 
-const score: SyncScoreResponse = {
-  success: true,
+const score: EspnGameSnapshot = {
   espnGameId: '401',
   homeTeam: 'Home',
   awayTeam: 'Away',
   isHalftime: false,
-  lastUpdated: '2027-01-10T20:00:00Z',
+  canceled: false,
   status: 'in_progress',
   homeScore: 14,
   awayScore: 7,
@@ -66,6 +69,7 @@ const score: SyncScoreResponse = {
   q3AwayScore: null,
   period: 2,
   clock: '4:12',
+  gameTime: null,
 }
 
 const winnersWritten = (steps: Step[]) =>
@@ -150,5 +154,192 @@ describe('applyEspnScore', () => {
     const { client } = fakeSupabase({ fail: ['update:sq_games'] })
     const result = await applyEspnScore(client, game, score)
     expect(result.error).toMatch(/failed/)
+  })
+
+  it('never moves a game back to scheduled: a scheduled reply writes only ESPN\'s teams', async () => {
+    const { client, steps } = fakeSupabase()
+    const result = await applyEspnScore(client, game, {
+      ...score,
+      status: 'scheduled',
+      homeScore: null,
+      awayScore: null,
+      period: null,
+      clock: null,
+    })
+    expect(result).toEqual({ error: null, final: false })
+    expect(gameUpdate(steps)).toEqual({ home_team: 'Home', away_team: 'Away' })
+    expect(steps.some((s) => s.kind === 'rpc')).toBe(false)
+  })
+
+  it('a scheduled reply that names a side TBD writes nothing', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, game, {
+      ...score,
+      awayTeam: 'TBD',
+      status: 'scheduled',
+      homeScore: null,
+      awayScore: null,
+      period: null,
+      clock: null,
+    })
+    expect(steps.some((s) => s.kind === 'update')).toBe(false)
+  })
+
+  it('on a pool that keeps its own names (College Football) writes no team names', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, { ...game, takesEspnTeams: false }, score)
+    expect(gameUpdate(steps)).toMatchObject({ home_score: 14, away_score: 7 })
+    expect(gameUpdate(steps)).not.toHaveProperty('home_team')
+    expect(gameUpdate(steps)).not.toHaveProperty('away_team')
+  })
+
+  it('saves the score but no winner while numbers are not locked', async () => {
+    const { client, steps } = fakeSupabase()
+    const result = await applyEspnScore(
+      client,
+      { ...game, rowNumbers: null, colNumbers: null },
+      { ...score, status: 'final', homeScore: 27, awayScore: 13 }
+    )
+    expect(result).toEqual({ error: null, final: true })
+    expect(gameUpdate(steps)).toMatchObject({ status: 'final', home_score: 27, away_score: 13 })
+    expect(steps.some((s) => s.kind === 'rpc' || s.target === 'sq_squares')).toBe(false)
+  })
+
+  it('keeps the halftime winner from the stored half when the reply carries no halftime score', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(
+      client,
+      { ...game, paysHalftime: true, reverseScoring: false, halftimeHomeScore: 10, halftimeAwayScore: 3 },
+      { ...score, status: 'final', homeScore: 27, awayScore: 13, period: 4 }
+    )
+    expect(winnersWritten(steps)).toEqual([
+      ['halftime', 'sq-0-3'],
+      ['normal', 'sq-7-3'],
+    ])
+    // The stored half is not rewritten
+    expect(gameUpdate(steps)).not.toHaveProperty('halftime_home_score')
+  })
+
+  it('writes extra columns (the ESPN id when a game is linked) in the same update as the score', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, game, { ...score, status: 'final', homeScore: 27, awayScore: 13 }, {
+      espn_game_id: '401',
+      game_time: '2026-12-19T17:00:00.000Z',
+    })
+    expect(steps.filter((s) => s.kind === 'update')).toHaveLength(1)
+    expect(gameUpdate(steps)).toMatchObject({
+      espn_game_id: '401',
+      game_time: '2026-12-19T17:00:00.000Z',
+      home_team: 'Home',
+      status: 'final',
+      home_score: 27,
+    })
+  })
+
+  it('does not take a running second-quarter score as the half, even if one is passed in', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(
+      client,
+      { ...game, paysHalftime: true, reverseScoring: false },
+      { ...score, period: 2, isHalftime: false, halftimeHomeScore: 10, halftimeAwayScore: 3 }
+    )
+    expect(steps.some((s) => s.kind === 'rpc')).toBe(false)
+    expect(gameUpdate(steps)).not.toHaveProperty('halftime_home_score')
+  })
+})
+
+// ESPN's reply for one game, through the mapper the sync route uses, into applyEspnScore
+describe('an ESPN reply run through applyEspnScore on a game that pays halftime', () => {
+  // The NFL final fixture (Rams 10, Chiefs 17: quarters 0-7-3-0 and 0-9-0-8) with a live status
+  function espnReply(status: string, period: number, quarters: number): EspnGameSnapshot {
+    const snapshot = mapEspnSummary(liveNflReply({ status, period, clock: '4:12', quarters }), 'nfl')
+    if (!snapshot) throw new Error('fixture did not map')
+    return snapshot
+  }
+  const halftimeGame = { ...game, paysHalftime: true, reverseScoring: false }
+
+  it('in the second quarter records no halftime score and no halftime winner', async () => {
+    const { client, steps } = fakeSupabase()
+    const result = await applyEspnScore(client, halftimeGame, espnReply('STATUS_IN_PROGRESS', 2, 2))
+    expect(result).toEqual({ error: null, final: false })
+    expect(gameUpdate(steps)).toMatchObject({ status: 'in_progress', home_score: 7, away_score: 9, current_period: 2 })
+    expect(gameUpdate(steps)).not.toHaveProperty('halftime_home_score')
+    expect(gameUpdate(steps)).not.toHaveProperty('halftime_away_score')
+    expect(steps.some((s) => s.kind === 'rpc')).toBe(false)
+  })
+
+  it('at halftime records the halftime score and its winner', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, halftimeGame, espnReply('STATUS_HALFTIME', 2, 2))
+    expect(gameUpdate(steps)).toMatchObject({ halftime_home_score: 7, halftime_away_score: 9, status: 'in_progress' })
+    // home 7 is the row digit, away 9 the column digit
+    expect(winnersWritten(steps)).toEqual([['halftime', 'sq-7-9']])
+  })
+
+  it('in the third quarter records the halftime score and its winner', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, halftimeGame, espnReply('STATUS_IN_PROGRESS', 3, 3))
+    expect(gameUpdate(steps)).toMatchObject({ halftime_home_score: 7, halftime_away_score: 9 })
+    expect(winnersWritten(steps)).toEqual([['halftime', 'sq-7-9']])
+  })
+
+  it('between quarters keeps the game in progress', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, halftimeGame, espnReply('STATUS_END_PERIOD', 1, 1))
+    expect(gameUpdate(steps).status).toBe('in_progress')
+  })
+})
+
+// A linked NFL playoffs or March Madness game takes ESPN's teams in ESPN's order
+// on every ESPN write, so a score is never saved under the other team's name
+describe('espnScorePatch: the teams', () => {
+  const sb = { ...score, homeTeam: 'Kansas City Chiefs', awayTeam: 'Buffalo Bills', homeScore: 21, awayScore: 10 }
+
+  it('after kickoff writes ESPN\'s names and ESPN\'s scores together, home score under the home name', () => {
+    expect(espnScorePatch(sb, false, true)).toMatchObject({
+      home_team: 'Kansas City Chiefs',
+      home_score: 21,
+      away_team: 'Buffalo Bills',
+      away_score: 10,
+    })
+  })
+
+  it('before kickoff writes only the names', () => {
+    expect(espnScorePatch({ ...sb, status: 'scheduled', homeScore: null, awayScore: null }, false, true)).toEqual({
+      home_team: 'Kansas City Chiefs',
+      away_team: 'Buffalo Bills',
+    })
+  })
+
+  it('keeps the row\'s names while ESPN lists a side as TBD', () => {
+    const patch = espnScorePatch({ ...sb, homeTeam: 'TBD' }, false, true)
+    expect(patch).toMatchObject({ home_score: 21, away_score: 10 })
+    expect(patch).not.toHaveProperty('home_team')
+    expect(patch).not.toHaveProperty('away_team')
+    expect(espnScorePatch({ ...sb, awayTeam: 'TBD', status: 'scheduled', homeScore: null, awayScore: null }, false, true)).toBeNull()
+  })
+
+  it('before kickoff also writes ESPN\'s kickoff time, since kickoffs move', () => {
+    const scheduled = { ...sb, status: 'scheduled' as const, homeScore: null, awayScore: null }
+    expect(espnScorePatch({ ...scheduled, gameTime: '2027-01-10T21:30:00.000Z' }, false, true)).toEqual({
+      home_team: 'Kansas City Chiefs',
+      away_team: 'Buffalo Bills',
+      game_time: '2027-01-10T21:30:00.000Z',
+    })
+    // Even while ESPN lists a side as TBD
+    expect(espnScorePatch({ ...scheduled, awayTeam: 'TBD', gameTime: '2027-01-10T21:30:00.000Z' }, false, true)).toEqual({
+      game_time: '2027-01-10T21:30:00.000Z',
+    })
+  })
+
+  it('never clears a kickoff time, and leaves it alone once the game has started', () => {
+    expect(espnScorePatch({ ...sb, status: 'scheduled', homeScore: null, awayScore: null, gameTime: null }, false, true))
+      .not.toHaveProperty('game_time')
+    expect(espnScorePatch({ ...sb, gameTime: '2027-01-10T21:30:00.000Z' }, false, true)).not.toHaveProperty('game_time')
+  })
+
+  it('writes no names when told not to', () => {
+    expect(espnScorePatch(sb, false, false)).not.toHaveProperty('home_team')
+    expect(espnScorePatch({ ...sb, status: 'scheduled' }, false, false)).toBeNull()
   })
 })

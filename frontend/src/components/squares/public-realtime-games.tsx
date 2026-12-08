@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@supabase/supabase-js'
+import { usePageFreshness } from '@/hooks/use-page-freshness'
+import { createClient, type RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +15,7 @@ import { winningRoundFor } from '@/lib/squares'
 import { isBowlSeason } from '@/lib/squares/event-types'
 import { isIncluded } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
+import { onPoolGameRows } from '@/lib/squares/realtime-filter'
 import { BowlGameDays, BowlGameSummary } from './bowl-game-list'
 
 interface Game {
@@ -86,6 +88,11 @@ interface PublicRealtimeGamesProps {
   eventType?: string
   /** Before numbers are drawn a bowl-season pool still shows its schedule */
   numbersLocked?: boolean
+  /**
+   * Keep asking the server to refresh scores from ESPN while the page is open:
+   * the page's own `refreshesScoresOnView` (never a single-game or completed pool)
+   */
+  refreshesScores?: boolean
 }
 
 function createAnonClient() {
@@ -107,8 +114,10 @@ export function PublicRealtimeGames({
   scoringMode,
   eventType = 'nfl_playoffs',
   numbersLocked = true,
+  refreshesScores = false,
 }: PublicRealtimeGamesProps) {
   const router = useRouter()
+  const { onChannelStatus, forgetChannel } = usePageFreshness()
   const bowlSeason = isBowlSeason(eventType)
   const [games, setGames] = useState<Game[]>(initialGames)
   const [winners, setWinners] = useState<Winner[]>(initialWinners)
@@ -144,12 +153,16 @@ export function PublicRealtimeGames({
     }
   }, [router])
 
-  // Bowl season: keep scores moving while the page is open. The page's own
-  // server render already asked once, so no extra request on load.
-  useScoreRefresh(sqPoolId, { enabled: bowlSeason, onChanged: () => refreshSoon.current() })
+  // College Football, NFL playoffs and March Madness: keep scores moving while
+  // the page is open. The page's own server render already asked once, so no
+  // extra request on load.
+  useScoreRefresh(sqPoolId, { enabled: refreshesScores, onChanged: () => refreshSoon.current() })
 
-  // Stable game IDs for subscription filtering - only changes when initialGames changes
-  const gameIds = useMemo(() => initialGames.map((g) => g.id), [initialGames])
+  // This pool's game ids for subscription filtering (on the server for up to 100
+  // games, and in the handlers always). Keyed on the ids themselves, so a page
+  // refresh that brings the same games keeps the channels open.
+  const gameIdsKey = useMemo(() => initialGames.map((g) => g.id).sort().join(','), [initialGames])
+  const gameIds = useMemo(() => (gameIdsKey ? gameIdsKey.split(',') : []), [gameIdsKey])
 
   // Create a lookup map for squares by position
   const squaresByPosition = useMemo(() => {
@@ -237,12 +250,13 @@ export function PublicRealtimeGames({
           })
         }
       )
-      .subscribe()
+      .subscribe((status) => onChannelStatus('games', status))
 
     return () => {
+      forgetChannel('games')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId])
+  }, [sqPoolId, onChannelStatus, forgetChannel])
 
   // Subscribe to winner changes
   useEffect(() => {
@@ -250,33 +264,28 @@ export function PublicRealtimeGames({
 
     const supabase = createAnonClient()
 
-    const channel = supabase
-      .channel(`public-winners-${sqPoolId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'sq_winners',
-        },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const newWinner = payload.new as Database['public']['Tables']['sq_winners']['Row']
-            if (gameIds.includes(newWinner.sq_game_id)) {
-              setWinners((prev) => [...prev, newWinner as Winner])
-            }
-          } else if (payload.eventType === 'DELETE') {
-            const deleted = payload.old as { id: string }
-            setWinners((prev) => prev.filter((w) => w.id !== deleted.id))
+    const channel = onPoolGameRows(
+      supabase.channel(`public-winners-${sqPoolId}`),
+      'sq_winners',
+      gameIds,
+      (payload: RealtimePostgresChangesPayload<Database['public']['Tables']['sq_winners']['Row']>) => {
+        if (payload.eventType === 'INSERT') {
+          const newWinner = payload.new as Database['public']['Tables']['sq_winners']['Row']
+          if (gameIds.includes(newWinner.sq_game_id)) {
+            setWinners((prev) => [...prev, newWinner as Winner])
           }
+        } else if (payload.eventType === 'DELETE') {
+          const deleted = payload.old as { id: string }
+          setWinners((prev) => prev.filter((w) => w.id !== deleted.id))
         }
-      )
-      .subscribe()
+      }
+    ).subscribe((status) => onChannelStatus('winners', status))
 
     return () => {
+      forgetChannel('winners')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, gameIds])
+  }, [sqPoolId, gameIds, onChannelStatus, forgetChannel])
 
   // Subscribe to score changes (for score_change and hybrid modes)
   useEffect(() => {
@@ -285,40 +294,35 @@ export function PublicRealtimeGames({
 
     const supabase = createAnonClient()
 
-    const channel = supabase
-      .channel(`public-score-changes-${sqPoolId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'sq_score_changes',
-        },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const newChange = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
-            if (newChange.sq_game_id && gameIds.includes(newChange.sq_game_id)) {
-              setScoreChanges((prev) => [...prev, newChange as ScoreChange])
-            }
-          } else if (payload.eventType === 'UPDATE') {
-            const updated = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
-            if (updated.sq_game_id && gameIds.includes(updated.sq_game_id)) {
-              setScoreChanges((prev) =>
-                prev.map((sc) => (sc.id === updated.id ? { ...sc, ...updated } as ScoreChange : sc))
-              )
-            }
-          } else if (payload.eventType === 'DELETE') {
-            const deleted = payload.old as { id: string }
-            setScoreChanges((prev) => prev.filter((sc) => sc.id !== deleted.id))
+    const channel = onPoolGameRows(
+      supabase.channel(`public-score-changes-${sqPoolId}`),
+      'sq_score_changes',
+      gameIds,
+      (payload: RealtimePostgresChangesPayload<Database['public']['Tables']['sq_score_changes']['Row']>) => {
+        if (payload.eventType === 'INSERT') {
+          const newChange = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
+          if (newChange.sq_game_id && gameIds.includes(newChange.sq_game_id)) {
+            setScoreChanges((prev) => [...prev, newChange as ScoreChange])
           }
+        } else if (payload.eventType === 'UPDATE') {
+          const updated = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
+          if (updated.sq_game_id && gameIds.includes(updated.sq_game_id)) {
+            setScoreChanges((prev) =>
+              prev.map((sc) => (sc.id === updated.id ? { ...sc, ...updated } as ScoreChange : sc))
+            )
+          }
+        } else if (payload.eventType === 'DELETE') {
+          const deleted = payload.old as { id: string }
+          setScoreChanges((prev) => prev.filter((sc) => sc.id !== deleted.id))
         }
-      )
-      .subscribe()
+      }
+    ).subscribe((status) => onChannelStatus('score-changes', status))
 
     return () => {
+      forgetChannel('score-changes')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, gameIds, scoringMode])
+  }, [sqPoolId, gameIds, scoringMode, onChannelStatus, forgetChannel])
 
   // Group winners by change_order for score change log - includes both score_change and hybrid types
   const winnersByChangeOrder = new Map<number, Winner[]>()

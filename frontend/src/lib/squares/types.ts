@@ -26,6 +26,7 @@ export type WinningRound =
   | 'cfp_qf'
   | 'cfp_sf'
   | 'cfp_final'
+  | 'cfp_final_halftime'
   | 'score_change_forward'
   | 'score_change_reverse'
   | 'score_change_both'
@@ -102,28 +103,12 @@ export interface ScoreValidationResult {
 }
 
 /**
- * Win types for squares
+ * What ESPN lists for a game id (GET /api/squares/game-teams, the edit dialog's
+ * check): ESPN's names in ESPN's order; `bothNamed` is false while either is TBD.
  */
-export type WinType =
-  | 'normal'
-  | 'reverse'
-  | 'halftime'
-  | 'halftime_reverse'
-  | 'q1'
-  | 'q1_reverse'
-  | 'q3'
-  | 'q3_reverse'
-  | 'score_change'
-  | 'score_change_reverse'
-  | 'score_change_final'
-  | 'score_change_final_reverse'
-
-/**
- * Pool modes
- */
-export type PoolMode = 'single_game' | 'full_playoff'
-
-/**
- * Scoring modes for single game
- */
-export type ScoringMode = 'quarter' | 'score_change'
+export interface EspnGameCheck {
+  espnGameId: string
+  homeTeam: string
+  awayTeam: string
+  bothNamed: boolean
+}

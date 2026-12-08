@@ -310,9 +310,7 @@ export function SingleGameContent({
         let round: WinningRound = null
 
         // Score change mode win types
-        if (winner.win_type === 'score_change_final_both') {
-          round = 'score_change_final_both'
-        } else if (winner.win_type === 'score_change_final_reverse') {
+        if (winner.win_type === 'score_change_final_reverse') {
           round = 'score_change_final_reverse'
         } else if (winner.win_type === 'score_change_final') {
           round = 'score_change_final'
@@ -539,9 +537,9 @@ export function SingleGameContent({
                   if (!finalWinner && !finalReverseWinner) return null
 
                   return (
-                    <div className="rounded-lg border-2 border-purple-300 bg-purple-50 p-4">
+                    <div className="rounded-lg border-2 border-hl-violet bg-hl-violet/20 p-4">
                       <div className="text-center space-y-2">
-                        <div className="text-xs font-medium text-purple-600 uppercase tracking-wide">
+                        <div className="text-xs font-medium text-ink-muted uppercase tracking-wide">
                           Final Winner{reverseScoring ? 's' : ''}
                         </div>
                         <div className="flex items-center justify-center gap-6">
@@ -550,7 +548,7 @@ export function SingleGameContent({
                               {reverseScoring && (
                                 <div className="text-xs text-muted-foreground mb-1">Forward</div>
                               )}
-                              <div className="text-xl font-bold text-purple-700">
+                              <div className="text-xl font-bold text-ink">
                                 {finalWinner.winner_name || 'Unclaimed'}
                               </div>
                             </div>
@@ -558,7 +556,7 @@ export function SingleGameContent({
                           {reverseScoring && finalReverseWinner && (
                             <div className="text-center">
                               <div className="text-xs text-muted-foreground mb-1">Reverse</div>
-                              <div className="text-xl font-bold text-fuchsia-700">
+                              <div className="text-xl font-bold text-ink">
                                 {finalReverseWinner.winner_name || 'Unclaimed'}
                               </div>
                             </div>

@@ -72,9 +72,10 @@ export function getRoundConfig(eventType: string): RoundConfig {
         cfp_r1: 'R1',
         cfp_qf: 'QF',
         cfp_sf: 'SF',
+        cfp_final_halftime: 'FH',
         cfp_final: 'F',
       },
-      roundHierarchy: pickHierarchy([...BOWL_SEASON_ROUNDS]),
+      roundHierarchy: pickHierarchy([...BOWL_SEASON_ROUNDS, 'cfp_final_halftime']),
     }
   }
 
@@ -124,6 +125,13 @@ export function formatRoundWins(
     const sbIndex = allKeys.indexOf('super_bowl')
     if (sbIndex >= 0) {
       allKeys.splice(sbIndex, 0, 'super_bowl_halftime')
+    }
+  }
+  // Add the championship's halftime variant (College Football)
+  if (isBowlSeason(eventType)) {
+    const finalIndex = allKeys.indexOf('cfp_final')
+    if (finalIndex >= 0) {
+      allKeys.splice(finalIndex, 0, 'cfp_final_halftime')
     }
   }
   for (const round of allKeys) {

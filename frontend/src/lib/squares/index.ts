@@ -13,9 +13,6 @@ export type {
   Game,
   ScoreChange,
   ScoreValidationResult,
-  WinType,
-  PoolMode,
-  ScoringMode,
 } from './types'
 
 // Grid generation

@@ -1,9 +1,12 @@
 /**
- * Server-side score refresh for bowl-season squares pools.
+ * Server-side score refresh for squares pools whose games come from ESPN:
+ * College Football (the whole postseason in one ESPN call), NFL playoffs and
+ * March Madness (each linked game that is live or due, looked up by its ESPN
+ * id). Single-game pools are scored by hand and never refreshed here.
  *
- * Runs when anyone views the pool, so 40-odd games need no commissioner tab left
- * open. A burst of views makes one ESPN call: the first to claim the pool's
- * minute does the work, everyone else returns at once.
+ * Runs when anyone views the pool, so no commissioner tab has to be left open.
+ * A burst of views does the work once: the first to claim the pool's minute
+ * asks ESPN, everyone else returns at once.
  *
  * Server only (service-role client). The caller needs no authorization because
  * nothing here is chosen by the caller: scores come from ESPN, winners from the
@@ -15,19 +18,25 @@ import type { Database, Json } from '@/types/database'
 import {
   SCORE_REFRESH_INTERVAL_MS,
   needsEspnRefresh,
+  perGameRefreshDue,
   planScoreRefresh,
+  sameInstant,
   teamFillDue,
   type BowlGameRow,
   type GamePatch,
 } from './bowl-season'
 import { fetchPostseason, postseasonSeasonYear, type PostseasonGame } from './espn-postseason'
-import { isBowlSeason } from './event-types'
+import { fetchEspnGameById, type EspnGameSnapshot, type EspnSport } from './espn-game'
+import { isBowlSeason, linksGamesToEspnById, perGameEspnSport } from './event-types'
 import { computeGameWinners, countingScores, sameWinners, type WinnerSquare } from './game-winners'
+import { espnScorePatch } from './live-sync'
 import type { WinnerInsert } from './winners'
 
 export interface PoolForRefresh {
   id: string
   event_type: string | null
+  /** 'single_game' pools are scored by hand; undefined is read as a multi-game pool */
+  mode?: string | null
   pool_status: string | null
   numbers_locked: boolean
   row_numbers: number[] | null
@@ -56,7 +65,8 @@ export interface ScoreStore {
 }
 
 export type RefreshReason =
-  | 'not_bowl_season'
+  /** No such pool, or one whose scores do not come from ESPN (single game) */
+  | 'not_espn_pool'
   | 'completed'
   | 'nothing_due'
   | 'throttled'
@@ -71,7 +81,10 @@ export interface RefreshResult {
 
 interface Deps {
   now?: () => Date
+  /** College Football: the whole postseason */
   fetchGames?: (seasonYear: number) => Promise<PostseasonGame[]>
+  /** NFL playoffs, March Madness: one game by its ESPN id; null when ESPN does not know it */
+  fetchGameById?: (sport: EspnSport, espnGameId: string) => Promise<EspnGameSnapshot | null>
 }
 
 const skipped = (reason: RefreshReason): RefreshResult => ({ reason, gamesUpdated: 0, winnersUpdated: 0 })
@@ -89,17 +102,29 @@ export async function refreshBowlSeasonScores(
 ): Promise<RefreshResult> {
   const now = (deps.now ?? (() => new Date()))()
   const fetchGames = deps.fetchGames ?? fetchPostseason
+  const fetchGameById = deps.fetchGameById ?? fetchEspnGameById
 
   const pool = await store.getPool(sqPoolId)
-  if (!pool || !isBowlSeason(pool.event_type)) return skipped('not_bowl_season')
+  if (!pool || pool.mode === 'single_game') return skipped('not_espn_pool')
+  // NFL playoffs and March Madness read each game by id; College Football the whole postseason
+  const perGameSport = linksGamesToEspnById(pool) ? perGameEspnSport(pool.event_type) : null
+  if (!perGameSport && !isBowlSeason(pool.event_type)) return skipped('not_espn_pool')
   if (pool.pool_status === 'completed') return skipped('completed')
 
   let games = await store.getGames(sqPoolId)
   const numbersReady =
     pool.numbers_locked && pool.row_numbers?.length === 10 && pool.col_numbers?.length === 10
-  // ESPN is asked when a game is live or due, and about every half hour while a
-  // playoff slot is still TBD, so teams fill in as earlier rounds finish
-  const espnDue = needsEspnRefresh(games, now) || teamFillDue(games, pool.scores_synced_at, now)
+  // ESPN is asked when a linked game is live or due. A linked NFL playoffs or March
+  // Madness game with no kickoff time, or still scheduled well past it, is asked
+  // about once per half hour (`perGameRefreshDue`). College Football also asks
+  // about every half hour while a playoff slot is still TBD, so teams fill in as
+  // earlier rounds finish, and for a finished game still missing its halftime score.
+  const dueGames = perGameSport
+    ? games.filter((g) => perGameRefreshDue(g, pool.scores_synced_at, now))
+    : []
+  const espnDue = perGameSport
+    ? dueGames.length > 0
+    : needsEspnRefresh(games, now) || teamFillDue(games, pool.scores_synced_at, now)
   // Winners can be owed without any ESPN call: numbers locked after a game finished
   const winnersDue = numbersReady && games.some(hasCountingScore)
   if (!espnDue && !winnersDue) return skipped('nothing_due')
@@ -108,7 +133,12 @@ export async function refreshBowlSeasonScores(
 
   let gamesUpdated = 0
   let espnFailed = false
-  if (espnDue) {
+  if (espnDue && perGameSport) {
+    const result = await refreshGamesById(store, dueGames, (id) => fetchGameById(perGameSport, id))
+    gamesUpdated = result.updated.size
+    espnFailed = result.failed
+    games = games.map((g) => (result.updated.has(g.id) ? { ...g, ...result.updated.get(g.id) } : g))
+  } else if (espnDue) {
     try {
       const espnGames = await fetchGames(postseasonSeasonYear(now))
       const updates = planScoreRefresh(games, espnGames)
@@ -147,6 +177,49 @@ export async function refreshBowlSeasonScores(
   return { reason: espnFailed ? 'espn_failed' : 'ok', gamesUpdated, winnersUpdated }
 }
 
+/**
+ * Read each due game from ESPN by its id and save what changed, ESPN's team
+ * names in ESPN's order included (`espnScorePatch`). One game ESPN fails on, or
+ * does not know, is skipped; the rest still update.
+ */
+async function refreshGamesById(
+  store: ScoreStore,
+  dueGames: BowlGameRow[],
+  fetchOne: (espnGameId: string) => Promise<EspnGameSnapshot | null>
+): Promise<{ updated: Map<string, GamePatch>; failed: boolean }> {
+  const replies = await Promise.allSettled(dueGames.map((g) => fetchOne(g.espn_game_id!)))
+  const updated = new Map<string, GamePatch>()
+  let failed = false
+  for (const [i, reply] of replies.entries()) {
+    const row = dueGames[i]
+    if (reply.status === 'rejected' || reply.value === null) {
+      if (reply.status === 'rejected') {
+        console.error(`Squares score refresh: ESPN fetch failed for game ${row.espn_game_id}`, reply.reason)
+      }
+      failed = true
+      continue
+    }
+    const patch = changedFields(row, espnScorePatch(reply.value, Boolean(row.pays_halftime), true))
+    if (!patch) continue
+    await store.updateGame(row.id, patch)
+    updated.set(row.id, patch)
+  }
+  return { updated, failed }
+}
+
+/** The part of a patch that differs from the row (a kickoff time by instant); null when nothing does. */
+function changedFields(row: BowlGameRow, patch: GamePatch | null): GamePatch | null {
+  if (!patch) return null
+  const changed = Object.fromEntries(
+    Object.entries(patch).filter(([key, value]) =>
+      key === 'game_time'
+        ? !sameInstant(row.game_time, value as string | null)
+        : row[key as keyof BowlGameRow] !== value
+    )
+  ) as GamePatch
+  return Object.keys(changed).length > 0 ? changed : null
+}
+
 const GAME_COLUMNS =
   'id, espn_game_id, game_name, home_team, away_team, round, game_time, display_order, status, ' +
   'home_score, away_score, q1_home_score, q1_away_score, halftime_home_score, halftime_away_score, ' +
@@ -162,7 +235,7 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
     async getPool(sqPoolId) {
       const { data: sqPool } = await admin
         .from('sq_pools')
-        .select('id, pool_id, event_type, numbers_locked, row_numbers, col_numbers, reverse_scoring, scores_synced_at')
+        .select('id, pool_id, event_type, mode, numbers_locked, row_numbers, col_numbers, reverse_scoring, scores_synced_at')
         .eq('id', sqPoolId)
         .maybeSingle()
       if (!sqPool) return null
@@ -170,6 +243,7 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
       return {
         id: sqPool.id,
         event_type: sqPool.event_type,
+        mode: sqPool.mode,
         pool_status: pool?.status ?? null,
         numbers_locked: sqPool.numbers_locked ?? false,
         row_numbers: sqPool.row_numbers,

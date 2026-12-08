@@ -74,7 +74,6 @@ export function SquaresGrid({
   onParticipantSelect,
   className,
 }: SquaresGridProps) {
-  const [loadingCell, setLoadingCell] = useState<string | null>(null)
   const [internalSelectedSquare, setInternalSelectedSquare] = useState<SelectedSquare | null>(null)
   const [viewMode, setViewMode] = useState<GridViewMode>('expand')
 
@@ -325,7 +324,6 @@ export function SquaresGrid({
                   {Array.from({ length: 10 }, (_, colIdx) => {
                     const cellKey = `${rowIdx}-${colIdx}`
                     const square = squareMap.get(cellKey)
-                    const isLoading = loadingCell === cellKey
                     // Highlight if this square belongs to selected participant
                     const isHighlighted = selectedParticipantName
                       ? square?.participant_name === selectedParticipantName
@@ -342,7 +340,6 @@ export function SquaresGrid({
                         winningRound={square?.id ? winningSquareRounds.get(square.id) ?? null : null}
                         isLiveWinning={square?.id ? liveWinningSquareIds.has(square.id) : false}
                         isHighlighted={isHighlighted}
-                        isLoading={isLoading}
                         mobileInitials={viewMode === 'fit'}
                         className={viewMode === 'expand' ? 'text-xs' : undefined}
                         onClick={() => handleSquareClick(rowIdx, colIdx)}
@@ -391,12 +388,15 @@ function legendItems(mode: LegendMode): Array<[MarkKey, string]> {
         ['mm_final', 'Championship (circled)'],
       ]
     case 'bowl_season':
-      return [['cfb_bowl', 'Bowl game'], ...legendItems('cfp')]
+      // Bowl season pays halftime per game and keeps one colour, so no championship-half line
+      return [['cfb_bowl', 'Bowl game'], ...legendItems('cfp').filter(([key]) => key !== 'cfp_final_halftime')]
     case 'cfp':
+      // Playoff-only pools pay halftime on the championship (bowl-season.ts), so its half gets a line
       return [
         ['cfp_r1', 'Playoff first round'],
         ['cfp_qf', 'Quarterfinal'],
         ['cfp_sf', 'Semifinal'],
+        ['cfp_final_halftime', 'Championship half'],
         ['cfp_final', 'Championship (circled)'],
       ]
     case 'score_change':

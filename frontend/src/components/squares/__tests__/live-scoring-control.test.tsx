@@ -1,229 +1,117 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { LiveScoringControl } from '../live-scoring-control'
 
-// Mock next/navigation
 const mockRefresh = vi.fn()
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({
-    refresh: mockRefresh,
-  }),
+  useRouter: () => ({ refresh: mockRefresh }),
 }))
 
-// Mock Supabase client
-vi.mock('@/lib/supabase/client', () => ({
-  createClient: () => ({
-    from: () => ({
-      update: () => ({
-        eq: () => Promise.resolve({ error: null }),
-      }),
-      delete: () => ({
-        eq: () => Promise.resolve({ error: null }),
-      }),
-      select: () => ({
-        eq: () => ({
-          eq: () => ({
-            eq: () => ({
-              single: () => Promise.resolve({ data: null }),
-            }),
-          }),
-        }),
-      }),
-      insert: () => Promise.resolve({ error: null }),
-    }),
-  }),
-}))
+// The control never writes from the browser: no Supabase client may be created
+const createClient = vi.fn()
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => createClient() }))
 
-// Mock fetch
 const mockFetch = vi.fn()
-global.fetch = mockFetch
 
 describe('LiveScoringControl', () => {
   const defaultProps = {
     gameId: 'game-1',
-    sqPoolId: 'pool-1',
     espnGameId: '401772981',
     currentStatus: 'scheduled',
-    paysHalftime: false,
-    reverseScoring: false,
-    rowNumbers: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-    colNumbers: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
   }
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal('fetch', mockFetch)
   })
 
-  describe('rendering', () => {
-    it('should render nothing when espnGameId is null', () => {
-      const { container } = render(
-        <LiveScoringControl {...defaultProps} espnGameId={null} />
-      )
-      expect(container.firstChild).toBeNull()
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  describe('a game not linked to ESPN', () => {
+    it('says how it would update on its own, with no sync button', () => {
+      render(<LiveScoringControl {...defaultProps} espnGameId={null} />)
+      expect(screen.getByText('Link this game to its ESPN game to update scores on its own.')).toBeInTheDocument()
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('a linked game', () => {
+    it('shows Sync now and says it updates on its own, with no Start Live', () => {
+      render(<LiveScoringControl {...defaultProps} />)
+      expect(screen.getByRole('button', { name: /sync now/i })).toBeInTheDocument()
+      expect(screen.getByText('Updates on its own during the game')).toBeInTheDocument()
+      expect(screen.getByText('ESPN: 401772981')).toBeInTheDocument()
+      expect(screen.queryByText(/start live/i)).not.toBeInTheDocument()
     })
 
-    it('should show ESPN badge for final games but no controls', () => {
+    it('has a full-size tap target', () => {
+      render(<LiveScoringControl {...defaultProps} currentStatus="in_progress" />)
+      expect(screen.getByRole('button', { name: /sync now/i }).className).toMatch(/\bmin-h-11\b/)
+    })
+
+    it('shows only the ESPN badge once the game is final', () => {
       render(<LiveScoringControl {...defaultProps} currentStatus="final" />)
       expect(screen.getByText('ESPN: 401772981')).toBeInTheDocument()
-      expect(screen.queryByText('Start Live')).not.toBeInTheDocument()
-      expect(screen.queryByText('Sync')).not.toBeInTheDocument()
-    })
-
-    it('should show ESPN ID badge for non-final games', () => {
-      render(<LiveScoringControl {...defaultProps} />)
-      expect(screen.getByText('ESPN: 401772981')).toBeInTheDocument()
-    })
-
-    it('should show Start Live button when not polling', () => {
-      render(<LiveScoringControl {...defaultProps} />)
-      expect(screen.getByText('Start Live')).toBeInTheDocument()
-    })
-
-    it('should show Sync button for non-final games', () => {
-      render(<LiveScoringControl {...defaultProps} />)
-      expect(screen.getByText('Sync')).toBeInTheDocument()
-    })
-
-    it('should render for in_progress games', () => {
-      render(<LiveScoringControl {...defaultProps} currentStatus="in_progress" />)
-      expect(screen.getByText('Start Live')).toBeInTheDocument()
-      expect(screen.getByText('Sync')).toBeInTheDocument()
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
     })
   })
 
-  describe('sync functionality', () => {
-    it('should call sync API when Sync button is clicked', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          status: 'in_progress',
-          homeScore: 7,
-          awayScore: 14,
-          halftimeHomeScore: null,
-          halftimeAwayScore: null,
-          q1HomeScore: null,
-          q1AwayScore: null,
-          q3HomeScore: null,
-          q3AwayScore: null,
-        }),
-      })
-
+  describe('Sync now', () => {
+    it('asks the server to sync the game once, then refreshes the page', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, status: 'in_progress', final: false }) })
       render(<LiveScoringControl {...defaultProps} />)
+      fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
 
-      const syncButton = screen.getByText('Sync')
-      fireEvent.click(syncButton)
-
-      await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith(
-          '/api/squares/sync-score?espnGameId=401772981'
-        )
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(mockFetch).toHaveBeenCalledWith('/api/squares/sync-score', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sqGameId: 'game-1' }),
       })
+      expect(createClient).not.toHaveBeenCalled()
     })
 
-    it('should display error when sync fails with API error', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        json: async () => ({ error: 'Game not found' }),
-      })
-
-      render(<LiveScoringControl {...defaultProps} />)
-
-      const syncButton = screen.getByText('Sync')
-      fireEvent.click(syncButton)
-
-      await waitFor(() => {
-        expect(screen.getByText('Game not found')).toBeInTheDocument()
-      })
+    it('does not keep polling after a sync', async () => {
+      vi.useFakeTimers()
+      try {
+        mockFetch.mockResolvedValue({ ok: true, json: async () => ({ success: true, status: 'in_progress', final: false }) })
+        render(<LiveScoringControl {...defaultProps} />)
+        fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
+        await act(() => vi.advanceTimersByTimeAsync(5 * 60_000))
+        expect(mockFetch).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
-    it('should display generic error when sync fails without message', async () => {
+    it("shows the server's error, and still refreshes in case the score saved", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
-        json: async () => ({}),
+        json: async () => ({ error: 'The score is saved, but the winners did not save (x). Tap Sync now to try again.' }),
       })
-
       render(<LiveScoringControl {...defaultProps} />)
+      fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
 
-      const syncButton = screen.getByText('Sync')
-      fireEvent.click(syncButton)
-
-      await waitFor(() => {
-        expect(screen.getByText('Failed to fetch score')).toBeInTheDocument()
-      })
+      expect(await screen.findByRole('alert')).toHaveTextContent('The score is saved, but the winners did not save')
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
     })
 
-    it('should show last synced time after successful sync', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          status: 'in_progress',
-          homeScore: 7,
-          awayScore: 14,
-          halftimeHomeScore: null,
-          halftimeAwayScore: null,
-          q1HomeScore: null,
-          q1AwayScore: null,
-          q3HomeScore: null,
-          q3AwayScore: null,
-        }),
-      })
-
+    it('shows a plain error when the request fails without a message', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) })
       render(<LiveScoringControl {...defaultProps} />)
-
-      const syncButton = screen.getByText('Sync')
-      fireEvent.click(syncButton)
-
-      await waitFor(() => {
-        expect(screen.getByText('0s ago')).toBeInTheDocument()
-      })
+      fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Sync failed. Try again.')
     })
 
-    it('should call router.refresh after successful sync', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          status: 'in_progress',
-          homeScore: 7,
-          awayScore: 14,
-          halftimeHomeScore: null,
-          halftimeAwayScore: null,
-          q1HomeScore: null,
-          q1AwayScore: null,
-          q3HomeScore: null,
-          q3AwayScore: null,
-        }),
-      })
-
+    it('says so when the connection drops', async () => {
+      mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
       render(<LiveScoringControl {...defaultProps} />)
-
-      const syncButton = screen.getByText('Sync')
-      fireEvent.click(syncButton)
-
-      await waitFor(() => {
-        expect(mockRefresh).toHaveBeenCalled()
-      })
-    })
-  })
-
-  describe('polling toggle', () => {
-    it('should toggle button text when Start Live is clicked', async () => {
-      // Don't actually sync - just test the button toggle
-      mockFetch.mockImplementation(() => new Promise(() => {})) // Never resolves
-
-      render(<LiveScoringControl {...defaultProps} />)
-
-      expect(screen.getByText('Start Live')).toBeInTheDocument()
-
-      const startButton = screen.getByText('Start Live')
-      fireEvent.click(startButton)
-
-      // Button should change to Live (even while sync is pending)
-      await waitFor(() => {
-        expect(screen.getByText('Live')).toBeInTheDocument()
-      })
+      fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server. Try again.')
+      expect(mockRefresh).not.toHaveBeenCalled()
     })
   })
 })

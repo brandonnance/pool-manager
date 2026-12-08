@@ -43,7 +43,7 @@ import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
 import { shareMetadata } from '@/lib/share-metadata'
 import { squaresFormatLabel } from '@/lib/squares/labels'
-import { isBowlSeason } from '@/lib/squares/event-types'
+import { isBowlSeason, refreshesScoresOnView } from '@/lib/squares/event-types'
 import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { refreshBowlSeasonScoresSafely } from '@/lib/squares/refresh-scores'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -62,6 +62,17 @@ function createAnonClient() {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   )
 }
+
+/**
+ * Every sq_games column the page and its live components show (the games list,
+ * the bowl-season list, the grid's live squares). Named, never `*`: anon may one
+ * day select only some columns, and PostgREST refuses `*` then.
+ */
+const PUBLIC_GAME_COLUMNS = `
+  id, game_name, home_team, away_team, home_score, away_score,
+  halftime_home_score, halftime_away_score, q1_home_score, q1_away_score, q3_home_score, q3_away_score,
+  status, round, current_period, current_clock, pays_halftime, display_order, game_time, included
+`
 
 /** Link preview for group texts: the pool's own name, not the app's. */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -165,9 +176,12 @@ export default async function PublicViewPage({ params }: PageProps) {
 
   const bowlSeason = isBowlSeason(sqPool.event_type)
 
-  // Bowl season: scores come from ESPN when anyone views the pool. Throttled on
-  // the server (one ESPN call a minute per pool at most) and never fails the page.
-  if (bowlSeason && pool.status !== 'completed') {
+  // College Football, NFL playoffs and March Madness: scores come from ESPN when
+  // anyone views the pool. Throttled on the server (one ESPN call a minute per
+  // pool at most) and never fails the page. Single-game pools are scored by hand,
+  // and a completed pool is done. The open page keeps asking only under the same test.
+  const refreshesScores = refreshesScoresOnView(sqPool, pool.status)
+  if (refreshesScores) {
     try {
       await refreshBowlSeasonScoresSafely(createAdminClient(), sqPool.id)
     } catch (error) {
@@ -181,7 +195,7 @@ export default async function PublicViewPage({ params }: PageProps) {
     // Fetch games
     const { data: gamesData } = await supabase
       .from('sq_games')
-      .select('*')
+      .select(PUBLIC_GAME_COLUMNS)
       .eq('sq_pool_id', sqPool.id)
       .order('display_order')
 
@@ -193,7 +207,7 @@ export default async function PublicViewPage({ params }: PageProps) {
       const gameIds = games.map((g) => g.id)
       const { data: winnersData } = await supabase
         .from('sq_winners')
-        .select('*')
+        .select('id, sq_game_id, square_id, win_type, payout, winner_name')
         .in('sq_game_id', gameIds)
 
       winners = winnersData ?? []
@@ -202,7 +216,7 @@ export default async function PublicViewPage({ params }: PageProps) {
       if (sqPool.scoring_mode === 'score_change' || sqPool.scoring_mode === 'hybrid') {
         const { data: scoreChangesData } = await supabase
           .from('sq_score_changes')
-          .select('*')
+          .select('id, sq_game_id, home_score, away_score, change_order, quarter_marker')
           .in('sq_game_id', gameIds)
           .order('change_order', { ascending: false })
 
@@ -309,6 +323,7 @@ export default async function PublicViewPage({ params }: PageProps) {
             scoringMode={sqPool.scoring_mode}
             eventType={sqPool.event_type ?? 'nfl_playoffs'}
             numbersLocked={sqPool.numbers_locked ?? false}
+            refreshesScores={refreshesScores}
           />
         )}
 

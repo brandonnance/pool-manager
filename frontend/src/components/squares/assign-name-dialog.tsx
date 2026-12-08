@@ -554,9 +554,9 @@ export function AssignNameDialog({
             )}
 
           {conflictNotice && (
-            <Alert className="border-amber-300 bg-amber-50 text-amber-800 [&>svg]:text-amber-600">
+            <Alert className="border-hl-orange bg-hl-orange/20 text-ink [&>svg]:text-ink">
               <TriangleAlert className="size-4" />
-              <AlertDescription className="text-amber-800">
+              <AlertDescription className="text-ink">
                 {conflictNotice}
               </AlertDescription>
             </Alert>

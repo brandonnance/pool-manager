@@ -46,6 +46,7 @@ export const MARKS: Record<Exclude<WinningRound, null>, Mark> = {
   cfp_r1: { fill: 'orange' },
   cfp_qf: { fill: 'green' },
   cfp_sf: { fill: 'pink' },
+  cfp_final_halftime: { fill: 'pink' },
   cfp_final: { fill: 'violet', final: true },
   // Every-score / quarter squares: forward, reverse, both; the final score circled
   score_change_forward: FORWARD,

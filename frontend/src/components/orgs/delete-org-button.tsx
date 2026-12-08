@@ -21,6 +21,11 @@ interface DeleteOrgButtonProps {
   orgName: string
 }
 
+// Said whenever a failure comes after the delete has started removing pool data: the
+// organization is then partly deleted, and pressing Delete again finishes it.
+const ALREADY_REMOVED_NOTE =
+  "Some pools' members, join links and squares data were already removed. Press Delete again to finish the deletion."
+
 export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [confirmText, setConfirmText] = useState('')
@@ -59,11 +64,21 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
       // Get all pools in this org
       const { data: pools } = await supabase
         .from('pools')
-        .select('id, type')
+        .select('id, name, type')
         .eq('org_id', orgId)
+
+      // True once a pool step may have removed something
+      let removedAny = false
+      const failure = (message: string) =>
+        new Error(removedAny ? `${message} ${ALREADY_REMOVED_NOTE}` : message)
 
       // Delete each pool's data
       for (const pool of pools ?? []) {
+        const label = pool.name || pool.id
+        const stepFailed = (what: string) =>
+          failure(`Could not delete the ${what} of the squares pool "${label}". Deletion stopped there.`)
+        // A non-squares pool's first step deletes something; a squares pool sets it after its first delete
+        if (pool.type !== 'squares') removedAny = true
         if (pool.type === 'squares') {
           // Get sq_pool id first
           const { data: sqPool } = await supabase
@@ -74,48 +89,61 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
 
           if (sqPool) {
             // Get all game ids for this sq_pool
-            const { data: sqGames } = await supabase
+            const { data: sqGames, error: sqGamesError } = await supabase
               .from('sq_games')
               .select('id')
               .eq('sq_pool_id', sqPool.id)
+            if (sqGamesError) throw stepFailed('games')
 
             const gameIds = sqGames?.map(g => g.id) ?? []
 
             if (gameIds.length > 0) {
               // Delete score changes
-              await supabase
+              const { error: changesError } = await supabase
                 .from('sq_score_changes')
                 .delete()
                 .in('sq_game_id', gameIds)
+              if (changesError) throw stepFailed('score changes')
+              removedAny = true
 
               // Delete winners
-              await supabase
+              const { error: winnersError } = await supabase
                 .from('sq_winners')
                 .delete()
                 .in('sq_game_id', gameIds)
+              if (winnersError) throw stepFailed('winners')
+              removedAny = true
             }
 
             // Delete games
-            await supabase
+            const { error: gamesError } = await supabase
               .from('sq_games')
               .delete()
               .eq('sq_pool_id', sqPool.id)
+            if (gamesError) throw stepFailed('games')
+            removedAny = true
 
             // Delete squares
-            await supabase
+            const { error: squaresError } = await supabase
               .from('sq_squares')
               .delete()
               .eq('sq_pool_id', sqPool.id)
+            if (squaresError) throw stepFailed('squares')
 
-            // Delete sq_pool
-            await supabase
+            // Delete sq_pool (a row we know exists: zero rows deleted means it was skipped)
+            const { data: deletedSqPools, error: sqPoolError } = await supabase
               .from('sq_pools')
               .delete()
               .eq('id', sqPool.id)
+              .select('id')
+            if (sqPoolError || !deletedSqPools || deletedSqPools.length === 0) {
+              throw stepFailed('squares setup')
+            }
           }
         }
 
-        // Common deletions for all pool types
+        // Common deletions for all pool types (they remove members and links of every pool)
+        removedAny = true
         // Delete pool memberships
         await supabase
           .from('pool_memberships')
@@ -136,10 +164,19 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
       }
 
       // Delete all pools in the org
-      await supabase
+      const { data: deletedPools, error: poolsError } = await supabase
         .from('pools')
         .delete()
         .eq('org_id', orgId)
+        .select('id')
+      if (poolsError) {
+        throw failure("Could not delete this organization's pools. The organization was not deleted.")
+      }
+      if ((deletedPools?.length ?? 0) < (pools?.length ?? 0)) {
+        throw failure(
+          "Some of this organization's pools were not deleted: the database did not remove them, possibly because you lack permission. The organization was not deleted."
+        )
+      }
 
       // Delete org memberships
       await supabase
@@ -154,13 +191,19 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
         .eq('org_id', orgId)
 
       // Finally delete the org itself
-      const { error: orgError } = await supabase
+      const { data: deletedOrgs, error: orgError } = await supabase
         .from('organizations')
         .delete()
         .eq('id', orgId)
+        .select('id')
 
       if (orgError) {
-        throw orgError
+        throw failure('The organization itself could not be deleted.')
+      }
+      if (!deletedOrgs || deletedOrgs.length === 0) {
+        throw failure(
+          'The organization was not deleted: the database did not remove it, possibly because you lack permission.'
+        )
       }
 
       setIsOpen(false)

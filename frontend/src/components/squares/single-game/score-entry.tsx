@@ -717,7 +717,7 @@ export function ScoreEntry({
                     type="button"
                     variant={status === 'in_progress' ? 'default' : 'outline'}
                     onClick={() => setStatus('in_progress')}
-                    className={status === 'in_progress' ? 'bg-amber-500 hover:bg-amber-600' : ''}
+                    className={status === 'in_progress' ? 'bg-hl-yellow text-ink hover:bg-hl-yellow/80' : ''}
                     size="sm"
                   >
                     In Progress
@@ -818,7 +818,7 @@ export function ScoreEntry({
                     disabled={isLoading || quartersMarked.q1}
                     variant={quartersMarked.q1 ? 'default' : 'outline'}
                     size="sm"
-                    className={quartersMarked.q1 ? 'bg-amber-500 hover:bg-amber-500' : ''}
+                    className={quartersMarked.q1 ? 'bg-hl-blue text-ink hover:bg-hl-blue' : ''}
                   >
                     {quartersMarked.q1 ? '✓ Q1' : 'Q1'}
                   </Button>
@@ -828,7 +828,7 @@ export function ScoreEntry({
                     disabled={isLoading || quartersMarked.halftime || !quartersMarked.q1}
                     variant={quartersMarked.halftime ? 'default' : 'outline'}
                     size="sm"
-                    className={quartersMarked.halftime ? 'bg-blue-500 hover:bg-blue-500' : ''}
+                    className={quartersMarked.halftime ? 'bg-hl-green text-ink hover:bg-hl-green' : ''}
                   >
                     {quartersMarked.halftime ? '✓ Half' : 'Half'}
                   </Button>
@@ -838,7 +838,7 @@ export function ScoreEntry({
                     disabled={isLoading || quartersMarked.q3 || !quartersMarked.halftime}
                     variant={quartersMarked.q3 ? 'default' : 'outline'}
                     size="sm"
-                    className={quartersMarked.q3 ? 'bg-teal-500 hover:bg-teal-500' : ''}
+                    className={quartersMarked.q3 ? 'bg-hl-orange text-ink hover:bg-hl-orange' : ''}
                   >
                     {quartersMarked.q3 ? '✓ Q3' : 'Q3'}
                   </Button>
@@ -848,7 +848,7 @@ export function ScoreEntry({
                     disabled={isLoading || quartersMarked.final || !quartersMarked.q3}
                     variant={quartersMarked.final ? 'default' : 'outline'}
                     size="sm"
-                    className={quartersMarked.final ? 'bg-purple-500 hover:bg-purple-500' : ''}
+                    className={quartersMarked.final ? 'bg-hl-violet text-ink hover:bg-hl-violet' : ''}
                   >
                     {quartersMarked.final ? '✓ Final' : 'Final'}
                   </Button>
