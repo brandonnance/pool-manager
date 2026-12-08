@@ -23,7 +23,6 @@ interface MemberActionsProps {
 
 export function MemberActions({
   membershipId,
-  poolId,
   status,
   userName,
   currentUserId,
