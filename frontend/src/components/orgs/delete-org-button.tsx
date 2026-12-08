@@ -77,7 +77,7 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
         const label = pool.name || pool.id
         const stepFailed = (what: string) =>
           failure(`Could not delete the ${what} of the squares pool "${label}". Deletion stopped there.`)
-        // Every pool's first step after the games lookup deletes something
+        // A non-squares pool's first step deletes something; a squares pool sets it after its first delete
         if (pool.type !== 'squares') removedAny = true
         if (pool.type === 'squares') {
           // Get sq_pool id first
@@ -94,7 +94,6 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
               .select('id')
               .eq('sq_pool_id', sqPool.id)
             if (sqGamesError) throw stepFailed('games')
-            removedAny = true
 
             const gameIds = sqGames?.map(g => g.id) ?? []
 
@@ -105,6 +104,7 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
                 .delete()
                 .in('sq_game_id', gameIds)
               if (changesError) throw stepFailed('score changes')
+              removedAny = true
 
               // Delete winners
               const { error: winnersError } = await supabase
@@ -112,6 +112,7 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
                 .delete()
                 .in('sq_game_id', gameIds)
               if (winnersError) throw stepFailed('winners')
+              removedAny = true
             }
 
             // Delete games
@@ -120,6 +121,7 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
               .delete()
               .eq('sq_pool_id', sqPool.id)
             if (gamesError) throw stepFailed('games')
+            removedAny = true
 
             // Delete squares
             const { error: squaresError } = await supabase
@@ -196,7 +198,7 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
         .select('id')
 
       if (orgError) {
-        throw orgError
+        throw failure('The organization itself could not be deleted.')
       }
       if (!deletedOrgs || deletedOrgs.length === 0) {
         throw failure(

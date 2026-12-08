@@ -65,6 +65,22 @@ describe('DeleteOrgButton delete steps', () => {
     expect(screen.queryByText(/already removed/i)).not.toBeInTheDocument()
   })
 
+  it('an organizations delete error says earlier data was already removed', async () => {
+    fake = makeFakeSupabase({ 'organizations:delete': { data: null, error: { message: 'boom' } } }, squaresOrg)
+    await deleteOrg()
+
+    expect(await screen.findByText(/organization itself could not be deleted/i)).toBeInTheDocument()
+    expect(screen.getByText(/already removed.*press delete again/i)).toBeInTheDocument()
+  })
+
+  it('a first squares pool failing on its first delete does not claim data was removed', async () => {
+    fake = makeFakeSupabase({ 'sq_score_changes:delete': { data: null, error: { message: 'boom' } } }, squaresOrg)
+    await deleteOrg()
+
+    expect(await screen.findByText(/could not delete the score changes of the squares pool/i)).toBeInTheDocument()
+    expect(screen.queryByText(/already removed/i)).not.toBeInTheDocument()
+  })
+
   it('an organizations delete that RLS skipped (zero rows) is a failure, not success', async () => {
     fake = makeFakeSupabase({ 'organizations:delete': { data: [], error: null } }, squaresOrg)
     await deleteOrg()
