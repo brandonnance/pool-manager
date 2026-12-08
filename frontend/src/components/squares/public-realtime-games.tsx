@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { usePageFreshness } from '@/hooks/use-page-freshness'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -15,6 +15,7 @@ import { winningRoundFor } from '@/lib/squares'
 import { isBowlSeason, refreshesFromEspn } from '@/lib/squares/event-types'
 import { isIncluded } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
+import { onPoolGameRows } from '@/lib/squares/realtime-filter'
 import { BowlGameDays, BowlGameSummary } from './bowl-game-list'
 
 interface Game {
@@ -151,7 +152,8 @@ export function PublicRealtimeGames({
   // extra request on load.
   useScoreRefresh(sqPoolId, { enabled: refreshesFromEspn(eventType), onChanged: () => refreshSoon.current() })
 
-  // Stable game IDs for subscription filtering - only changes when initialGames changes
+  // Stable game IDs for subscription filtering (on the server for up to 100 games,
+  // and in the handlers always) - only changes when initialGames changes
   const gameIds = useMemo(() => initialGames.map((g) => g.id), [initialGames])
 
   // Create a lookup map for squares by position
@@ -254,28 +256,22 @@ export function PublicRealtimeGames({
 
     const supabase = createAnonClient()
 
-    const channel = supabase
-      .channel(`public-winners-${sqPoolId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'sq_winners',
-        },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const newWinner = payload.new as Database['public']['Tables']['sq_winners']['Row']
-            if (gameIds.includes(newWinner.sq_game_id)) {
-              setWinners((prev) => [...prev, newWinner as Winner])
-            }
-          } else if (payload.eventType === 'DELETE') {
-            const deleted = payload.old as { id: string }
-            setWinners((prev) => prev.filter((w) => w.id !== deleted.id))
+    const channel = onPoolGameRows(
+      supabase.channel(`public-winners-${sqPoolId}`),
+      'sq_winners',
+      gameIds,
+      (payload: RealtimePostgresChangesPayload<Database['public']['Tables']['sq_winners']['Row']>) => {
+        if (payload.eventType === 'INSERT') {
+          const newWinner = payload.new as Database['public']['Tables']['sq_winners']['Row']
+          if (gameIds.includes(newWinner.sq_game_id)) {
+            setWinners((prev) => [...prev, newWinner as Winner])
           }
+        } else if (payload.eventType === 'DELETE') {
+          const deleted = payload.old as { id: string }
+          setWinners((prev) => prev.filter((w) => w.id !== deleted.id))
         }
-      )
-      .subscribe((status) => onChannelStatus('winners', status))
+      }
+    ).subscribe((status) => onChannelStatus('winners', status))
 
     return () => {
       forgetChannel('winners')
@@ -290,35 +286,29 @@ export function PublicRealtimeGames({
 
     const supabase = createAnonClient()
 
-    const channel = supabase
-      .channel(`public-score-changes-${sqPoolId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'sq_score_changes',
-        },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const newChange = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
-            if (newChange.sq_game_id && gameIds.includes(newChange.sq_game_id)) {
-              setScoreChanges((prev) => [...prev, newChange as ScoreChange])
-            }
-          } else if (payload.eventType === 'UPDATE') {
-            const updated = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
-            if (updated.sq_game_id && gameIds.includes(updated.sq_game_id)) {
-              setScoreChanges((prev) =>
-                prev.map((sc) => (sc.id === updated.id ? { ...sc, ...updated } as ScoreChange : sc))
-              )
-            }
-          } else if (payload.eventType === 'DELETE') {
-            const deleted = payload.old as { id: string }
-            setScoreChanges((prev) => prev.filter((sc) => sc.id !== deleted.id))
+    const channel = onPoolGameRows(
+      supabase.channel(`public-score-changes-${sqPoolId}`),
+      'sq_score_changes',
+      gameIds,
+      (payload: RealtimePostgresChangesPayload<Database['public']['Tables']['sq_score_changes']['Row']>) => {
+        if (payload.eventType === 'INSERT') {
+          const newChange = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
+          if (newChange.sq_game_id && gameIds.includes(newChange.sq_game_id)) {
+            setScoreChanges((prev) => [...prev, newChange as ScoreChange])
           }
+        } else if (payload.eventType === 'UPDATE') {
+          const updated = payload.new as Database['public']['Tables']['sq_score_changes']['Row']
+          if (updated.sq_game_id && gameIds.includes(updated.sq_game_id)) {
+            setScoreChanges((prev) =>
+              prev.map((sc) => (sc.id === updated.id ? { ...sc, ...updated } as ScoreChange : sc))
+            )
+          }
+        } else if (payload.eventType === 'DELETE') {
+          const deleted = payload.old as { id: string }
+          setScoreChanges((prev) => prev.filter((sc) => sc.id !== deleted.id))
         }
-      )
-      .subscribe((status) => onChannelStatus('score-changes', status))
+      }
+    ).subscribe((status) => onChannelStatus('score-changes', status))
 
     return () => {
       forgetChannel('score-changes')

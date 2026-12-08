@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { usePageFreshness } from '@/hooks/use-page-freshness'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SquaresGrid, type Square, type LegendMode } from './squares-grid'
@@ -12,6 +12,7 @@ import { Stamp } from '@/components/brand/stamp'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
 import { buildWinningRoundsMap } from '@/lib/squares'
 import type { Winner, Game } from '@/lib/squares'
+import { onPoolGameRows } from '@/lib/squares/realtime-filter'
 
 interface PublicRealtimeGridProps {
   sqPoolId: string
@@ -69,12 +70,10 @@ export function PublicRealtimeGrid({
     setWinners(initialWinners ?? [])
   }
 
-  // Game IDs for this pool - used to filter the table-wide winners subscription
-  // (sq_winners has no sq_pool_id column, so server-side filtering isn't possible)
-  const gameIds = useMemo(
-    () => new Set(initialGames.map((g) => g.id)),
-    [initialGames]
-  )
+  // Game IDs for this pool: the winners subscription is filtered to them (sq_winners
+  // has no sq_pool_id column), on the server for up to 100 games and here always
+  const gameIdList = useMemo(() => initialGames.map((g) => g.id), [initialGames])
+  const gameIds = useMemo(() => new Set(gameIdList), [gameIdList])
 
   // Winning square highlights, recomputed whenever winners change
   const winningSquareRounds = useMemo(
@@ -259,47 +258,42 @@ export function PublicRealtimeGrid({
   // Subscribe to winners changes and patch state directly - avoids a full
   // router.refresh() for every viewer each time winners are recorded
   useEffect(() => {
-    if (!numbersLocked) return
+    // No games, no winners: nothing to listen for (a new game arrives with a page refresh)
+    if (!numbersLocked || gameIdList.length === 0) return
 
     const supabase = createAnonClient()
 
-    const channel = supabase
-      .channel(`public-winners-grid-${sqPoolId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'sq_winners',
-        },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const newWinner = payload.new as Database['public']['Tables']['sq_winners']['Row']
-            if (!gameIds.has(newWinner.sq_game_id)) return
-            setWinners((prev) =>
-              prev.some((w) => w.id === newWinner.id) ? prev : [...prev, newWinner]
-            )
-          } else if (payload.eventType === 'UPDATE') {
-            const updated = payload.new as Database['public']['Tables']['sq_winners']['Row']
-            if (!gameIds.has(updated.sq_game_id)) return
-            setWinners((prev) =>
-              prev.map((w) => (w.id === updated.id ? { ...w, ...updated } : w))
-            )
-          } else if (payload.eventType === 'DELETE') {
-            // DELETE payloads only carry the primary key; ids from other
-            // pools simply won't match anything in state
-            const deleted = payload.old as { id: string }
-            setWinners((prev) => prev.filter((w) => w.id !== deleted.id))
-          }
+    const channel = onPoolGameRows(
+      supabase.channel(`public-winners-grid-${sqPoolId}`),
+      'sq_winners',
+      gameIdList,
+      (payload: RealtimePostgresChangesPayload<Database['public']['Tables']['sq_winners']['Row']>) => {
+        if (payload.eventType === 'INSERT') {
+          const newWinner = payload.new as Database['public']['Tables']['sq_winners']['Row']
+          if (!gameIds.has(newWinner.sq_game_id)) return
+          setWinners((prev) =>
+            prev.some((w) => w.id === newWinner.id) ? prev : [...prev, newWinner]
+          )
+        } else if (payload.eventType === 'UPDATE') {
+          const updated = payload.new as Database['public']['Tables']['sq_winners']['Row']
+          if (!gameIds.has(updated.sq_game_id)) return
+          setWinners((prev) =>
+            prev.map((w) => (w.id === updated.id ? { ...w, ...updated } : w))
+          )
+        } else if (payload.eventType === 'DELETE') {
+          // DELETE payloads only carry the primary key; ids from other
+          // pools simply won't match anything in state
+          const deleted = payload.old as { id: string }
+          setWinners((prev) => prev.filter((w) => w.id !== deleted.id))
         }
-      )
-      .subscribe((status) => onChannelStatus('winners', status))
+      }
+    ).subscribe((status) => onChannelStatus('winners', status))
 
     return () => {
       forgetChannel('winners')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, numbersLocked, gameIds, onChannelStatus, forgetChannel])
+  }, [sqPoolId, numbersLocked, gameIdList, gameIds, onChannelStatus, forgetChannel])
 
   // Final winner banner (single-game modes record score_change_final/hybrid_final)
   const firstGame = games[0] ?? null

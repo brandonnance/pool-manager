@@ -63,6 +63,17 @@ function createAnonClient() {
   )
 }
 
+/**
+ * Every sq_games column the page and its live components show (the games list,
+ * the bowl-season list, the grid's live squares). Named, never `*`: anon may one
+ * day select only some columns, and PostgREST refuses `*` then.
+ */
+const PUBLIC_GAME_COLUMNS = `
+  id, game_name, home_team, away_team, home_score, away_score,
+  halftime_home_score, halftime_away_score, q1_home_score, q1_away_score, q3_home_score, q3_away_score,
+  status, round, current_period, current_clock, pays_halftime, display_order, game_time, included
+`
+
 /** Link preview for group texts: the pool's own name, not the app's. */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
@@ -182,7 +193,7 @@ export default async function PublicViewPage({ params }: PageProps) {
     // Fetch games
     const { data: gamesData } = await supabase
       .from('sq_games')
-      .select('*')
+      .select(PUBLIC_GAME_COLUMNS)
       .eq('sq_pool_id', sqPool.id)
       .order('display_order')
 
@@ -194,7 +205,7 @@ export default async function PublicViewPage({ params }: PageProps) {
       const gameIds = games.map((g) => g.id)
       const { data: winnersData } = await supabase
         .from('sq_winners')
-        .select('*')
+        .select('id, sq_game_id, square_id, win_type, payout, winner_name')
         .in('sq_game_id', gameIds)
 
       winners = winnersData ?? []
@@ -203,7 +214,7 @@ export default async function PublicViewPage({ params }: PageProps) {
       if (sqPool.scoring_mode === 'score_change' || sqPool.scoring_mode === 'hybrid') {
         const { data: scoreChangesData } = await supabase
           .from('sq_score_changes')
-          .select('*')
+          .select('id, sq_game_id, home_score, away_score, change_order, quarter_marker')
           .in('sq_game_id', gameIds)
           .order('change_order', { ascending: false })
 
