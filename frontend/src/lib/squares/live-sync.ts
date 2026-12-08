@@ -5,9 +5,13 @@
  * Winners are saved BEFORE the game is marked final. If they do not save, the
  * game stays in progress and the caller is told, so the sync control stays on
  * screen and the next sync tries again; a game is never final without winners.
+ *
+ * A reply that says the game has not started writes nothing, so a live game is
+ * never moved back to scheduled. The halftime score counts only once the half
+ * is over (halftime, a later period, or final), never a running second-quarter score.
  */
 import type { createClient } from '@/lib/supabase/client'
-import type { SyncScoreResponse } from '@/app/api/squares/sync-score/route'
+import type { EspnGameSnapshot } from './espn-game'
 import { computeGameWinners, countingScores, sameWinners } from './game-winners'
 import { replaceGameWinners } from './winners'
 
@@ -23,8 +27,11 @@ export interface LiveSyncGame {
 export async function applyEspnScore(
   supabase: ReturnType<typeof createClient>,
   game: LiveSyncGame,
-  score: SyncScoreResponse
+  score: EspnGameSnapshot
 ): Promise<{ error: string | null; final: boolean }> {
+  // Not started (or postponed): nothing to save, and a live game stays live
+  if (score.status === 'scheduled') return { error: null, final: false }
+
   const updates: Record<string, unknown> = {
     status: score.status,
     home_score: score.homeScore,
@@ -32,7 +39,8 @@ export async function applyEspnScore(
     current_period: score.period,
     current_clock: score.clock,
   }
-  const halfKnown = score.halftimeHomeScore !== null && score.halftimeAwayScore !== null
+  const halfOver = score.status === 'final' || score.isHalftime || (score.period ?? 0) > 2
+  const halfKnown = halfOver && score.halftimeHomeScore !== null && score.halftimeAwayScore !== null
   if (game.paysHalftime && halfKnown) {
     updates.halftime_home_score = score.halftimeHomeScore
     updates.halftime_away_score = score.halftimeAwayScore

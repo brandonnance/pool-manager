@@ -1,0 +1,85 @@
+{
+  "header": {
+    "id": "401869532",
+    "competitions": [
+      {
+        "id": "401869532",
+        "date": "2026-12-06T01:00Z",
+        "competitors": [
+          {
+            "id": "2636",
+            "order": 0,
+            "homeAway": "home",
+            "winner": true,
+            "team": {
+              "id": "2636",
+              "abbreviation": "UTSA",
+              "displayName": "UTSA Roadrunners",
+              "name": "Roadrunners"
+            },
+            "score": "39",
+            "linescores": [
+              {
+                "displayValue": "7"
+              },
+              {
+                "displayValue": "7"
+              },
+              {
+                "displayValue": "7"
+              },
+              {
+                "displayValue": "10"
+              },
+              {
+                "displayValue": "8"
+              }
+            ]
+          },
+          {
+            "id": "249",
+            "order": 1,
+            "homeAway": "away",
+            "winner": false,
+            "team": {
+              "id": "249",
+              "abbreviation": "UNT",
+              "displayName": "North Texas Mean Green",
+              "name": "Mean Green"
+            },
+            "score": "38",
+            "linescores": [
+              {
+                "displayValue": "7"
+              },
+              {
+                "displayValue": "3"
+              },
+              {
+                "displayValue": "18"
+              },
+              {
+                "displayValue": "3"
+              },
+              {
+                "displayValue": "7"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "id": "3",
+            "name": "STATUS_FINAL",
+            "state": "post",
+            "completed": true,
+            "description": "Final",
+            "detail": "Final/OT",
+            "shortDetail": "Final/OT",
+            "altDetail": "OT"
+          }
+        }
+      }
+    ]
+  }
+}

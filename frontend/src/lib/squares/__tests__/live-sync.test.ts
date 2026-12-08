@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { applyEspnScore } from '../live-sync'
+import { mapEspnSummary, type EspnGameSnapshot } from '../espn-game'
+import { liveNflReply } from './fixtures/espn-summary-live'
 
 type Step = { kind: string; target: string; args: unknown }
 
@@ -46,15 +48,13 @@ const game = {
   rowNumbers: digits,
   colNumbers: digits,
 }
-import type { SyncScoreResponse } from '@/app/api/squares/sync-score/route'
 
-const score: SyncScoreResponse = {
-  success: true,
+const score: EspnGameSnapshot = {
   espnGameId: '401',
   homeTeam: 'Home',
   awayTeam: 'Away',
   isHalftime: false,
-  lastUpdated: '2027-01-10T20:00:00Z',
+  canceled: false,
   status: 'in_progress',
   homeScore: 14,
   awayScore: 7,
@@ -150,5 +150,72 @@ describe('applyEspnScore', () => {
     const { client } = fakeSupabase({ fail: ['update:sq_games'] })
     const result = await applyEspnScore(client, game, score)
     expect(result.error).toMatch(/failed/)
+  })
+
+  it('never moves a game back to scheduled: a scheduled reply from ESPN writes nothing', async () => {
+    const { client, steps } = fakeSupabase()
+    const result = await applyEspnScore(client, game, {
+      ...score,
+      status: 'scheduled',
+      homeScore: null,
+      awayScore: null,
+      period: null,
+      clock: null,
+    })
+    expect(result).toEqual({ error: null, final: false })
+    expect(steps.some((s) => s.kind === 'update')).toBe(false)
+  })
+
+  it('does not take a running second-quarter score as the half, even if one is passed in', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(
+      client,
+      { ...game, paysHalftime: true, reverseScoring: false },
+      { ...score, period: 2, isHalftime: false, halftimeHomeScore: 10, halftimeAwayScore: 3 }
+    )
+    expect(steps.some((s) => s.kind === 'rpc')).toBe(false)
+    expect(gameUpdate(steps)).not.toHaveProperty('halftime_home_score')
+  })
+})
+
+// ESPN's reply for one game, through the mapper the sync route uses, into applyEspnScore
+describe('an ESPN reply run through applyEspnScore on a game that pays halftime', () => {
+  // The NFL final fixture (Rams 10, Chiefs 17: quarters 0-7-3-0 and 0-9-0-8) with a live status
+  function espnReply(status: string, period: number, quarters: number): EspnGameSnapshot {
+    const snapshot = mapEspnSummary(liveNflReply({ status, period, clock: '4:12', quarters }))
+    if (!snapshot) throw new Error('fixture did not map')
+    return snapshot
+  }
+  const halftimeGame = { ...game, paysHalftime: true, reverseScoring: false }
+
+  it('in the second quarter records no halftime score and no halftime winner', async () => {
+    const { client, steps } = fakeSupabase()
+    const result = await applyEspnScore(client, halftimeGame, espnReply('STATUS_IN_PROGRESS', 2, 2))
+    expect(result).toEqual({ error: null, final: false })
+    expect(gameUpdate(steps)).toMatchObject({ status: 'in_progress', home_score: 7, away_score: 9, current_period: 2 })
+    expect(gameUpdate(steps)).not.toHaveProperty('halftime_home_score')
+    expect(gameUpdate(steps)).not.toHaveProperty('halftime_away_score')
+    expect(steps.some((s) => s.kind === 'rpc')).toBe(false)
+  })
+
+  it('at halftime records the halftime score and its winner', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, halftimeGame, espnReply('STATUS_HALFTIME', 2, 2))
+    expect(gameUpdate(steps)).toMatchObject({ halftime_home_score: 7, halftime_away_score: 9, status: 'in_progress' })
+    // home 7 is the row digit, away 9 the column digit
+    expect(winnersWritten(steps)).toEqual([['halftime', 'sq-7-9']])
+  })
+
+  it('in the third quarter records the halftime score and its winner', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, halftimeGame, espnReply('STATUS_IN_PROGRESS', 3, 3))
+    expect(gameUpdate(steps)).toMatchObject({ halftime_home_score: 7, halftime_away_score: 9 })
+    expect(winnersWritten(steps)).toEqual([['halftime', 'sq-7-9']])
+  })
+
+  it('between quarters keeps the game in progress', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, halftimeGame, espnReply('STATUS_END_PERIOD', 1, 1))
+    expect(gameUpdate(steps).status).toBe('in_progress')
   })
 })

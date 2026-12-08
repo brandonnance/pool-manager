@@ -1,0 +1,66 @@
+{
+  "header": {
+    "id": "401921882",
+    "competitions": [
+      {
+        "id": "401921882",
+        "date": "2026-12-08T00:00Z",
+        "competitors": [
+          {
+            "id": "2294",
+            "order": 0,
+            "homeAway": "home",
+            "winner": false,
+            "team": {
+              "id": "2294",
+              "abbreviation": "IOWA",
+              "displayName": "Iowa Hawkeyes",
+              "name": "Hawkeyes"
+            },
+            "score": "71",
+            "linescores": [
+              {
+                "displayValue": "33"
+              },
+              {
+                "displayValue": "38"
+              }
+            ]
+          },
+          {
+            "id": "84",
+            "order": 1,
+            "homeAway": "away",
+            "winner": true,
+            "team": {
+              "id": "84",
+              "abbreviation": "IU",
+              "displayName": "Indiana Hoosiers",
+              "name": "Hoosiers"
+            },
+            "score": "91",
+            "linescores": [
+              {
+                "displayValue": "47"
+              },
+              {
+                "displayValue": "44"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "id": "3",
+            "name": "STATUS_FINAL",
+            "state": "post",
+            "completed": true,
+            "description": "Final",
+            "detail": "Final",
+            "shortDetail": "Final"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -115,9 +115,16 @@ describe('LiveScoringControl', () => {
       fireEvent.click(syncButton)
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith(
-          '/api/squares/sync-score?espnGameId=401772981'
-        )
+        expect(mockFetch).toHaveBeenCalledWith('/api/squares/sync-score?sqGameId=game-1')
+      })
+    })
+
+    it('sends the sport with the game id for a March Madness game', async () => {
+      mockFetch.mockImplementation(() => new Promise(() => {}))
+      render(<LiveScoringControl {...defaultProps} sport="ncaab" />)
+      fireEvent.click(screen.getByText('Sync'))
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledWith('/api/squares/sync-score?sqGameId=game-1&sport=ncaab')
       })
     })
 

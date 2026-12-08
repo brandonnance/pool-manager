@@ -49,8 +49,9 @@ export function LiveScoringControl({
     setError(null)
 
     try {
-      const sportParam = sport ? `&sport=${sport}` : ''
-      const response = await fetch(`/api/squares/sync-score?espnGameId=${espnGameId}${sportParam}`)
+      // The route reads the ESPN id from the game row and checks this is the commissioner
+      const sportParam = sport ? `&sport=${encodeURIComponent(sport)}` : ''
+      const response = await fetch(`/api/squares/sync-score?sqGameId=${encodeURIComponent(gameId)}${sportParam}`)
 
       if (!response.ok) {
         const data = await response.json()
