@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
+import { usePageFreshness } from '@/hooks/use-page-freshness'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -48,6 +49,7 @@ export function PublicRealtimeGrid({
   legendMode,
 }: PublicRealtimeGridProps) {
   const router = useRouter()
+  const { onChannelStatus, forgetChannel } = usePageFreshness()
   const [squares, setSquares] = useState<Square[]>(initialSquares)
   const [games, setGames] = useState<Game[]>(initialGames ?? [])
   const [winners, setWinners] = useState<Winner[]>(initialWinners ?? [])
@@ -153,12 +155,13 @@ export function PublicRealtimeGrid({
           }
         }
       )
-      .subscribe()
+      .subscribe((status) => onChannelStatus('pool', status))
 
     return () => {
+      forgetChannel('pool')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, numbersLocked, router])
+  }, [sqPoolId, numbersLocked, router, onChannelStatus, forgetChannel])
 
   // Subscribe to squares changes
   useEffect(() => {
@@ -205,12 +208,13 @@ export function PublicRealtimeGrid({
           }
         }
       )
-      .subscribe()
+      .subscribe((status) => onChannelStatus('squares', status))
 
     return () => {
+      forgetChannel('squares')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId])
+  }, [sqPoolId, onChannelStatus, forgetChannel])
 
   // Subscribe to game updates (for live score tracking)
   useEffect(() => {
@@ -244,12 +248,13 @@ export function PublicRealtimeGrid({
           )
         }
       )
-      .subscribe()
+      .subscribe((status) => onChannelStatus('games', status))
 
     return () => {
+      forgetChannel('games')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, numbersLocked])
+  }, [sqPoolId, numbersLocked, onChannelStatus, forgetChannel])
 
   // Subscribe to winners changes and patch state directly - avoids a full
   // router.refresh() for every viewer each time winners are recorded
@@ -288,12 +293,13 @@ export function PublicRealtimeGrid({
           }
         }
       )
-      .subscribe()
+      .subscribe((status) => onChannelStatus('winners', status))
 
     return () => {
+      forgetChannel('winners')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, numbersLocked, gameIds])
+  }, [sqPoolId, numbersLocked, gameIds, onChannelStatus, forgetChannel])
 
   // Final winner banner (single-game modes record score_change_final/hybrid_final)
   const firstGame = games[0] ?? null

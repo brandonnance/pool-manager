@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
+import { usePageFreshness } from '@/hooks/use-page-freshness'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -109,6 +110,7 @@ export function PublicRealtimeGames({
   numbersLocked = true,
 }: PublicRealtimeGamesProps) {
   const router = useRouter()
+  const { onChannelStatus, forgetChannel } = usePageFreshness()
   const bowlSeason = isBowlSeason(eventType)
   const [games, setGames] = useState<Game[]>(initialGames)
   const [winners, setWinners] = useState<Winner[]>(initialWinners)
@@ -237,12 +239,13 @@ export function PublicRealtimeGames({
           })
         }
       )
-      .subscribe()
+      .subscribe((status) => onChannelStatus('games', status))
 
     return () => {
+      forgetChannel('games')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId])
+  }, [sqPoolId, onChannelStatus, forgetChannel])
 
   // Subscribe to winner changes
   useEffect(() => {
@@ -271,12 +274,13 @@ export function PublicRealtimeGames({
           }
         }
       )
-      .subscribe()
+      .subscribe((status) => onChannelStatus('winners', status))
 
     return () => {
+      forgetChannel('winners')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, gameIds])
+  }, [sqPoolId, gameIds, onChannelStatus, forgetChannel])
 
   // Subscribe to score changes (for score_change and hybrid modes)
   useEffect(() => {
@@ -313,12 +317,13 @@ export function PublicRealtimeGames({
           }
         }
       )
-      .subscribe()
+      .subscribe((status) => onChannelStatus('score-changes', status))
 
     return () => {
+      forgetChannel('score-changes')
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, gameIds, scoringMode])
+  }, [sqPoolId, gameIds, scoringMode, onChannelStatus, forgetChannel])
 
   // Group winners by change_order for score change log - includes both score_change and hybrid types
   const winnersByChangeOrder = new Map<number, Winner[]>()
