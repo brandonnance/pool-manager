@@ -72,7 +72,10 @@ interface GameRow {
 interface GameContext {
   game: GameRow
   ctx: SquaresCommissionerContext
-  /** The league this pool's games are linked in by hand; null when they are not (College Football, single game) */
+  /**
+   * The league this pool's games are linked in by hand; null when they are not
+   * (College Football, single game)
+   */
   sport: EspnSport | null
 }
 

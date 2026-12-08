@@ -122,7 +122,11 @@ export function mapCompetition(comp: unknown, options: CompetitionOptions): Comp
   const period =
     num(statusRec.period) ?? (options.periodFromLineScores && started && listed > 0 ? listed : null)
 
-  // A period's score is settled once the game has moved past it
+  // A period's score is settled once the game has moved past it. Periods are
+  // counted as football quarters: period 2 ends the half. College basketball
+  // (`ncaab`, March Madness) plays two halves, so there period 1 is the first half
+  // and period 2 the second: its "halftime" score would be the final. March
+  // Madness games do not pay halftime today, so nothing reads it.
   const isFinal = status === 'final'
   const past = (p: number) =>
     started && (isFinal || (period !== null && period > p) || (p === 2 && typeName === 'STATUS_HALFTIME'))

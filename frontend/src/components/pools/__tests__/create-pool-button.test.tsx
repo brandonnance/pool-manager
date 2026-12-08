@@ -27,12 +27,15 @@ vi.mock('@/lib/slug', async (importOriginal) => ({
 // jsdom has no ResizeObserver, which the Switch in the form needs
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 
-async function createPool(poolType: 'squares' | 'nfl_desperation') {
+async function createPool(poolType: 'squares' | 'nfl_desperation', options: { singleGame?: boolean } = {}) {
   const user = userEvent.setup()
   render(<CreatePoolButton orgId="org-1" />)
   await user.click(screen.getByRole('button', { name: /^create pool$/i }))
   if (poolType === 'nfl_desperation') {
     await user.click(await screen.findByRole('button', { name: /nfl desperation/i }))
+  }
+  if (options.singleGame) {
+    await user.click(await screen.findByRole('button', { name: /single game/i }))
   }
   await user.type(await screen.findByLabelText(/pool name/i), 'Test Pool')
   // the slug is checked 500ms after typing; the submit button waits for it
@@ -73,6 +76,28 @@ describe('CreatePoolButton', () => {
     expect(await screen.findByText('games exploded')).toBeInTheDocument()
     const deletes = fake.calls.filter(c => c.includes(':delete'))
     expect(deletes).toEqual([
+      'sq_games:delete.eq("sq_pool_id","sq-1")',
+      'sq_pools:delete.eq("id","sq-1")',
+      'pools:delete.eq("id","pool-1")',
+    ])
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('squares single game: a failing game insert removes the game, the sq_pools row and the pools row in that order', async () => {
+    fake = makeFakeSupabase({
+      'pools:insert': POOL_ROW,
+      'sq_pools:insert': { data: { id: 'sq-1' }, error: null },
+      'sq_games:insert': failure('game exploded'),
+    })
+    await createPool('squares', { singleGame: true })
+
+    expect(await screen.findByText('game exploded')).toBeInTheDocument()
+    expect(screen.queryByText(/half-made pool may remain/i)).not.toBeInTheDocument()
+    // The single game's own insert, not the playoff template
+    expect(fake.calls.filter(c => c.startsWith('sq_games:insert'))).toEqual([
+      expect.stringMatching(/^sq_games:insert\(\{"sq_pool_id":"sq-1".*"round":"single_game".*\}\)$/),
+    ])
+    expect(fake.calls.filter(c => c.includes(':delete'))).toEqual([
       'sq_games:delete.eq("sq_pool_id","sq-1")',
       'sq_pools:delete.eq("id","sq-1")',
       'pools:delete.eq("id","pool-1")',

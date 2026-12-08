@@ -58,7 +58,8 @@ export const ROUND_HIERARCHY: Record<string, number> = {
 /**
  * The grid color a win belongs to. A win takes its game's round, except that a
  * halftime win gets the round's own halftime color where one exists (today only
- * the Super Bowl's and the College Football championship's). Bowl-season games pay halftime per game and keep one color.
+ * the Super Bowl's and the College Football championship's). Bowl-season games
+ * pay halftime per game and keep one color.
  */
 export function winningRoundFor(gameRound: string, winType: string): WinningRound {
   const isHalftime = winType === 'halftime' || winType === 'halftime_reverse'
