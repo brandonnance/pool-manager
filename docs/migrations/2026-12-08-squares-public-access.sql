@@ -41,13 +41,6 @@
 -- column-level grant, check that a square claimed by the commissioner still appears live
 -- on the public page. If it does not, run the rollback section below.
 --
--- BEFORE APPLYING, capture the exact text of the two policies this drops and paste it into
--- the rollback section (it was not available when this file was written):
---   select policyname, cmd, roles, qual, with_check
---   from pg_policies
---   where schemaname = 'public' and tablename = 'sq_squares'
---     and policyname in ('Approved members can claim squares', 'Members can unclaim own squares');
---
 -- After applying, check:
 --   1. /view/<slug> of a public squares pool loads (grid, games, winners).
 --   2. With /view/<slug> open, a square claimed by the commissioner appears live on the
@@ -137,16 +130,24 @@ commit;
 --   on public.sq_pools, public.sq_games, public.sq_squares, public.sq_winners, public.sq_score_changes
 --   to anon;
 --
--- -- 3. The two member policies. FILL IN the USING / WITH CHECK text captured before
--- --    applying (query in the header); both were for role public. As read on 2026-12-08:
--- --    INSERT: user_id = auth.uid(), the user an approved member of the pool, numbers not locked.
--- --    DELETE: user_id = auth.uid(), ...
+-- -- 3. The two member policies, exactly as read from pg_policies on 2026-12-08
+-- --    (role public, permissive; both use the same expression)
 -- create policy "Approved members can claim squares" on public.sq_squares
---   for insert to public
---   with check (<with_check captured before applying>);
+--   as permissive for insert to public
+--   with check (
+--     ((user_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1
+--        FROM (sq_pools sp
+--          JOIN pool_memberships pm ON ((pm.pool_id = sp.pool_id)))
+--       WHERE ((sp.id = sq_squares.sq_pool_id) AND (pm.user_id = ( SELECT auth.uid() AS uid)) AND (pm.status = 'approved'::text) AND (sp.numbers_locked = false)))))
+--   );
 -- create policy "Members can unclaim own squares" on public.sq_squares
---   for delete to public
---   using (<qual captured before applying>);
+--   as permissive for delete to public
+--   using (
+--     ((user_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1
+--        FROM (sq_pools sp
+--          JOIN pool_memberships pm ON ((pm.pool_id = sp.pool_id)))
+--       WHERE ((sp.id = sq_squares.sq_pool_id) AND (pm.user_id = ( SELECT auth.uid() AS uid)) AND (pm.status = 'approved'::text) AND (sp.numbers_locked = false)))))
+--   );
 --
 -- -- 4. The function's original body (no square check)
 -- create or replace function public.replace_sq_game_winners(
