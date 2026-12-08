@@ -133,7 +133,8 @@ export function SimpleScoreChangeLog({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      className="size-11 shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      aria-label={`Delete score change ${change.change_order}`}
                       onClick={() => handleDeleteClick(change)}
                     >
                       <Trash2 className="h-4 w-4" />

@@ -200,3 +200,38 @@ describe('formatRoundWins', () => {
     })
   })
 })
+
+describe('bowl season (event_type custom)', () => {
+  it('orders bowls first, then each playoff round', () => {
+    const config = getRoundConfig('custom')
+    expect(config.roundOrder).toEqual(['cfb_bowl', 'cfp_r1', 'cfp_qf', 'cfp_sf', 'cfp_final'])
+  })
+
+  it('labels every round', () => {
+    const config = getRoundConfig('custom')
+    expect(config.roundLabels).toEqual({
+      cfb_bowl: 'Bowl games',
+      cfp_r1: 'Playoff first round',
+      cfp_qf: 'Playoff quarterfinals',
+      cfp_sf: 'Playoff semifinals',
+      cfp_final: 'National championship',
+    })
+  })
+
+  it('ranks the championship highest and bowls lowest', () => {
+    const { roundHierarchy } = getRoundConfig('custom')
+    expect(roundHierarchy.cfb_bowl).toBe(1)
+    expect(roundHierarchy.cfp_r1).toBe(2)
+    expect(roundHierarchy.cfp_qf).toBe(3)
+    expect(roundHierarchy.cfp_sf).toBe(4)
+    expect(roundHierarchy.cfp_final).toBe(5)
+  })
+
+  it('formats wins by round in order', () => {
+    expect(formatRoundWins('custom', { cfp_final: 1, cfb_bowl: 3, cfp_qf: 1 })).toBe('3B, 1QF, 1F')
+  })
+
+  it('does not add a Super Bowl halftime slot', () => {
+    expect(formatRoundWins('custom', { super_bowl_halftime: 1, cfb_bowl: 1 })).toBe('1B')
+  })
+})

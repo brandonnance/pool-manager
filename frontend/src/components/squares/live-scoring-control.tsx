@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Wifi, WifiOff, RefreshCw, AlertCircle } from 'lucide-react'
-import { replaceGameWinners, type WinnerInsert } from '@/lib/squares/winners'
+import { applyEspnScore } from '@/lib/squares/live-sync'
 import type { SyncScoreResponse } from '@/app/api/squares/sync-score/route'
 
 interface LiveScoringControlProps {
@@ -19,45 +19,6 @@ interface LiveScoringControlProps {
   rowNumbers: number[] | null
   colNumbers: number[] | null
   sport?: string
-}
-
-// Helper function to get winner name from square
-async function getWinnerName(
-  supabase: ReturnType<typeof createClient>,
-  sqPoolId: string,
-  rowIndex: number,
-  colIndex: number
-): Promise<{ squareId: string; winnerName: string } | null> {
-  const { data: square } = await supabase
-    .from('sq_squares')
-    .select('id, user_id, participant_name')
-    .eq('sq_pool_id', sqPoolId)
-    .eq('row_index', rowIndex)
-    .eq('col_index', colIndex)
-    .single()
-
-  if (!square) return null
-
-  // Use participant_name for public-facing squares
-  if (square.participant_name) {
-    return { squareId: square.id, winnerName: square.participant_name }
-  }
-
-  // For authenticated mode, look up profile
-  if (square.user_id) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('display_name, email')
-      .eq('id', square.user_id)
-      .single()
-
-    return {
-      squareId: square.id,
-      winnerName: profile?.display_name || profile?.email || 'Unknown',
-    }
-  }
-
-  return { squareId: square.id, winnerName: 'Unclaimed' }
 }
 
 export function LiveScoringControl({
@@ -98,64 +59,25 @@ export function LiveScoringControl({
 
       const scoreData: SyncScoreResponse = await response.json()
 
-      const supabase = createClient()
+      const result = await applyEspnScore(
+        createClient(),
+        { gameId, sqPoolId, paysHalftime, reverseScoring, rowNumbers, colNumbers },
+        scoreData
+      )
 
-      // Build update object
-      const updates: Record<string, unknown> = {
-        status: scoreData.status,
-        home_score: scoreData.homeScore,
-        away_score: scoreData.awayScore,
-        current_period: scoreData.period,
-        current_clock: scoreData.clock,
-      }
-
-      // Add halftime scores if available and game pays halftime
-      if (paysHalftime && scoreData.halftimeHomeScore !== null) {
-        updates.halftime_home_score = scoreData.halftimeHomeScore
-        updates.halftime_away_score = scoreData.halftimeAwayScore
-      }
-
-      // Add Q1 and Q3 scores if available (for future quarter-by-quarter scoring)
-      if (scoreData.q1HomeScore !== null) {
-        updates.q1_home_score = scoreData.q1HomeScore
-        updates.q1_away_score = scoreData.q1AwayScore
-      }
-      if (scoreData.q3HomeScore !== null) {
-        updates.q3_home_score = scoreData.q3HomeScore
-        updates.q3_away_score = scoreData.q3AwayScore
-      }
-
-      // Update the game
-      const { error: updateError } = await supabase
-        .from('sq_games')
-        .update(updates)
-        .eq('id', gameId)
-
-      if (updateError) {
-        throw new Error(updateError.message)
-      }
-
-      // If game is final, calculate and record winners
-      if (scoreData.status === 'final' && scoreData.homeScore !== null && scoreData.awayScore !== null) {
-        await calculateAndRecordWinners(
-          supabase,
-          gameId,
-          sqPoolId,
-          scoreData.homeScore,
-          scoreData.awayScore,
-          paysHalftime ? scoreData.halftimeHomeScore : null,
-          paysHalftime ? scoreData.halftimeAwayScore : null,
-          rowNumbers,
-          colNumbers,
-          reverseScoring
-        )
-
+      if (result.final) {
         // Stop polling since game is final
         setIsPolling(false)
         if (intervalRef.current) {
           clearInterval(intervalRef.current)
           intervalRef.current = null
         }
+      }
+
+      if (result.error) {
+        // The score may have saved even though the winners did not: show what is there
+        router.refresh()
+        throw new Error(result.error)
       }
 
       setLastSynced(new Date())
@@ -165,7 +87,7 @@ export function LiveScoringControl({
     } finally {
       setIsSyncing(false)
     }
-  }, [espnGameId, gameId, sqPoolId, paysHalftime, reverseScoring, rowNumbers, colNumbers, router])
+  }, [espnGameId, gameId, sqPoolId, paysHalftime, reverseScoring, rowNumbers, colNumbers, router, sport])
 
   // Start/stop polling
   useEffect(() => {
@@ -228,7 +150,7 @@ export function LiveScoringControl({
           variant="outline"
           size="sm"
           onClick={() => setIsPolling(false)}
-          className="h-7 text-xs gap-1.5 bg-ledger-tint border-ledger/30 text-ledger hover:bg-ledger-tint"
+          className="min-h-11 px-3 text-sm gap-1.5 bg-ledger-tint border-ledger/30 text-ledger hover:bg-ledger-tint"
         >
           <Wifi className="h-3 w-3" />
           Live
@@ -239,7 +161,7 @@ export function LiveScoringControl({
           size="sm"
           onClick={() => setIsPolling(true)}
           disabled={!canPoll}
-          className="h-7 text-xs gap-1.5"
+          className="min-h-11 px-3 text-sm gap-1.5"
         >
           <WifiOff className="h-3 w-3" />
           Start Live
@@ -251,7 +173,7 @@ export function LiveScoringControl({
         size="sm"
         onClick={syncScore}
         disabled={isSyncing}
-        className="h-7 text-xs gap-1"
+        className="min-h-11 px-3 text-sm gap-1"
       >
         <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
         Sync
@@ -271,91 +193,4 @@ export function LiveScoringControl({
       )}
     </div>
   )
-}
-
-// Helper function to calculate and record winners (same as in enter-squares-score-button)
-async function calculateAndRecordWinners(
-  supabase: ReturnType<typeof createClient>,
-  gameId: string,
-  sqPoolId: string,
-  homeScore: number,
-  awayScore: number,
-  halftimeHomeScore: number | null,
-  halftimeAwayScore: number | null,
-  rowNumbers: number[],
-  colNumbers: number[],
-  reverseScoring: boolean
-) {
-  // Collect the full winner set, then replace atomically (single transaction)
-  const winners: WinnerInsert[] = []
-
-  // Final score winners
-  const homeDigit = homeScore % 10
-  const awayDigit = awayScore % 10
-
-  const rowIndex = rowNumbers.findIndex((n) => n === homeDigit)
-  const colIndex = colNumbers.findIndex((n) => n === awayDigit)
-
-  const normalWinner = await getWinnerName(supabase, sqPoolId, rowIndex, colIndex)
-  if (normalWinner) {
-    winners.push({
-      square_id: normalWinner.squareId,
-      win_type: 'normal',
-      winner_name: normalWinner.winnerName,
-    })
-  }
-
-  // Reverse winner
-  if (reverseScoring) {
-    const reverseRowIndex = rowNumbers.findIndex((n) => n === awayDigit)
-    const reverseColIndex = colNumbers.findIndex((n) => n === homeDigit)
-
-    if (reverseRowIndex !== rowIndex || reverseColIndex !== colIndex) {
-      const reverseWinner = await getWinnerName(supabase, sqPoolId, reverseRowIndex, reverseColIndex)
-      if (reverseWinner) {
-        winners.push({
-          square_id: reverseWinner.squareId,
-          win_type: 'reverse',
-          winner_name: reverseWinner.winnerName,
-        })
-      }
-    }
-  }
-
-  // Halftime winners
-  if (halftimeHomeScore !== null && halftimeAwayScore !== null) {
-    const htHomeDigit = halftimeHomeScore % 10
-    const htAwayDigit = halftimeAwayScore % 10
-
-    const htRowIndex = rowNumbers.findIndex((n) => n === htHomeDigit)
-    const htColIndex = colNumbers.findIndex((n) => n === htAwayDigit)
-
-    const halftimeWinner = await getWinnerName(supabase, sqPoolId, htRowIndex, htColIndex)
-    if (halftimeWinner) {
-      winners.push({
-        square_id: halftimeWinner.squareId,
-        win_type: 'halftime',
-        winner_name: halftimeWinner.winnerName,
-      })
-    }
-
-    // Halftime reverse
-    if (reverseScoring) {
-      const htReverseRowIndex = rowNumbers.findIndex((n) => n === htAwayDigit)
-      const htReverseColIndex = colNumbers.findIndex((n) => n === htHomeDigit)
-
-      if (htReverseRowIndex !== htRowIndex || htReverseColIndex !== htColIndex) {
-        const htReverseWinner = await getWinnerName(supabase, sqPoolId, htReverseRowIndex, htReverseColIndex)
-        if (htReverseWinner) {
-          winners.push({
-            square_id: htReverseWinner.squareId,
-            win_type: 'halftime_reverse',
-            winner_name: htReverseWinner.winnerName,
-          })
-        }
-      }
-    }
-  }
-
-  await replaceGameWinners(supabase, gameId, winners)
 }

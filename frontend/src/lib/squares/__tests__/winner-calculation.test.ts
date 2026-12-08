@@ -8,6 +8,7 @@ import {
   buildQuarterModeWinningRoundsMap,
   buildWinningRoundsMap,
   ROUND_HIERARCHY,
+  winningRoundFor,
 } from '../winner-calculation'
 import type { Square, Winner, Game } from '../types'
 
@@ -461,6 +462,50 @@ describe('buildWinningRoundsMap', () => {
     expect(result.get('sq-1')).toBe('score_change_forward')
   })
 
+  it('colors a Super Bowl halftime win with the Super Bowl halftime color', () => {
+    const result = buildWinningRoundsMap([winner({ sq_game_id: 'sb', win_type: 'halftime' })], games)
+    expect(result.get('sq-1')).toBe('super_bowl_halftime')
+  })
+
+  it('lets the Super Bowl final outrank its halftime on the same square', () => {
+    const result = buildWinningRoundsMap(
+      [
+        winner({ id: 'w1', sq_game_id: 'sb', win_type: 'halftime_reverse' }),
+        winner({ id: 'w2', sq_game_id: 'sb', win_type: 'normal' }),
+      ],
+      games
+    )
+    expect(result.get('sq-1')).toBe('super_bowl')
+  })
+
+  it('colors a bowl-season halftime win by its game round', () => {
+    const bowlGames: Game[] = [
+      { id: 'b1', round: 'cfb_bowl', home_score: 20, away_score: 17, status: 'final' },
+      { id: 'sf', round: 'cfp_sf', home_score: 31, away_score: 27, status: 'in_progress' },
+    ]
+    expect(
+      buildWinningRoundsMap([winner({ sq_game_id: 'b1', win_type: 'halftime' })], bowlGames).get('sq-1')
+    ).toBe('cfb_bowl')
+    expect(
+      buildWinningRoundsMap([winner({ sq_game_id: 'sf', win_type: 'halftime_reverse' })], bowlGames).get('sq-1')
+    ).toBe('cfp_sf')
+  })
+
+  it('shows the highest bowl-season round a square has won', () => {
+    const bowlGames: Game[] = [
+      { id: 'b1', round: 'cfb_bowl', home_score: 20, away_score: 17, status: 'final' },
+      { id: 'f', round: 'cfp_final', home_score: 27, away_score: 21, status: 'final' },
+    ]
+    const result = buildWinningRoundsMap(
+      [
+        winner({ id: 'w1', sq_game_id: 'f', win_type: 'normal' }),
+        winner({ id: 'w2', sq_game_id: 'b1', win_type: 'normal' }),
+      ],
+      bowlGames
+    )
+    expect(result.get('sq-1')).toBe('cfp_final')
+  })
+
   it('should mark quarter-mode forward+reverse winners as both', () => {
     const result = buildWinningRoundsMap(
       [
@@ -516,5 +561,24 @@ describe('buildWinningRoundsMap', () => {
       games
     )
     expect(result.size).toBe(0)
+  })
+})
+
+describe('winningRoundFor', () => {
+  it('uses the game round for a final-score win', () => {
+    expect(winningRoundFor('super_bowl', 'normal')).toBe('super_bowl')
+    expect(winningRoundFor('cfb_bowl', 'reverse')).toBe('cfb_bowl')
+    expect(winningRoundFor('mm_r64', 'normal')).toBe('mm_r64')
+  })
+
+  it('uses the Super Bowl halftime color for its halftime wins', () => {
+    expect(winningRoundFor('super_bowl', 'halftime')).toBe('super_bowl_halftime')
+    expect(winningRoundFor('super_bowl', 'halftime_reverse')).toBe('super_bowl_halftime')
+  })
+
+  it('keeps one color per round for every other game that pays halftime', () => {
+    expect(winningRoundFor('cfb_bowl', 'halftime')).toBe('cfb_bowl')
+    expect(winningRoundFor('cfp_final', 'halftime_reverse')).toBe('cfp_final')
+    expect(winningRoundFor('wild_card', 'halftime')).toBe('wild_card')
   })
 })

@@ -39,6 +39,7 @@ export {
 // Winner calculation
 export {
   ROUND_HIERARCHY,
+  winningRoundFor,
   calculateWinningSquarePosition,
   findWinningSquare,
   findWinningSquares,

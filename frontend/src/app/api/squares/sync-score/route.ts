@@ -1,6 +1,6 @@
 /**
- * @fileoverview NFL Squares Live Score Sync API Route
- * @route GET /api/squares/sync-score?gameId=xxx
+ * @fileoverview Squares Live Score Sync API Route (NFL, men's college basketball, college football postseason)
+ * @route GET /api/squares/sync-score?espnGameId=xxx&sport=nfl|ncaab|cfb
  * @auth Requires commissioner role or super admin
  *
  * @description
@@ -18,6 +18,7 @@
  * - No database writes - client handles updates
  */
 import { NextRequest, NextResponse } from 'next/server'
+import { postseasonSeasonYear, postseasonUrl } from '@/lib/squares/espn-postseason'
 
 // ESPN API response types
 interface ESPNTeam {
@@ -102,7 +103,11 @@ export async function GET(request: NextRequest) {
     // Determine which ESPN scoreboard to fetch based on sport param
     const sport = searchParams.get('sport') || 'nfl'
     let espnUrl: string
-    if (sport === 'ncaab' || sport === 'march_madness') {
+    if (sport === 'cfb' || sport === 'college_football') {
+      // College football bowls and playoff: one scoreboard holds the whole postseason,
+      // so the game is found whatever week it is
+      espnUrl = postseasonUrl(postseasonSeasonYear())
+    } else if (sport === 'ncaab' || sport === 'march_madness') {
       espnUrl = 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?groups=100&limit=100'
     } else {
       espnUrl = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?seasontype=3'

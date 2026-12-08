@@ -333,4 +333,75 @@ describe('GET /api/squares/sync-score', () => {
     expect(data.halftimeHomeScore).toBe(14)
     expect(data.halftimeAwayScore).toBe(10)
   })
+  describe('college football (sport=cfb)', () => {
+    const cfbRequest = (id: string) =>
+      new NextRequest(`http://localhost:3000/api/squares/sync-score?espnGameId=${id}&sport=cfb`)
+
+    it('asks ESPN for the whole college football postseason', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ events: [] }) })
+      await GET(cfbRequest('401778314'))
+      const url = mockFetch.mock.calls[0][0] as string
+      expect(url).toContain('/football/college-football/scoreboard')
+      expect(url).toContain('seasontype=3')
+      expect(url).toContain('groups=80')
+    })
+
+    it('reads a final bowl game with its halftime score', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          events: [
+            {
+              id: '401778314',
+              name: 'New Mexico Lobos at Minnesota Golden Gophers',
+              competitions: [
+                {
+                  id: '401778314',
+                  competitors: [
+                    {
+                      homeAway: 'home',
+                      team: { id: '135', abbreviation: 'MINN', displayName: 'Minnesota Golden Gophers' },
+                      score: '20',
+                      linescores: [
+                        { value: 0, period: 1 },
+                        { value: 7, period: 2 },
+                        { value: 0, period: 3 },
+                        { value: 7, period: 4 },
+                        { value: 6, period: 5 },
+                      ],
+                    },
+                    {
+                      homeAway: 'away',
+                      team: { id: '167', abbreviation: 'UNM', displayName: 'New Mexico Lobos' },
+                      score: '17',
+                      linescores: [
+                        { value: 3, period: 1 },
+                        { value: 3, period: 2 },
+                        { value: 0, period: 3 },
+                        { value: 8, period: 4 },
+                        { value: 3, period: 5 },
+                      ],
+                    },
+                  ],
+                  status: { clock: 0, displayClock: '0:00', period: 5, type: { id: '3', name: 'STATUS_FINAL', description: 'Final' } },
+                },
+              ],
+            },
+          ],
+        }),
+      })
+
+      const response = await GET(cfbRequest('401778314'))
+      const data = await response.json()
+
+      expect(response.status).toBe(200)
+      expect(data).toMatchObject({
+        status: 'final',
+        homeScore: 20,
+        awayScore: 17,
+        halftimeHomeScore: 7,
+        halftimeAwayScore: 6,
+      })
+    })
+  })
 })

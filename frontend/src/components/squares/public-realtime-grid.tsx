@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { SquaresGrid, type Square } from './squares-grid'
+import { SquaresGrid, type Square, type LegendMode } from './squares-grid'
 import { PublicParticipantList } from './public-participant-list'
 import { Stamp } from '@/components/brand/stamp'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
@@ -23,7 +23,7 @@ interface PublicRealtimeGridProps {
   reverseScoring: boolean
   homeTeamLabel: string
   awayTeamLabel: string
-  legendMode: 'full_playoff' | 'single_game' | 'score_change' | 'march_madness'
+  legendMode: LegendMode
 }
 
 // Create anonymous client for realtime
@@ -52,6 +52,20 @@ export function PublicRealtimeGrid({
   const [games, setGames] = useState<Game[]>(initialGames ?? [])
   const [winners, setWinners] = useState<Winner[]>(initialWinners ?? [])
   const [selectedParticipantName, setSelectedParticipantName] = useState<string | null>(null)
+
+  // A fresh server render (router.refresh) replaces what realtime had patched:
+  // the server's copy is the truth, and it is how a newly added game arrives.
+  const [serverData, setServerData] = useState({ initialSquares, initialGames, initialWinners })
+  if (
+    serverData.initialSquares !== initialSquares ||
+    serverData.initialGames !== initialGames ||
+    serverData.initialWinners !== initialWinners
+  ) {
+    setServerData({ initialSquares, initialGames, initialWinners })
+    setSquares(initialSquares)
+    setGames(initialGames ?? [])
+    setWinners(initialWinners ?? [])
+  }
 
   // Game IDs for this pool - used to filter the table-wide winners subscription
   // (sq_winners has no sq_pool_id column, so server-side filtering isn't possible)

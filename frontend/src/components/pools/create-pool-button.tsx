@@ -9,6 +9,7 @@ import { getEnabledPoolTypes, getGamesTemplateForEventType, type PoolTypes } fro
 import { formatSlugInput, generateSlugFromName, checkSlugAvailability as checkSlugAvail } from '@/lib/slug'
 import { bowlSeasonYear } from '@/lib/bowl/settings'
 import { createPoolSchema, type CreatePoolValues } from '@/lib/form-schemas'
+import { BOWL_SEASON_EVENT_TYPE } from '@/lib/squares/event-types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -208,10 +209,13 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
           status: 'scheduled',
         }))
 
-        const { error: gamesError } = await supabase.from('sq_games').insert(gamesToInsert)
-        if (gamesError) {
-          setError(gamesError.message)
-          return
+        // A bowl-season pool starts with no games; they are loaded from ESPN later
+        if (gamesToInsert.length > 0) {
+          const { error: gamesError } = await supabase.from('sq_games').insert(gamesToInsert)
+          if (gamesError) {
+            setError(gamesError.message)
+            return
+          }
         }
       } else {
         const { error: gameError } = await supabase
@@ -425,6 +429,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                     <FormControl>
                       <Input
                         placeholder={
+                          poolType === 'squares' && squaresEventType === BOWL_SEASON_EVENT_TYPE ? 'Playoff Squares 2026' :
                           poolType === 'squares' ? 'Super Bowl Squares 2025' :
                           poolType === 'golf' ? 'Masters 2025 Pool' :
                           poolType === 'nfl_desperation' ? 'NFL Desperation 2026' :
@@ -458,7 +463,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                 <div className="space-y-4 border-t pt-4">
                   <div className="space-y-2">
                     <Label>Event Type</Label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setSquaresEventType('nfl_playoffs')}
@@ -495,8 +500,28 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                         <div className="font-medium text-sm">Single Game</div>
                         <div className="text-xs text-muted-foreground">One game (Super Bowl, etc.)</div>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setSquaresEventType(BOWL_SEASON_EVENT_TYPE)}
+                        className={`p-3 rounded-lg border text-left transition-all ${
+                          squaresEventType === BOWL_SEASON_EVENT_TYPE
+                            ? 'border-primary bg-primary/10'
+                            : 'border-border hover:border-muted-foreground'
+                        }`}
+                      >
+                        <div className="font-medium text-sm">College Football</div>
+                        <div className="text-xs text-muted-foreground">The playoff, or every bowl too</div>
+                      </button>
                     </div>
                   </div>
+
+                  {squaresEventType === BOWL_SEASON_EVENT_TYPE && (
+                    <div className="text-xs text-muted-foreground">
+                      One grid for the College Football Playoff, or for every bowl game as well. The
+                      pool opens for sign-ups right away; you pick which games when you load them
+                      from ESPN afterwards.
+                    </div>
+                  )}
 
                   {squaresEventType === 'single_game' && (
                     <>

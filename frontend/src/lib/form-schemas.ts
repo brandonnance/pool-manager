@@ -35,7 +35,9 @@ export const createPoolSchema = z.object({
   seasonLabel: z.string().trim().optional().or(z.literal('')),
   poolType: z.enum(['squares', 'golf', 'march_madness', 'nfl_desperation', 'bowl_buster']),
   reverseScoring: z.boolean(),
-  squaresEventType: z.enum(['nfl_playoffs', 'march_madness', 'single_game']),
+  // Database values (sq_pools_event_type_check). 'custom' is the bowl-season pool:
+  // see lib/squares/event-types.ts
+  squaresEventType: z.enum(['nfl_playoffs', 'march_madness', 'single_game', 'custom']),
   scoringMode: z.enum(['quarter', 'score_change', 'hybrid']),
   gameName: z.string().trim().optional().or(z.literal('')),
   homeTeam: z.string().trim().optional().or(z.literal('')),

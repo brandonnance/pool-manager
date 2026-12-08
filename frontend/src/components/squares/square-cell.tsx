@@ -41,6 +41,12 @@ export const MARKS: Record<Exclude<WinningRound, null>, Mark> = {
   mm_e8: { fill: 'pink' },
   mm_f4: { fill: 'violet' },
   mm_final: { fill: 'violet', final: true },
+  // Bowl season: every bowl one color, each playoff round its own, the title game circled
+  cfb_bowl: { fill: 'blue' },
+  cfp_r1: { fill: 'orange' },
+  cfp_qf: { fill: 'green' },
+  cfp_sf: { fill: 'pink' },
+  cfp_final: { fill: 'violet', final: true },
   // Every-score / quarter squares: forward, reverse, both; the final score circled
   score_change_forward: FORWARD,
   score_change_reverse: REVERSE,

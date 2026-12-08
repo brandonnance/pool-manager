@@ -5,7 +5,7 @@
  * @layout Standalone (custom header/footer)
  *
  * @description
- * Public view for squares pools (single game, NFL playoffs, March Madness).
+ * Public view for squares pools (single game, NFL playoffs, March Madness, college postseason).
  * Allows anyone with the slug to view the grid, games, and winners
  * without needing an account. Uses realtime subscriptions for live updates.
  *
@@ -43,6 +43,10 @@ import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
 import { shareMetadata } from '@/lib/share-metadata'
 import { squaresFormatLabel } from '@/lib/squares/labels'
+import { isBowlSeason } from '@/lib/squares/event-types'
+import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
+import { refreshBowlSeasonScoresSafely } from '@/lib/squares/refresh-scores'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -137,6 +141,10 @@ export default async function PublicViewPage({ params }: PageProps) {
     round: string
     current_period: number | null
     current_clock: string | null
+    pays_halftime: boolean | null
+    display_order: number | null
+    game_time: string | null
+    included?: boolean | null
   }> = []
   let winners: Array<{
     id: string
@@ -155,7 +163,21 @@ export default async function PublicViewPage({ params }: PageProps) {
     quarter_marker?: string[] | null
   }> = []
 
-  if (sqPool.numbers_locked) {
+  const bowlSeason = isBowlSeason(sqPool.event_type)
+
+  // Bowl season: scores come from ESPN when anyone views the pool. Throttled on
+  // the server (one ESPN call a minute per pool at most) and never fails the page.
+  if (bowlSeason && pool.status !== 'completed') {
+    try {
+      await refreshBowlSeasonScoresSafely(createAdminClient(), sqPool.id)
+    } catch (error) {
+      // No service key in this environment: show the scores already saved
+      console.error('Squares public page: score refresh unavailable', error)
+    }
+  }
+
+  // Games show once numbers are locked; a bowl-season pool shows its schedule before that too
+  if (sqPool.numbers_locked || bowlSeason) {
     // Fetch games
     const { data: gamesData } = await supabase
       .from('sq_games')
@@ -163,7 +185,8 @@ export default async function PublicViewPage({ params }: PageProps) {
       .eq('sq_pool_id', sqPool.id)
       .order('display_order')
 
-    games = gamesData ?? []
+    // A game the commissioner left out is not part of the pool
+    games = (gamesData ?? []).filter(isIncluded)
 
     // Fetch winners
     if (games.length > 0) {
@@ -198,15 +221,25 @@ export default async function PublicViewPage({ params }: PageProps) {
   const homeTeamLabel = isSingleGame && firstGame?.home_team ? firstGame.home_team : 'Home'
   const awayTeamLabel = isSingleGame && firstGame?.away_team ? firstGame.away_team : 'Away'
 
+  // A college pool is named for the games that count in it: playoff only reads as a
+  // College Football Playoff pool, any bowl as bowl season, none yet as neither
+  const collegeKind = bowlSeason ? postseasonKind(games) : null
+  const coveredGames =
+    collegeKind === 'playoff' ? 'every College Football Playoff game' : 'every bowl game and every playoff game'
+
   // Determine legend mode based on pool settings
   // Both score_change and quarter modes use the same color scheme
   const legendMode = sqPool.mode === 'single_game'
     ? 'score_change'
     : sqPool.event_type === 'march_madness'
       ? 'march_madness'
-      : 'full_playoff'
+      : bowlSeason
+        ? collegeKind === 'bowl_season'
+          ? 'bowl_season'
+          : 'cfp'
+        : 'full_playoff'
 
-  const formatLabel = squaresFormatLabel(sqPool)
+  const formatLabel = squaresFormatLabel(sqPool, games)
 
   return (
     <PublicShell
@@ -257,8 +290,8 @@ export default async function PublicViewPage({ params }: PageProps) {
           legendMode={legendMode}
         />
 
-        {/* Games and Scores - only show after lock */}
-        {sqPool.numbers_locked && games.length > 0 && (
+        {/* Games and Scores - after lock; a bowl-season pool lists its schedule before lock too */}
+        {(sqPool.numbers_locked || bowlSeason) && games.length > 0 && (
           <PublicRealtimeGames
             sqPoolId={sqPool.id}
             initialGames={games}
@@ -275,7 +308,19 @@ export default async function PublicViewPage({ params }: PageProps) {
             reverseScoring={sqPool.reverse_scoring ?? false}
             scoringMode={sqPool.scoring_mode}
             eventType={sqPool.event_type ?? 'nfl_playoffs'}
+            numbersLocked={sqPool.numbers_locked ?? false}
           />
+        )}
+
+        {/* College pool with no games loaded yet: say so plainly, promising neither bowls nor playoff */}
+        {sqPool.numbers_locked && games.length === 0 && bowlSeason && (
+          <Card>
+            <CardContent className="py-8 text-center">
+              <p className="text-muted-foreground">
+                The games will be added here before the first kickoff.
+              </p>
+            </CardContent>
+          </Card>
         )}
 
         {/* Info when not locked */}
@@ -283,8 +328,11 @@ export default async function PublicViewPage({ params }: PageProps) {
           <Card>
             <CardContent className="py-8 text-center">
               <p className="text-muted-foreground">
-                The grid is still being filled. Check back once the commissioner locks the numbers
-                to see games and scores.
+                {bowlSeason
+                  ? games.length > 0
+                    ? `The grid is still being filled. One grid covers ${coveredGames}; winners show here once the commissioner locks the numbers.`
+                    : 'The grid is still being filled. The games will be added here before the first kickoff.'
+                  : 'The grid is still being filled. Check back once the commissioner locks the numbers to see games and scores.'}
               </p>
             </CardContent>
           </Card>

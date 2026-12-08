@@ -5,6 +5,10 @@
  */
 
 import { ROUND_HIERARCHY } from './winner-calculation'
+import { isBowlSeason } from './event-types'
+
+/** Rounds of a bowl-season pool, in the order they are played and listed. */
+export const BOWL_SEASON_ROUNDS = ['cfb_bowl', 'cfp_r1', 'cfp_qf', 'cfp_sf', 'cfp_final'] as const
 
 export interface RoundConfig {
   /** Ordered list of round keys for this event type */
@@ -53,6 +57,27 @@ export function getRoundConfig(eventType: string): RoundConfig {
     }
   }
 
+  if (isBowlSeason(eventType)) {
+    return {
+      roundOrder: [...BOWL_SEASON_ROUNDS],
+      roundLabels: {
+        cfb_bowl: 'Bowl games',
+        cfp_r1: 'Playoff first round',
+        cfp_qf: 'Playoff quarterfinals',
+        cfp_sf: 'Playoff semifinals',
+        cfp_final: 'National championship',
+      },
+      roundAbbrevs: {
+        cfb_bowl: 'B',
+        cfp_r1: 'R1',
+        cfp_qf: 'QF',
+        cfp_sf: 'SF',
+        cfp_final: 'F',
+      },
+      roundHierarchy: pickHierarchy([...BOWL_SEASON_ROUNDS]),
+    }
+  }
+
   // Default: NFL Playoffs
   return {
     roundOrder: ['wild_card', 'divisional', 'conference', 'super_bowl'],
@@ -94,8 +119,8 @@ export function formatRoundWins(
   const parts: string[] = []
   // Use roundOrder + halftime variants to ensure consistent ordering
   const allKeys = [...config.roundOrder]
-  // Add halftime variant for super_bowl
-  if (eventType !== 'march_madness') {
+  // Add halftime variant for super_bowl (NFL playoffs only)
+  if (eventType !== 'march_madness' && !isBowlSeason(eventType)) {
     const sbIndex = allKeys.indexOf('super_bowl')
     if (sbIndex >= 0) {
       allKeys.splice(sbIndex, 0, 'super_bowl_halftime')

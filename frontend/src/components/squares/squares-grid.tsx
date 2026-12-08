@@ -13,7 +13,14 @@ type GridViewMode = 'expand' | 'fit'
 
 const VIEW_MODE_STORAGE_KEY = 'squares-grid-view-mode'
 
-export type LegendMode = 'full_playoff' | 'single_game' | 'score_change' | 'march_madness'
+export type LegendMode =
+  | 'full_playoff'
+  | 'single_game'
+  | 'score_change'
+  | 'march_madness'
+  | 'bowl_season'
+  /** College Football Playoff only: the bowl-season legend without the bowl colour */
+  | 'cfp'
 
 interface SelectedSquare {
   rowIndex: number
@@ -382,6 +389,15 @@ function legendItems(mode: LegendMode): Array<[MarkKey, string]> {
         ['mm_e8', 'Elite 8'],
         ['mm_f4', 'Final Four'],
         ['mm_final', 'Championship (circled)'],
+      ]
+    case 'bowl_season':
+      return [['cfb_bowl', 'Bowl game'], ...legendItems('cfp')]
+    case 'cfp':
+      return [
+        ['cfp_r1', 'Playoff first round'],
+        ['cfp_qf', 'Quarterfinal'],
+        ['cfp_sf', 'Semifinal'],
+        ['cfp_final', 'Championship (circled)'],
       ]
     case 'score_change':
       return [

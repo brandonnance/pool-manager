@@ -10,6 +10,8 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { replaceGameWinners, type WinnerInsert } from '@/lib/squares/winners'
+import { addScoreChange, markGameFinal, reopenGame } from '@/lib/squares/score-changes'
+import { winnersForScore } from '@/lib/squares/game-winners'
 import { validateScoreChange, validateScoreValue, validateStageProgression } from '@/lib/squares'
 import type { SqGame, SqWinner, ScoreChange } from './types'
 
@@ -155,6 +157,51 @@ export function ScoreEntry({
     return square?.id ?? null
   }
 
+  const grid = { squares, rowNumbers, colNumbers, reverseScoring }
+
+  /**
+   * Save one score change with its winners and the game score: all of it or
+   * none of it. The screen only shows it once the database has it.
+   */
+  const saveScoreChange = async (homeScore: number, awayScore: number, changeOrder: number) => {
+    const { error: saveError, winners: saved } = await addScoreChange(createClient(), {
+      gameId: game.id,
+      homeScore,
+      awayScore,
+      changeOrder,
+      grid,
+    })
+    if (saveError) {
+      setError(saveError)
+      return false
+    }
+
+    const newScoreChange: ScoreChange = {
+      id: crypto.randomUUID(),
+      sq_game_id: game.id,
+      home_score: homeScore,
+      away_score: awayScore,
+      change_order: changeOrder,
+      quarter_marker: null,
+    }
+    hasLocalChanges.current = true
+    setLocalScoreChanges((prev) => [...prev, newScoreChange])
+    // Notify parent for instant UI update outside the modal
+    onScoreChangeCreated(newScoreChange)
+    onGameScoreUpdated(homeScore, awayScore, 'in_progress')
+    onWinnersCreated(
+      saved.map((w) => ({
+        id: crypto.randomUUID(),
+        sq_game_id: game.id,
+        square_id: w.square_id,
+        win_type: w.win_type,
+        payout: w.payout ?? null,
+        winner_name: w.winner_name,
+      }))
+    )
+    return true
+  }
+
   const handleAddScoreChange = async () => {
     if (newScoreHome === '' || newScoreAway === '') {
       setError('Please enter both scores')
@@ -191,109 +238,11 @@ export function ScoreEntry({
     setIsLoading(true)
     setError(null)
 
-    const supabase = createClient()
-    const nextOrder = localScoreChanges.length + 1
-
-    // Insert score change
-    const { error: insertError } = await supabase
-      .from('sq_score_changes')
-      .insert({
-        sq_game_id: game.id,
-        home_score: homeScore,
-        away_score: awayScore,
-        change_order: nextOrder,
-      })
-
-    if (insertError) {
-      setError(insertError.message)
-      setIsLoading(false)
-      return
+    const saved = await saveScoreChange(homeScore, awayScore, localScoreChanges.length + 1)
+    if (saved) {
+      setNewScoreHome(homeScore.toString())
+      setNewScoreAway(awayScore.toString())
     }
-
-    // Immediately update local state
-    const newScoreChange: ScoreChange = {
-      id: crypto.randomUUID(),
-      sq_game_id: game.id,
-      home_score: homeScore,
-      away_score: awayScore,
-      change_order: nextOrder,
-      quarter_marker: null,
-    }
-    hasLocalChanges.current = true
-    setLocalScoreChanges((prev) => [...prev, newScoreChange])
-    // Notify parent for instant UI update outside the modal
-    onScoreChangeCreated(newScoreChange)
-
-    // Update game
-    await supabase
-      .from('sq_games')
-      .update({
-        home_score: homeScore,
-        away_score: awayScore,
-        status: 'in_progress',
-      })
-      .eq('id', game.id)
-
-    // Notify parent of game score update for instant UI update
-    onGameScoreUpdated(homeScore, awayScore, 'in_progress')
-
-    // Create winners and track them locally
-    const forwardWinnerName = getWinnerName(homeScore, awayScore, false)
-    const homeDigit = homeScore % 10
-    const awayDigit = awayScore % 10
-    const forwardRowIndex = rowNumbers.findIndex((n) => n === homeDigit)
-    const forwardColIndex = colNumbers.findIndex((n) => n === awayDigit)
-    const forwardSquare = squares.find((s) => s.row_index === forwardRowIndex && s.col_index === forwardColIndex)
-    const newWinners: SqWinner[] = []
-
-    if (forwardSquare?.id) {
-      await supabase.from('sq_winners').insert({
-        sq_game_id: game.id,
-        square_id: forwardSquare.id,
-        win_type: 'score_change',
-        payout: nextOrder,
-        winner_name: forwardWinnerName,
-      })
-      newWinners.push({
-        id: crypto.randomUUID(),
-        sq_game_id: game.id,
-        square_id: forwardSquare.id,
-        win_type: 'score_change',
-        payout: nextOrder,
-        winner_name: forwardWinnerName,
-      })
-    }
-
-    if (reverseScoring) {
-      const reverseWinnerName = getWinnerName(homeScore, awayScore, true)
-      const reverseRowIndex = rowNumbers.findIndex((n) => n === awayDigit)
-      const reverseColIndex = colNumbers.findIndex((n) => n === homeDigit)
-      const reverseSquare = squares.find((s) => s.row_index === reverseRowIndex && s.col_index === reverseColIndex)
-
-      if (reverseSquare?.id) {
-        await supabase.from('sq_winners').insert({
-          sq_game_id: game.id,
-          square_id: reverseSquare.id,
-          win_type: 'score_change_reverse',
-          payout: nextOrder,
-          winner_name: reverseWinnerName,
-        })
-        newWinners.push({
-          id: crypto.randomUUID(),
-          sq_game_id: game.id,
-          square_id: reverseSquare.id,
-          win_type: 'score_change_reverse',
-          payout: nextOrder,
-          winner_name: reverseWinnerName,
-        })
-      }
-    }
-
-    // Notify parent of new winners for instant UI update
-    onWinnersCreated(newWinners)
-
-    setNewScoreHome(homeScore.toString())
-    setNewScoreAway(awayScore.toString())
     setIsLoading(false)
     // Don't router.refresh() here - local state already updated
   }
@@ -301,148 +250,86 @@ export function ScoreEntry({
   const handleAddZeroZero = async () => {
     setIsLoading(true)
     setError(null)
-    const supabase = createClient()
-
-    await supabase.from('sq_score_changes').insert({
-      sq_game_id: game.id,
-      home_score: 0,
-      away_score: 0,
-      change_order: 1,
-    })
-
-    // Immediately update local state
-    const newScoreChange: ScoreChange = {
-      id: crypto.randomUUID(),
-      sq_game_id: game.id,
-      home_score: 0,
-      away_score: 0,
-      change_order: 1,
-      quarter_marker: null,
+    const saved = await saveScoreChange(0, 0, 1)
+    if (saved) {
+      // Pre-populate score inputs for next entry
+      setNewScoreHome('0')
+      setNewScoreAway('0')
     }
-    hasLocalChanges.current = true
-    setLocalScoreChanges((prev) => [...prev, newScoreChange])
-    // Notify parent for instant UI update outside the modal
-    onScoreChangeCreated(newScoreChange)
-
-    await supabase.from('sq_games').update({
-      home_score: 0,
-      away_score: 0,
-      status: 'in_progress',
-    }).eq('id', game.id)
-
-    // Notify parent of game score update for instant UI update
-    onGameScoreUpdated(0, 0, 'in_progress')
-
-    // Create 0-0 winners and track them locally
-    const winnerName = getWinnerName(0, 0, false)
-    const zeroRowIndex = rowNumbers.findIndex((n) => n === 0)
-    const zeroColIndex = colNumbers.findIndex((n) => n === 0)
-    const forwardSquare = squares.find((s) => s.row_index === zeroRowIndex && s.col_index === zeroColIndex)
-    const newWinners: SqWinner[] = []
-
-    if (forwardSquare?.id) {
-      await supabase.from('sq_winners').insert({
-        sq_game_id: game.id,
-        square_id: forwardSquare.id,
-        win_type: 'score_change',
-        payout: 1,
-        winner_name: winnerName,
-      })
-      newWinners.push({
-        id: crypto.randomUUID(),
-        sq_game_id: game.id,
-        square_id: forwardSquare.id,
-        win_type: 'score_change',
-        payout: 1,
-        winner_name: winnerName,
-      })
-    }
-
-    if (reverseScoring && forwardSquare?.id) {
-      await supabase.from('sq_winners').insert({
-        sq_game_id: game.id,
-        square_id: forwardSquare.id,
-        win_type: 'score_change_reverse',
-        payout: 1,
-        winner_name: winnerName,
-      })
-      newWinners.push({
-        id: crypto.randomUUID(),
-        sq_game_id: game.id,
-        square_id: forwardSquare.id,
-        win_type: 'score_change_reverse',
-        payout: 1,
-        winner_name: winnerName,
-      })
-    }
-
-    // Notify parent of new winners for instant UI update
-    onWinnersCreated(newWinners)
-
-    // Pre-populate score inputs for next entry
-    setNewScoreHome('0')
-    setNewScoreAway('0')
-
     setIsLoading(false)
     // Don't router.refresh() here - local state already updated
   }
 
   const handleMarkFinal = async () => {
+    if (!lastScoreChange) return
+    if (
+      !confirm(
+        `Mark the game final at ${game.away_team ?? 'Away'} ${lastScoreChange.away_score}, ${game.home_team ?? 'Home'} ${lastScoreChange.home_score}? No more scores can be added after this.`
+      )
+    ) {
+      return
+    }
+
     setIsLoading(true)
-    const supabase = createClient()
-
-    await supabase.from('sq_games').update({ status: 'final' }).eq('id', game.id)
-
-    // Notify parent of game status update
-    if (lastScoreChange) {
-      onGameScoreUpdated(lastScoreChange.home_score, lastScoreChange.away_score, 'final')
-    }
-
-    if (lastScoreChange) {
-      const homeScore = lastScoreChange.home_score
-      const awayScore = lastScoreChange.away_score
-      const homeDigit = homeScore % 10
-      const awayDigit = awayScore % 10
-
-      const forwardWinnerName = getWinnerName(homeScore, awayScore, false)
-      const forwardRowIndex = rowNumbers.findIndex((n) => n === homeDigit)
-      const forwardColIndex = colNumbers.findIndex((n) => n === awayDigit)
-      const forwardSquare = squares.find((s) => s.row_index === forwardRowIndex && s.col_index === forwardColIndex)
-
-      if (forwardSquare?.id) {
-        await supabase.from('sq_winners').insert({
-          sq_game_id: game.id,
-          square_id: forwardSquare.id,
-          win_type: 'score_change_final',
-          winner_name: forwardWinnerName,
-        })
-      }
-
-      if (reverseScoring) {
-        const reverseWinnerName = getWinnerName(homeScore, awayScore, true)
-        const reverseRowIndex = rowNumbers.findIndex((n) => n === awayDigit)
-        const reverseColIndex = colNumbers.findIndex((n) => n === homeDigit)
-        const reverseSquare = squares.find((s) => s.row_index === reverseRowIndex && s.col_index === reverseColIndex)
-
-        if (reverseSquare?.id) {
-          await supabase.from('sq_winners').insert({
-            sq_game_id: game.id,
-            square_id: reverseSquare.id,
-            win_type: 'score_change_final_reverse',
-            winner_name: reverseWinnerName,
-          })
-        }
-      }
-    }
-
+    setError(null)
+    const { error: finalError } = await markGameFinal(createClient(), {
+      gameId: game.id,
+      homeScore: lastScoreChange.home_score,
+      awayScore: lastScoreChange.away_score,
+      grid,
+    })
     setIsLoading(false)
-    setIsOpen(false)
-    // router.refresh() will be called by handleOpenChange when dialog closes
+    if (finalError) {
+      setError(finalError)
+      return
+    }
+
+    onGameScoreUpdated(lastScoreChange.home_score, lastScoreChange.away_score, 'final')
+    closeAndReload()
+  }
+
+  // Undo "final" (a mis-tap mid-game, or a late score correction)
+  const handleReopen = async () => {
+    if (!confirm('Reopen this game? Its final winner is removed until you mark it final again.')) return
+
+    setIsLoading(true)
+    setError(null)
+    const { error: reopenError } = await reopenGame(createClient(), {
+      gameId: game.id,
+      hybridFinal:
+        isHybridMode && lastScoreChange
+          ? {
+              changeOrder: lastScoreChange.change_order,
+              homeScore: lastScoreChange.home_score,
+              awayScore: lastScoreChange.away_score,
+              markers: Array.isArray(lastScoreChange.quarter_marker) ? lastScoreChange.quarter_marker : [],
+              grid,
+            }
+          : undefined,
+    })
+    setIsLoading(false)
+    if (reopenError) {
+      setError(reopenError)
+      return
+    }
+
+    if (lastScoreChange) {
+      onGameScoreUpdated(lastScoreChange.home_score, lastScoreChange.away_score, 'in_progress')
+    }
+    closeAndReload()
   }
 
   // Mark quarter winner (hybrid mode)
   const handleMarkQuarter = async (quarter: 'q1' | 'halftime' | 'q3' | 'final') => {
     if (!lastScoreChange) return
+    if (
+      quarter === 'final' &&
+      !confirm(
+        `Mark the game final at ${game.away_team ?? 'Away'} ${lastScoreChange.away_score}, ${game.home_team ?? 'Home'} ${lastScoreChange.home_score}? No more scores can be added after this.`
+      )
+    ) {
+      return
+    }
 
     setIsLoading(true)
     setError(null)
@@ -554,14 +441,18 @@ export function ScoreEntry({
 
     // 4. If marking final, also set game status and close dialog
     if (quarter === 'final') {
-      await supabase
+      const { error: statusError } = await supabase
         .from('sq_games')
         .update({ status: 'final' })
         .eq('id', game.id)
+      if (statusError) {
+        setError(`The final winner is saved, but the game was not marked final (${statusError.message}). Close this window and try again.`)
+        setIsLoading(false)
+        return
+      }
       // Notify parent of game status update
       onGameScoreUpdated(homeScore, awayScore, 'final')
-      setIsOpen(false)
-      // router.refresh() will be called by handleOpenChange when dialog closes
+      closeAndReload()
     }
 
     setIsLoading(false)
@@ -646,28 +537,10 @@ export function ScoreEntry({
       winType: string,
       reverseWinType: string
     ) => {
-      const forwardSquareId = getSquareId(homeScore, awayScore, false)
-
-      if (forwardSquareId) {
-        newWinners.push({
-          square_id: forwardSquareId,
-          win_type: winType,
-          winner_name: getWinnerName(homeScore, awayScore, false),
-        })
-      }
-
-      if (reverseScoring) {
-        const reverseSquareId = getSquareId(homeScore, awayScore, true)
-
-        // Only add reverse if different from forward
-        if (reverseSquareId && reverseSquareId !== forwardSquareId) {
-          newWinners.push({
-            square_id: reverseSquareId,
-            win_type: reverseWinType,
-            winner_name: getWinnerName(homeScore, awayScore, true),
-          })
-        }
-      }
+      // With reverse scoring on, a same-digit score is two wins for the one square
+      newWinners.push(
+        ...winnersForScore({ home: homeScore, away: awayScore }, grid, { forward: winType, reverse: reverseWinType })
+      )
     }
 
     // Calculate winners for each quarter that has scores
@@ -693,14 +566,20 @@ export function ScoreEntry({
     }
 
     setIsLoading(false)
-    setIsOpen(false)
-    // router.refresh() will be called by handleOpenChange when dialog closes
+    closeAndReload()
   }
 
   const isFinal = game.status === 'final'
   const isQuarterMode = scoringMode === 'quarter'
 
   // Handle dialog close - refresh data when closing
+  // Closing from code does not fire the dialog's onOpenChange, so reload here:
+  // the page behind the dialog shows winners and status as saved
+  const closeAndReload = () => {
+    setIsOpen(false)
+    router.refresh()
+  }
+
   const handleOpenChange = (open: boolean) => {
     setIsOpen(open)
     if (!open) {
@@ -985,8 +864,14 @@ export function ScoreEntry({
             )}
 
             {isFinal && (
-              <div className="text-center py-4 text-muted-foreground">
-                Game is final. No more score changes can be added.
+              <div className="space-y-3 py-2 text-center">
+                <p className="text-muted-foreground">Game is final. No more score changes can be added.</p>
+                <Button onClick={handleReopen} disabled={isLoading} variant="outline" className="min-h-11 w-full">
+                  {isLoading ? 'Reopening...' : 'Reopen game'}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Marked final by mistake, or the last score needs fixing? Reopening removes the final winner until you mark it final again.
+                </p>
               </div>
             )}
 
@@ -997,7 +882,7 @@ export function ScoreEntry({
             )}
 
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setIsOpen(false)}>
+              <Button type="button" variant="ghost" onClick={closeAndReload}>
                 Close
               </Button>
             </DialogFooter>
