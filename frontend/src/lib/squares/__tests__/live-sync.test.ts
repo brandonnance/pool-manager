@@ -166,6 +166,18 @@ describe('applyEspnScore', () => {
     expect(steps.some((s) => s.kind === 'update')).toBe(false)
   })
 
+  it('saves the score but no winner while numbers are not locked', async () => {
+    const { client, steps } = fakeSupabase()
+    const result = await applyEspnScore(
+      client,
+      { ...game, rowNumbers: null, colNumbers: null },
+      { ...score, status: 'final', homeScore: 27, awayScore: 13 }
+    )
+    expect(result).toEqual({ error: null, final: true })
+    expect(gameUpdate(steps)).toMatchObject({ status: 'final', home_score: 27, away_score: 13 })
+    expect(steps.some((s) => s.kind === 'rpc' || s.target === 'sq_squares')).toBe(false)
+  })
+
   it('does not take a running second-quarter score as the half, even if one is passed in', async () => {
     const { client, steps } = fakeSupabase()
     await applyEspnScore(

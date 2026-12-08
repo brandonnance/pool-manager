@@ -12,7 +12,7 @@ import { sheetHeadingClass } from '@/components/brand/public-shell'
 import { MARKS } from './square-cell'
 import { formatRoundWins as formatRoundWinsFromConfig } from '@/lib/squares/round-config'
 import { winningRoundFor } from '@/lib/squares'
-import { isBowlSeason } from '@/lib/squares/event-types'
+import { isBowlSeason, refreshesFromEspn } from '@/lib/squares/event-types'
 import { isIncluded } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import { BowlGameDays, BowlGameSummary } from './bowl-game-list'
@@ -146,9 +146,10 @@ export function PublicRealtimeGames({
     }
   }, [router])
 
-  // Bowl season: keep scores moving while the page is open. The page's own
-  // server render already asked once, so no extra request on load.
-  useScoreRefresh(sqPoolId, { enabled: bowlSeason, onChanged: () => refreshSoon.current() })
+  // College Football, NFL playoffs and March Madness: keep scores moving while
+  // the page is open. The page's own server render already asked once, so no
+  // extra request on load.
+  useScoreRefresh(sqPoolId, { enabled: refreshesFromEspn(eventType), onChanged: () => refreshSoon.current() })
 
   // Stable game IDs for subscription filtering - only changes when initialGames changes
   const gameIds = useMemo(() => initialGames.map((g) => g.id), [initialGames])

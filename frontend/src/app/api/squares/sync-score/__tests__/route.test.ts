@@ -8,37 +8,49 @@ const SQ_POOL_ID = '22222222-2222-4222-8222-222222222222'
 const POOL_ID = '33333333-3333-4333-8333-333333333333'
 const ORG_ID = '44444444-4444-4444-8444-444444444444'
 const USER_ID = '55555555-5555-4555-8555-555555555555'
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 type Row = Record<string, unknown>
 
-// A small fake of the signed-in server client: rows per table, filtered by .eq()
+// A small fake of the signed-in server client: rows per table, filtered by .eq();
+// writes (updates and the winners RPC) are recorded
 let user: { id: string } | null
 let tables: Record<string, Row[]>
+let writes: Array<{ kind: 'update' | 'rpc'; target: string; args: unknown }>
 
 function fakeClient() {
   return {
     auth: { getUser: async () => ({ data: { user } }) },
     from: (table: string) => {
       const filters: Array<[string, unknown]> = []
+      const rows = () => (tables[table] ?? []).filter((row) => filters.every(([c, v]) => row[c] === v))
       const builder = {
         select: () => builder,
         eq: (column: string, value: unknown) => {
           filters.push([column, value])
           return builder
         },
-        maybeSingle: async () => ({
-          data: (tables[table] ?? []).find((row) => filters.every(([c, v]) => row[c] === v)) ?? null,
-          error: null,
+        maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
+        then: (resolve: (value: { data: Row[]; error: null }) => unknown) => resolve({ data: rows(), error: null }),
+        update: (values: unknown) => ({
+          eq: async () => {
+            writes.push({ kind: 'update', target: table, args: values })
+            return { error: null }
+          },
         }),
       }
       return builder
+    },
+    rpc: async (name: string, args: unknown) => {
+      writes.push({ kind: 'rpc', target: name, args })
+      return { error: null }
     },
   }
 }
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn(async () => fakeClient()) }))
 
-import { GET } from '../route'
+import { POST } from '../route'
 
 const mockFetch = vi.fn()
 
@@ -46,9 +58,25 @@ beforeEach(() => {
   vi.stubGlobal('fetch', mockFetch)
   mockFetch.mockReset()
   user = { id: USER_ID }
+  writes = []
   tables = {
-    sq_games: [{ id: GAME_ID, sq_pool_id: SQ_POOL_ID, espn_game_id: '401873096' }],
-    sq_pools: [{ id: SQ_POOL_ID, pool_id: POOL_ID, event_type: 'nfl_playoffs', mode: 'full_playoff' }],
+    sq_games: [{ id: GAME_ID, sq_pool_id: SQ_POOL_ID, espn_game_id: '401873096', pays_halftime: false }],
+    sq_pools: [
+      {
+        id: SQ_POOL_ID,
+        pool_id: POOL_ID,
+        event_type: 'nfl_playoffs',
+        mode: 'full_playoff',
+        numbers_locked: true,
+        row_numbers: DIGITS,
+        col_numbers: DIGITS,
+        reverse_scoring: false,
+      },
+    ],
+    sq_squares: DIGITS.flatMap((r) =>
+      DIGITS.map((c) => ({ id: `sq-${r}-${c}`, sq_pool_id: SQ_POOL_ID, row_index: r, col_index: c, participant_name: `P${r}${c}` }))
+    ),
+    sq_winners: [],
     pools: [{ id: POOL_ID, org_id: ORG_ID, status: 'open' }],
     profiles: [{ id: USER_ID, is_super_admin: false }],
     org_memberships: [{ org_id: ORG_ID, user_id: USER_ID, role: 'member' }],
@@ -61,7 +89,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const get = (query: string) => GET(new NextRequest(`http://localhost:3000/api/squares/sync-score${query}`))
+const post = (body: unknown) =>
+  POST(
+    new NextRequest('http://localhost:3000/api/squares/sync-score', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+  )
+const gameUpdate = () => writes.find((w) => w.kind === 'update' && w.target === 'sq_games')?.args as Row | undefined
+const winnersWritten = () =>
+  (writes.find((w) => w.target === 'replace_sq_game_winners')?.args as
+    | { p_winners: Array<{ square_id: string; win_type: string }> }
+    | undefined)?.p_winners.map((w) => [w.win_type, w.square_id])
 
 function espnReplies(body: unknown) {
   mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => body })
@@ -70,58 +110,61 @@ function espnReplies(body: unknown) {
 const liveNfl = (status: string, period: number, quarters: number) =>
   liveNflReply({ status, period, clock: '4:12', quarters })
 
-describe('GET /api/squares/sync-score: who may ask', () => {
+describe('POST /api/squares/sync-score: who may ask', () => {
   it('needs a squares game id', async () => {
-    expect((await get('')).status).toBe(400)
-    expect((await get('?espnGameId=401873096')).status).toBe(400)
-    expect((await get('?sqGameId=not-a-uuid')).status).toBe(400)
+    expect((await post({})).status).toBe(400)
+    expect((await post({ espnGameId: '401873096' })).status).toBe(400)
+    expect((await post({ sqGameId: 'not-a-uuid' })).status).toBe(400)
+    expect((await post('not json')).status).toBe(400)
     expect(mockFetch).not.toHaveBeenCalled()
   })
 
   it('answers 404 for a game that does not exist', async () => {
-    const response = await get(`?sqGameId=${GAME_ID.replace('1111', '9999')}`)
+    const response = await post({ sqGameId: GAME_ID.replace('1111', '9999') })
     expect(response.status).toBe(404)
     expect(mockFetch).not.toHaveBeenCalled()
   })
 
-  it('answers 401 when signed out, without asking ESPN', async () => {
+  it('answers 401 when signed out, without asking ESPN or writing', async () => {
     user = null
-    const response = await get(`?sqGameId=${GAME_ID}`)
+    const response = await post({ sqGameId: GAME_ID })
     expect(response.status).toBe(401)
     expect(mockFetch).not.toHaveBeenCalled()
+    expect(writes).toEqual([])
   })
 
-  it('answers 403 to a member who is not a commissioner, without asking ESPN', async () => {
+  it('answers 403 to a member who is not a commissioner, without asking ESPN or writing', async () => {
     tables.pool_memberships = [{ pool_id: POOL_ID, user_id: USER_ID, role: 'member', status: 'approved' }]
-    const response = await get(`?sqGameId=${GAME_ID}`)
+    const response = await post({ sqGameId: GAME_ID })
     expect(response.status).toBe(403)
     expect(mockFetch).not.toHaveBeenCalled()
+    expect(writes).toEqual([])
   })
 
   it('answers 403 to a commissioner whose membership is still pending', async () => {
     tables.pool_memberships = [{ pool_id: POOL_ID, user_id: USER_ID, role: 'commissioner', status: 'pending' }]
-    expect((await get(`?sqGameId=${GAME_ID}`)).status).toBe(403)
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(403)
   })
 
   it('lets an org admin sync', async () => {
     tables.pool_memberships = []
     tables.org_memberships = [{ org_id: ORG_ID, user_id: USER_ID, role: 'admin' }]
     espnReplies(nflFinal)
-    expect((await get(`?sqGameId=${GAME_ID}`)).status).toBe(200)
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(200)
   })
 
   it('says so when the game has no ESPN id', async () => {
-    tables.sq_games = [{ id: GAME_ID, sq_pool_id: SQ_POOL_ID, espn_game_id: null }]
-    const response = await get(`?sqGameId=${GAME_ID}`)
+    tables.sq_games = [{ id: GAME_ID, sq_pool_id: SQ_POOL_ID, espn_game_id: null, pays_halftime: false }]
+    const response = await post({ sqGameId: GAME_ID })
     expect(response.status).toBe(400)
     expect(mockFetch).not.toHaveBeenCalled()
   })
 })
 
-describe('GET /api/squares/sync-score: the ESPN lookup', () => {
+describe('POST /api/squares/sync-score: the ESPN lookup', () => {
   it("asks ESPN for the game row's own ESPN id, not one from the request", async () => {
     espnReplies(nflFinal)
-    await get(`?sqGameId=${GAME_ID}&espnGameId=999`)
+    await post({ sqGameId: GAME_ID, espnGameId: '999' })
     const [url, init] = mockFetch.mock.calls[0]
     expect(url).toBe('https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=401873096')
     expect(init).toMatchObject({ cache: 'no-store' })
@@ -129,78 +172,91 @@ describe('GET /api/squares/sync-score: the ESPN lookup', () => {
   })
 
   it.each([
-    ['ncaab', 'basketball/mens-college-basketball'],
-    ['cfb', 'football/college-football'],
-  ])('asks the %s summary when that sport is sent', async (sport, path) => {
+    ['march_madness', 'basketball/mens-college-basketball'],
+    ['custom', 'football/college-football'],
+  ])("asks the league of the pool's event type (%s), whatever sport is sent", async (eventType, path) => {
+    tables.sq_pools[0].event_type = eventType
     espnReplies({})
-    await get(`?sqGameId=${GAME_ID}&sport=${sport}`)
+    await post({ sqGameId: GAME_ID, sport: 'nfl' })
     expect(mockFetch.mock.calls[0][0]).toBe(`https://site.api.espn.com/apis/site/v2/sports/${path}/summary?event=401873096`)
   })
 
-  it('answers 502 when ESPN fails', async () => {
+  it('answers 502 when ESPN fails, and writes nothing', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockFetch.mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Internal Server Error', json: async () => ({}) })
-    const response = await get(`?sqGameId=${GAME_ID}`)
+    const response = await post({ sqGameId: GAME_ID })
     expect(response.status).toBe(502)
     expect((await response.json()).error).toBe('Failed to fetch from ESPN API')
+    expect(writes).toEqual([])
   })
 
   it('answers 502 when ESPN does not answer in time', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockFetch.mockRejectedValueOnce(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
-    expect((await get(`?sqGameId=${GAME_ID}`)).status).toBe(502)
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(502)
   })
 
   it('answers 404 when ESPN does not know the game', async () => {
     espnReplies({})
-    const response = await get(`?sqGameId=${GAME_ID}`)
+    const response = await post({ sqGameId: GAME_ID })
     expect(response.status).toBe(404)
     expect((await response.json()).error).toBe('Game 401873096 not found in ESPN data')
   })
+})
 
-  it('returns a final game with its teams in ESPN order and every period score', async () => {
+describe('POST /api/squares/sync-score: saving the score', () => {
+  it('saves a final game with every period score and records its winner', async () => {
     espnReplies(nflFinal)
-    const response = await get(`?sqGameId=${GAME_ID}`)
+    const response = await post({ sqGameId: GAME_ID })
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({
-      success: true,
-      espnGameId: '401873096',
-      homeTeam: 'Los Angeles Rams',
-      awayTeam: 'Kansas City Chiefs',
-      homeScore: 10,
-      awayScore: 17,
+    expect(await response.json()).toMatchObject({ success: true, status: 'final', final: true })
+    expect(gameUpdate()).toMatchObject({
       status: 'final',
-      q1HomeScore: 0,
-      halftimeHomeScore: 7,
-      halftimeAwayScore: 9,
-      q3HomeScore: 10,
-      q3AwayScore: 9,
+      home_score: 10,
+      away_score: 17,
+      q1_home_score: 0,
+      q1_away_score: 0,
+      q3_home_score: 10,
+      q3_away_score: 9,
     })
+    // home 10 is the row digit 0, away 17 the column digit 7
+    expect(winnersWritten()).toEqual([['normal', 'sq-0-7']])
   })
 
-  it('returns no halftime score during the second quarter', async () => {
+  it('saves the score but records no winner while numbers are not locked', async () => {
+    tables.sq_pools[0] = { ...tables.sq_pools[0], numbers_locked: false, row_numbers: null, col_numbers: null }
+    espnReplies(nflFinal)
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(200)
+    expect(gameUpdate()).toMatchObject({ status: 'final', home_score: 10, away_score: 17 })
+    expect(winnersWritten()).toBeUndefined()
+  })
+
+  it('saves no halftime score during the second quarter', async () => {
+    tables.sq_games[0].pays_halftime = true
     espnReplies(liveNfl('STATUS_IN_PROGRESS', 2, 2))
-    const data = await (await get(`?sqGameId=${GAME_ID}`)).json()
-    expect(data).toMatchObject({
-      status: 'in_progress',
-      period: 2,
-      clock: '4:12',
-      isHalftime: false,
-      q1HomeScore: 0,
-      halftimeHomeScore: null,
-      halftimeAwayScore: null,
-    })
+    expect(await (await post({ sqGameId: GAME_ID })).json()).toMatchObject({ status: 'in_progress', final: false })
+    expect(gameUpdate()).toMatchObject({ status: 'in_progress', current_period: 2, current_clock: '4:12', q1_home_score: 0 })
+    expect(gameUpdate()).not.toHaveProperty('halftime_home_score')
+    expect(winnersWritten()).toBeUndefined()
   })
 
-  it('returns the halftime score at halftime', async () => {
+  it('saves the halftime score and its winner at halftime', async () => {
+    tables.sq_games[0].pays_halftime = true
     espnReplies(liveNfl('STATUS_HALFTIME', 2, 2))
-    const data = await (await get(`?sqGameId=${GAME_ID}`)).json()
-    expect(data).toMatchObject({ status: 'in_progress', isHalftime: true, halftimeHomeScore: 7, halftimeAwayScore: 9 })
+    await post({ sqGameId: GAME_ID })
+    expect(gameUpdate()).toMatchObject({ status: 'in_progress', halftime_home_score: 7, halftime_away_score: 9 })
+    expect(winnersWritten()).toEqual([['halftime', 'sq-7-9']])
   })
 
   it('keeps a game between quarters in progress', async () => {
     espnReplies(liveNfl('STATUS_END_PERIOD', 1, 1))
-    const data = await (await get(`?sqGameId=${GAME_ID}`)).json()
-    expect(data.status).toBe('in_progress')
+    await post({ sqGameId: GAME_ID })
+    expect(gameUpdate()?.status).toBe('in_progress')
+  })
+
+  it('writes nothing when ESPN says the game has not started', async () => {
+    espnReplies(liveNfl('STATUS_SCHEDULED', 0, 0))
+    expect(await (await post({ sqGameId: GAME_ID })).json()).toMatchObject({ success: true, status: 'scheduled' })
+    expect(writes).toEqual([])
   })
 })

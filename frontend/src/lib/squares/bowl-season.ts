@@ -224,9 +224,10 @@ function sameInstant(a: string | null, b: string | null): boolean {
 const PREGAME_WINDOW_MS = 5 * 60 * 1000
 
 /**
- * Whether a view of the pool should call ESPN: only when an included game is
- * live or due to have started, or a finished game that pays halftime is still
- * missing its halftime score. A pool whose games are all days away costs nothing.
+ * Whether a view of a College Football pool should call ESPN: only when an
+ * included game is live or due to have started, or a finished game that pays
+ * halftime is still missing its halftime score. A pool whose games are all days
+ * away costs nothing.
  */
 export function needsEspnRefresh(games: BowlGameRow[], now: Date = new Date()): boolean {
   return games.some((g) => {
@@ -234,9 +235,23 @@ export function needsEspnRefresh(games: BowlGameRow[], now: Date = new Date()): 
     if (g.status === 'final') {
       return Boolean(g.pays_halftime) && (g.halftime_home_score === null || g.halftime_away_score === null)
     }
-    if (g.status === 'in_progress') return true
-    return g.game_time !== null && new Date(g.game_time).getTime() - PREGAME_WINDOW_MS <= now.getTime()
+    return isLiveOrDue(g, now)
   })
+}
+
+/**
+ * Whether ESPN should be asked about this one game: it is included, linked to
+ * an ESPN game, not final, and in progress or due to kick off within five
+ * minutes (or past its kickoff). A game with no kickoff time that has not
+ * started is not due.
+ */
+export function isLiveOrDue(
+  game: Pick<BowlGameRow, 'espn_game_id' | 'included' | 'status' | 'game_time'>,
+  now: Date = new Date()
+): boolean {
+  if (!game.espn_game_id || !isIncluded(game) || game.status === 'final') return false
+  if (game.status === 'in_progress') return true
+  return game.game_time !== null && new Date(game.game_time).getTime() - PREGAME_WINDOW_MS <= now.getTime()
 }
 
 /** How often a pool waiting on TBD teams asks ESPN for them. */

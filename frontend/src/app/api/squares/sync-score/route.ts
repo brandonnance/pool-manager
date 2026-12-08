@@ -1,42 +1,56 @@
 /**
- * @fileoverview Squares live score sync (NFL, men's college basketball, college football)
- * @route GET /api/squares/sync-score?sqGameId=<uuid>&sport=nfl|ncaab|cfb
+ * @fileoverview Squares: the commissioner's `Sync now` for one game
+ * @route POST /api/squares/sync-score  { sqGameId }
  * @auth Signed in, and a commissioner of the game's pool (approved pool commissioner,
  *       org admin or super admin): 401 signed out, 403 otherwise, 404 for an unknown game
  *
  * @description
  * Reads one squares game's current score from ESPN, looked up by the ESPN id
  * saved on the game row (ESPN's per-game summary, so a game from an earlier
- * week is still found), and returns it. The commissioner's live scoring control
- * saves it with `applyEspnScore` (lib/squares/live-sync.ts); this route writes
- * nothing. `sport` picks ESPN's league and defaults to the NFL.
+ * week is still found), and saves it with `applyEspnScore`
+ * (lib/squares/live-sync.ts): the score, then the winners once numbers are
+ * locked. ESPN's league comes from the pool's event type, never from the request.
+ * The save runs as the signed-in commissioner, so the same row-level rules
+ * apply as to any score they enter by hand. Nothing is written from the browser.
  *
  * ESPN is given 8 seconds. Between-period, delayed and halftime statuses are in
- * progress, and a period's score is returned only once the game is past that
- * period (lib/squares/espn-game.ts).
+ * progress, a reply that says the game has not started writes nothing, and a
+ * period's score counts only once the game is past that period (lib/squares/espn-game.ts).
  */
 import { NextRequest, NextResponse } from 'next/server'
-import { espnSportOf, fetchEspnGameById, type EspnGameSnapshot } from '@/lib/squares/espn-game'
+import { fetchEspnGameById, type EspnGameSnapshot, type EspnSport } from '@/lib/squares/espn-game'
+import { isBowlSeason, perGameEspnSport } from '@/lib/squares/event-types'
+import { applyEspnScore } from '@/lib/squares/live-sync'
 import { isUuid, requireSquaresCommissioner } from '@/lib/squares/server-auth'
 import { createClient } from '@/lib/supabase/server'
 
-export type SyncScoreResponse = EspnGameSnapshot & { success: true; lastUpdated: string }
+export interface SyncScoreResponse {
+  success: true
+  /** ESPN's status for the game: 'scheduled' means nothing was saved */
+  status: EspnGameSnapshot['status']
+  final: boolean
+  lastUpdated: string
+}
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url)
-  const sqGameId = searchParams.get('sqGameId')
+/** ESPN's league for a pool's games: the pool's event type decides. */
+function sportForPool(eventType: string | null): EspnSport {
+  return perGameEspnSport(eventType) ?? (isBowlSeason(eventType) ? 'cfb' : 'nfl')
+}
+
+export async function POST(request: NextRequest) {
+  const body = (await request.json().catch(() => null)) as { sqGameId?: unknown } | null
+  const sqGameId = body?.sqGameId
   if (!isUuid(sqGameId)) {
-    return NextResponse.json({ error: 'Missing sqGameId parameter' }, { status: 400 })
+    return NextResponse.json({ error: 'Missing sqGameId' }, { status: 400 })
   }
-  const sport = espnSportOf(searchParams.get('sport'))
 
   // The game names its pool and its ESPN id; the caller chooses neither
   const lookup = await createClient()
   const { data: game } = await lookup
     .from('sq_games')
-    .select('id, sq_pool_id, espn_game_id')
+    .select('id, sq_pool_id, espn_game_id, pays_halftime')
     .eq('id', sqGameId)
     .maybeSingle()
   if (!game?.sq_pool_id) return NextResponse.json({ error: 'Game not found' }, { status: 404 })
@@ -50,7 +64,7 @@ export async function GET(request: NextRequest) {
 
   let snapshot: EspnGameSnapshot | null
   try {
-    snapshot = await fetchEspnGameById(sport, game.espn_game_id)
+    snapshot = await fetchEspnGameById(sportForPool(ctx.sqPool.event_type), game.espn_game_id)
   } catch (error) {
     console.error('Sync score: ESPN request failed', error)
     return NextResponse.json({ error: 'Failed to fetch from ESPN API' }, { status: 502 })
@@ -59,6 +73,34 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: `Game ${game.espn_game_id} not found in ESPN data` }, { status: 404 })
   }
 
-  const response: SyncScoreResponse = { success: true, ...snapshot, lastUpdated: new Date().toISOString() }
+  const { data: grid } = await ctx.supabase
+    .from('sq_pools')
+    .select('numbers_locked, row_numbers, col_numbers, reverse_scoring')
+    .eq('id', ctx.sqPool.id)
+    .maybeSingle()
+  const numbersLocked = grid?.numbers_locked === true
+
+  const result = await applyEspnScore(
+    ctx.supabase,
+    {
+      gameId: game.id,
+      sqPoolId: ctx.sqPool.id,
+      paysHalftime: game.pays_halftime === true,
+      reverseScoring: grid?.reverse_scoring === true,
+      rowNumbers: numbersLocked ? (grid?.row_numbers ?? null) : null,
+      colNumbers: numbersLocked ? (grid?.col_numbers ?? null) : null,
+    },
+    snapshot
+  )
+  if (result.error) {
+    return NextResponse.json({ error: result.error }, { status: 500, headers: NO_STORE })
+  }
+
+  const response: SyncScoreResponse = {
+    success: true,
+    status: snapshot.status,
+    final: result.final,
+    lastUpdated: new Date().toISOString(),
+  }
   return NextResponse.json(response, { headers: NO_STORE })
 }

@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import type { WinningRound } from './square-cell'
 import { winningRoundFor } from '@/lib/squares'
-import { isBowlSeason } from '@/lib/squares/event-types'
+import { isBowlSeason, refreshesFromEspn } from '@/lib/squares/event-types'
 import { gameCounts, isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import {
@@ -89,21 +89,17 @@ function formatGameClock(period: number | null, clock: string | null): string | 
 function SimplePlayoffGameCard({
   game,
   isCommissioner,
-  sqPoolId,
   reverseScoring,
   squares,
   rowNumbers,
   colNumbers,
-  eventType,
 }: {
   game: SqGame
   isCommissioner: boolean
-  sqPoolId: string
   reverseScoring: boolean
   squares: Square[]
   rowNumbers: number[]
   colNumbers: number[]
-  eventType?: string
 }) {
   const hasScores = game.home_score !== null && game.away_score !== null
   const isFinal = game.status === 'final'
@@ -180,19 +176,7 @@ function SimplePlayoffGameCard({
             espnGameId={game.espn_game_id}
             triggerClassName="size-11"
           />
-          {game.espn_game_id && (
-            <LiveScoringControl
-              gameId={game.id}
-              sqPoolId={sqPoolId}
-              espnGameId={game.espn_game_id}
-              currentStatus={game.status}
-              paysHalftime={game.pays_halftime ?? false}
-              reverseScoring={reverseScoring}
-              rowNumbers={rowNumbers}
-              colNumbers={colNumbers}
-              sport={eventType === 'march_madness' ? 'ncaab' : undefined}
-            />
-          )}
+          <LiveScoringControl gameId={game.id} espnGameId={game.espn_game_id} currentStatus={game.status} />
         </div>
       )}
     </div>
@@ -218,25 +202,27 @@ export function PlayoffContent({
 }: PlayoffContentProps) {
   const router = useRouter()
   const bowlSeason = isBowlSeason(eventType)
+  // College Football, NFL playoffs and March Madness scores come from ESPN on their own
+  const espnScores = refreshesFromEspn(eventType)
   const isCompleted = poolStatus === 'completed'
 
   // Local state for squares with realtime updates
   const [squares, setSquares] = useState<Square[]>(initialSquares)
 
-  // Bowl season: scores come from ESPN on the server while the page is open.
-  // Whoever's refresh did the work, the change to sq_games reaches every open
-  // page over realtime; a burst (40 games loaded at once) is one page refresh.
+  // Scores come from ESPN on the server while the page is open. Whoever's
+  // refresh did the work, the change to sq_games reaches every open page over
+  // realtime; a burst (40 games loaded at once) is one page refresh.
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useScoreRefresh(sqPoolId, {
-    enabled: bowlSeason && !isCompleted,
+    enabled: espnScores && !isCompleted,
     immediate: true,
     onChanged: () => router.refresh(),
   })
   useEffect(() => {
-    if (!bowlSeason) return
+    if (!espnScores) return
     const supabase = createClient()
     const channel = supabase
-      .channel(`commissioner-bowl-games-${sqPoolId}`)
+      .channel(`commissioner-espn-games-${sqPoolId}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'sq_games', filter: `sq_pool_id=eq.${sqPoolId}` },
@@ -250,7 +236,7 @@ export function PlayoffContent({
       if (refreshTimer.current) clearTimeout(refreshTimer.current)
       supabase.removeChannel(channel)
     }
-  }, [sqPoolId, bowlSeason, router])
+  }, [sqPoolId, espnScores, router])
 
   // Realtime subscription for instant updates
   useEffect(() => {
@@ -563,12 +549,10 @@ export function PlayoffContent({
                             key={game.id}
                             game={game}
                             isCommissioner={isCommissioner && !isCompleted}
-                            sqPoolId={sqPoolId}
                             reverseScoring={reverseScoring}
                             squares={squares}
                             rowNumbers={rowNumbers ?? []}
                             colNumbers={colNumbers ?? []}
-                            eventType={eventType}
                           />
                         ))}
                       </div>
@@ -587,12 +571,10 @@ export function PlayoffContent({
                           key={game.id}
                           game={game}
                           isCommissioner={isCommissioner && !isCompleted}
-                          sqPoolId={sqPoolId}
                           reverseScoring={reverseScoring}
                           squares={squares}
                           rowNumbers={rowNumbers ?? []}
                           colNumbers={colNumbers ?? []}
-                          eventType={eventType}
                         />
                       ))}
                     </div>

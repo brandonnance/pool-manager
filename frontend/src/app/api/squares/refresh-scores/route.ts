@@ -1,5 +1,5 @@
 /**
- * @fileoverview Bowl-season squares: refresh scores from ESPN
+ * @fileoverview Squares (College Football, NFL playoffs, March Madness): refresh scores from ESPN
  * @route POST /api/squares/refresh-scores  { sqPoolId }
  * @auth None. Safe to leave open: the caller chooses nothing. Scores come from
  * ESPN and winners from the scores, and the work runs at most once a minute per

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { refreshPageOnce } from './use-page-freshness'
 
 interface Options {
-  /** Only bowl-season pools refresh this way */
+  /** Only pools whose scores come from ESPN refresh this way (College Football, NFL playoffs, March Madness) */
   enabled: boolean
   /** Ask straight away on mount (pages whose server render did not already refresh) */
   immediate?: boolean
@@ -16,7 +16,7 @@ interface Options {
 const INTERVAL_MS = 60_000
 
 /**
- * Keeps a bowl-season pool's scores moving while its page is open: asks the
+ * Keeps an ESPN-scored pool's scores moving while its page is open: asks the
  * server to refresh about once a minute while the tab is visible, and again
  * when the tab comes back into view. The server makes at most one ESPN call a
  * minute per pool however many tabs ask. When the tab comes back the page

@@ -43,7 +43,7 @@ import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
 import { shareMetadata } from '@/lib/share-metadata'
 import { squaresFormatLabel } from '@/lib/squares/labels'
-import { isBowlSeason } from '@/lib/squares/event-types'
+import { isBowlSeason, refreshesFromEspn } from '@/lib/squares/event-types'
 import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { refreshBowlSeasonScoresSafely } from '@/lib/squares/refresh-scores'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -165,9 +165,10 @@ export default async function PublicViewPage({ params }: PageProps) {
 
   const bowlSeason = isBowlSeason(sqPool.event_type)
 
-  // Bowl season: scores come from ESPN when anyone views the pool. Throttled on
-  // the server (one ESPN call a minute per pool at most) and never fails the page.
-  if (bowlSeason && pool.status !== 'completed') {
+  // College Football, NFL playoffs and March Madness: scores come from ESPN when
+  // anyone views the pool. Throttled on the server (one ESPN call a minute per
+  // pool at most) and never fails the page. Single-game pools are scored by hand.
+  if (refreshesFromEspn(sqPool.event_type) && sqPool.mode !== 'single_game' && pool.status !== 'completed') {
     try {
       await refreshBowlSeasonScoresSafely(createAdminClient(), sqPool.id)
     } catch (error) {

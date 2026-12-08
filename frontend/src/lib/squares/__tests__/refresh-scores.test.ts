@@ -7,6 +7,7 @@ import {
 } from '../refresh-scores'
 import type { BowlGameRow, GamePatch } from '../bowl-season'
 import type { PostseasonGame } from '../espn-postseason'
+import type { EspnGameSnapshot } from '../espn-game'
 import type { WinnerSquare } from '../game-winners'
 import type { WinnerInsert } from '../winners'
 
@@ -132,12 +133,12 @@ const deps = (games: PostseasonGame[]) => {
 }
 
 describe('refreshBowlSeasonScores', () => {
-  it('does nothing for a pool that is not a bowl-season pool', async () => {
+  it('does nothing for a pool whose scores do not come from ESPN', async () => {
     const w = world()
-    w.pool!.event_type = 'nfl_playoffs'
+    w.pool!.event_type = 'single_game'
     const { store, updates } = fakeStore(w)
     const d = deps([])
-    expect(await refreshBowlSeasonScores(store, 'sq1', d)).toMatchObject({ reason: 'not_bowl_season' })
+    expect(await refreshBowlSeasonScores(store, 'sq1', d)).toMatchObject({ reason: 'not_espn_pool' })
     expect(d.fetchGames).not.toHaveBeenCalled()
     expect(updates).toEqual([])
   })
@@ -312,5 +313,195 @@ describe('refreshBowlSeasonScores', () => {
     })
     expect(result).toEqual({ reason: 'espn_failed', gamesUpdated: 0, winnersUpdated: 1 })
     expect(replaced[0].gameId).toBe('done')
+  })
+})
+
+// NFL playoffs and March Madness pools: each linked game that is live or due is
+// read from ESPN by its id (the per-game summary), not from a season scoreboard
+function snapshot(over: Partial<EspnGameSnapshot> = {}): EspnGameSnapshot {
+  return {
+    espnGameId: '401',
+    homeTeam: 'Kansas City Chiefs',
+    awayTeam: 'Buffalo Bills',
+    homeScore: 14,
+    awayScore: 10,
+    q1HomeScore: 7,
+    q1AwayScore: 3,
+    halftimeHomeScore: null,
+    halftimeAwayScore: null,
+    q3HomeScore: null,
+    q3AwayScore: null,
+    status: 'in_progress',
+    canceled: false,
+    isHalftime: false,
+    period: 2,
+    clock: '4:12',
+    ...over,
+  }
+}
+
+function nflWorld(games: BowlGameRow[], eventType = 'nfl_playoffs'): World {
+  const w = world({ games })
+  w.pool = { ...w.pool!, event_type: eventType, mode: 'full_playoff' }
+  return w
+}
+
+const nflGame = (over: Partial<BowlGameRow> = {}) =>
+  gameRow({ espn_game_id: '401', game_name: 'AFC Divisional', round: 'divisional', home_team: 'Kansas City Chiefs', away_team: 'Buffalo Bills', ...over })
+
+const byId = (replies: Record<string, EspnGameSnapshot | null | Error>) => {
+  const fetchGameById = vi.fn(async (_sport: string, espnGameId: string) => {
+    const reply = replies[espnGameId]
+    if (reply instanceof Error) throw reply
+    return reply ?? null
+  })
+  const fetchGames = vi.fn(async () => [] as PostseasonGame[])
+  return { fetchGameById, fetchGames, now: () => NOW }
+}
+
+describe('refreshBowlSeasonScores for an NFL playoffs or March Madness pool', () => {
+  it('refreshes a live linked game from ESPN by its id and records its winners', async () => {
+    const w = nflWorld([nflGame({ status: 'in_progress', home_score: 14, away_score: 10, current_period: 4 })])
+    const { store, updates, replaced } = fakeStore(w)
+    const d = byId({ '401': snapshot({ status: 'final', homeScore: 27, awayScore: 13, period: 4, clock: '0:00' }) })
+    const result = await refreshBowlSeasonScores(store, 'sq1', d)
+    expect(result).toEqual({ reason: 'ok', gamesUpdated: 1, winnersUpdated: 1 })
+    expect(d.fetchGameById).toHaveBeenCalledWith('nfl', '401')
+    expect(d.fetchGames).not.toHaveBeenCalled()
+    expect(updates).toEqual([
+      {
+        id: 'g1',
+        patch: { status: 'final', home_score: 27, away_score: 13, current_clock: '0:00', q1_home_score: 7, q1_away_score: 3 },
+      },
+    ])
+    expect(replaced).toEqual([
+      {
+        gameId: 'g1',
+        winners: [
+          { square_id: 'sq-7-3', win_type: 'normal', winner_name: 'P73' },
+          { square_id: 'sq-3-7', win_type: 'reverse', winner_name: 'P37' },
+        ],
+      },
+    ])
+  })
+
+  it('asks the college basketball summary for a March Madness pool', async () => {
+    const w = nflWorld([nflGame({ round: 'mm_r64', status: 'in_progress' })], 'march_madness')
+    const d = byId({ '401': snapshot() })
+    await refreshBowlSeasonScores(fakeStore(w).store, 'sq1', d)
+    expect(d.fetchGameById).toHaveBeenCalledWith('ncaab', '401')
+  })
+
+  it('skips an unlinked game and asks ESPN only about linked games that are live or due', async () => {
+    const w = nflWorld([
+      nflGame({ id: 'unlinked', espn_game_id: null, status: 'in_progress' }),
+      nflGame({ id: 'live', espn_game_id: '401', status: 'in_progress' }),
+      nflGame({ id: 'later', espn_game_id: '402', game_time: '2026-12-20T18:00:00.000Z' }),
+      nflGame({ id: 'done', espn_game_id: '403', status: 'final', home_score: 20, away_score: 17 }),
+    ])
+    const { store, updates } = fakeStore(w)
+    const d = byId({ '401': snapshot({ homeScore: 21 }) })
+    await refreshBowlSeasonScores(store, 'sq1', d)
+    expect(d.fetchGameById.mock.calls).toEqual([['nfl', '401']])
+    expect(updates.map((u) => u.id)).toEqual(['live'])
+  })
+
+  it('does not claim or call ESPN when the only live game is unlinked', async () => {
+    const w = nflWorld([nflGame({ espn_game_id: null, status: 'in_progress' })])
+    w.pool = { ...w.pool!, numbers_locked: false }
+    const d = byId({})
+    expect(await refreshBowlSeasonScores(fakeStore(w).store, 'sq1', d)).toMatchObject({ reason: 'nothing_due' })
+    expect(d.fetchGameById).not.toHaveBeenCalled()
+    expect(w.lastClaim).toBeNull()
+  })
+
+  it('takes a game due to kick off within five minutes, and not one further away', async () => {
+    const soon = nflWorld([nflGame({ game_time: '2026-12-19T18:04:00.000Z' })])
+    const d1 = byId({ '401': snapshot({ status: 'scheduled', homeScore: null, awayScore: null }) })
+    await refreshBowlSeasonScores(fakeStore(soon).store, 'sq1', d1)
+    expect(d1.fetchGameById).toHaveBeenCalledTimes(1)
+
+    const later = nflWorld([nflGame({ game_time: '2026-12-19T18:06:00.000Z' })])
+    const d2 = byId({})
+    expect(await refreshBowlSeasonScores(fakeStore(later).store, 'sq1', d2)).toMatchObject({ reason: 'nothing_due' })
+    expect(d2.fetchGameById).not.toHaveBeenCalled()
+  })
+
+  it('throttles a second call inside the minute', async () => {
+    const w = nflWorld([nflGame({ status: 'in_progress' })])
+    const { store } = fakeStore(w)
+    const d = byId({ '401': snapshot() })
+    expect(await refreshBowlSeasonScores(store, 'sq1', d)).toMatchObject({ reason: 'ok' })
+    const again = { ...d, now: () => new Date(NOW.getTime() + 30_000) }
+    expect(await refreshBowlSeasonScores(store, 'sq1', again)).toMatchObject({ reason: 'throttled' })
+    expect(d.fetchGameById).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips a single-game pool', async () => {
+    const singleGame = nflWorld([nflGame({ status: 'in_progress' })], 'single_game')
+    singleGame.pool = { ...singleGame.pool!, mode: 'single_game' }
+    const d = byId({ '401': snapshot() })
+    expect(await refreshBowlSeasonScores(fakeStore(singleGame).store, 'sq1', d)).toMatchObject({
+      reason: 'not_espn_pool',
+    })
+    expect(d.fetchGameById).not.toHaveBeenCalled()
+    expect(singleGame.lastClaim).toBeNull()
+
+    // A single-game pool is skipped by its mode, whatever its event type says
+    const legacy = nflWorld([nflGame({ status: 'in_progress' })])
+    legacy.pool = { ...legacy.pool!, mode: 'single_game' }
+    expect(await refreshBowlSeasonScores(fakeStore(legacy).store, 'sq1', d)).toMatchObject({
+      reason: 'not_espn_pool',
+    })
+    expect(d.fetchGameById).not.toHaveBeenCalled()
+  })
+
+  it('never moves a live game back to scheduled', async () => {
+    const w = nflWorld([nflGame({ status: 'in_progress', home_score: 14, away_score: 10 })])
+    const { store, updates } = fakeStore(w)
+    const d = byId({ '401': snapshot({ status: 'scheduled', homeScore: null, awayScore: null, period: null }) })
+    expect(await refreshBowlSeasonScores(store, 'sq1', d)).toMatchObject({ reason: 'ok', gamesUpdated: 0 })
+    expect(updates).toEqual([])
+    expect(w.games[0].status).toBe('in_progress')
+  })
+
+  it('records no halftime winner during the second quarter, and records it at the half', async () => {
+    const w = nflWorld([nflGame({ round: 'super_bowl', status: 'in_progress', pays_halftime: true })])
+    const { store, replaced } = fakeStore(w)
+    // ESPN's reader gives no halftime score in Q2; a stray one is still not taken
+    await refreshBowlSeasonScores(store, 'sq1', byId({ '401': snapshot({ halftimeHomeScore: 14, halftimeAwayScore: 10 }) }))
+    expect(w.games[0].halftime_home_score).toBeNull()
+    expect(replaced).toEqual([])
+
+    w.lastClaim = null
+    const half = snapshot({ isHalftime: true, halftimeHomeScore: 17, halftimeAwayScore: 10 })
+    await refreshBowlSeasonScores(store, 'sq1', byId({ '401': half }))
+    expect(w.games[0]).toMatchObject({ halftime_home_score: 17, halftime_away_score: 10 })
+    expect(replaced.map((r) => r.winners.map((x) => x.win_type))).toEqual([['halftime', 'halftime_reverse']])
+  })
+
+  it('records no winners while numbers are not locked', async () => {
+    const w = nflWorld([nflGame({ status: 'in_progress' })])
+    w.pool = { ...w.pool!, numbers_locked: false, row_numbers: null, col_numbers: null }
+    const { store, replaced } = fakeStore(w)
+    const d = byId({ '401': snapshot({ status: 'final', homeScore: 27, awayScore: 13 }) })
+    expect(await refreshBowlSeasonScores(store, 'sq1', d)).toMatchObject({ gamesUpdated: 1, winnersUpdated: 0 })
+    expect(w.games[0].status).toBe('final')
+    expect(replaced).toEqual([])
+  })
+
+  it('still updates the other games when ESPN fails or does not know one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const w = nflWorld([
+      nflGame({ id: 'a', espn_game_id: '401', status: 'in_progress' }),
+      nflGame({ id: 'b', espn_game_id: '402', status: 'in_progress' }),
+      nflGame({ id: 'c', espn_game_id: '403', status: 'in_progress' }),
+    ])
+    const { store, updates } = fakeStore(w)
+    const d = byId({ '401': new Error('ESPN 503'), '402': null, '403': snapshot({ espnGameId: '403', homeScore: 21 }) })
+    const result = await refreshBowlSeasonScores(store, 'sq1', d)
+    expect(result).toMatchObject({ reason: 'espn_failed', gamesUpdated: 1 })
+    expect(updates.map((u) => u.id)).toEqual(['c'])
+    vi.restoreAllMocks()
   })
 })
