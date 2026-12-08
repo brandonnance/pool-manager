@@ -5,11 +5,16 @@
 -- branch before production. Touches sq_* only: no nd_*, bb_* or bowl_* table, policy or
 -- function, and no row is inserted, updated or deleted.
 --
+-- The file runs as one transaction: `begin;` and `commit;` are inside it, so run it
+-- as a whole (not wrapped in another transaction). The rollback section below has its
+-- own `begin;` and `commit;` too.
+--
 -- What it changes
 --   1. sq_squares: anon (the public key, signed out) may read only
 --      id, sq_pool_id, row_index, col_index, participant_name. Today it can also read
 --      verified (who has paid), user_id and claimed_at.
---   2. anon loses INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER and REFERENCES on all five
+--   2. anon loses INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER, REFERENCES and MAINTAIN
+--      (Postgres 17; the server is 17.6 and anon holds it today) on all five
 --      sq_* tables (sq_pools, sq_games, sq_squares, sq_winners, sq_score_changes). Today
 --      only RLS stops an anon write; nothing in the app writes to them as anon. anon keeps
 --      SELECT on sq_pools, sq_games, sq_winners and sq_score_changes (the public page
@@ -18,10 +23,18 @@
 --      "Members can unclaim own squares" (DELETE) on sq_squares. Squares are claimed and
 --      released by the commissioner only ("Commissioners can manage squares"); user_id is
 --      null on every row today.
---   4. replace_sq_game_winners refuses a winner whose square_id is not a square of the
---      game's own pool (raises before deleting anything). A null square_id (no square at
---      that spot) is still allowed. Same signature, still SECURITY INVOKER, same body
---      otherwise.
+--   4. replace_sq_game_winners first takes the game's row lock (select ... for update on
+--      its sq_games row), so two calls replacing the same game's winners at once (Sync now
+--      and a page-view refresh) run one after the other instead of the second failing on
+--      sq_winners_game_win_type_unique. It then refuses a winner whose square_id is not a
+--      square of the game's own pool (raises before deleting anything). A null square_id
+--      (no square at that spot) is still allowed. Same signature, still plpgsql, still
+--      SECURITY INVOKER with search_path public, same body otherwise. As SECURITY INVOKER
+--      the lock needs the caller's UPDATE right on the row: the commissioner (through
+--      "Commissioners can update sq_games") and the service role have it; anon, which
+--      never calls it, loses UPDATE in step 2 and is refused. A signed-in caller the
+--      update policy does not cover takes no lock, and its delete and insert stay blocked
+--      by the same row-level rules as today.
 --
 -- Why
 --   The public page and its realtime feed need only the five sq_squares columns above, so
@@ -55,8 +68,8 @@ revoke select on public.sq_squares from anon;
 grant select (id, sq_pool_id, row_index, col_index, participant_name)
   on public.sq_squares to anon;
 
--- 2. anon never writes to a sq_* table
-revoke insert, update, delete, truncate, trigger, references
+-- 2. anon never writes to a sq_* table (MAINTAIN is Postgres 17's VACUUM/ANALYZE/REINDEX right)
+revoke insert, update, delete, truncate, trigger, references, maintain
   on public.sq_pools, public.sq_games, public.sq_squares, public.sq_winners, public.sq_score_changes
   from anon;
 
@@ -79,6 +92,9 @@ declare
   v_pool_id uuid;
   v_bad_square uuid;
 begin
+  -- One replace per game at a time: a second caller waits here for the first to commit
+  perform 1 from sq_games where id = p_sq_game_id for update;
+
   select sq_pool_id into v_pool_id from sq_games where id = p_sq_game_id;
 
   -- Any non-null square_id that is not a square of this game's pool (an unknown game
@@ -126,7 +142,7 @@ commit;
 -- grant select on public.sq_squares to anon;
 --
 -- -- 2. anon's table privileges as before (RLS still blocks its writes)
--- grant insert, update, delete, truncate, trigger, references
+-- grant insert, update, delete, truncate, trigger, references, maintain
 --   on public.sq_pools, public.sq_games, public.sq_squares, public.sq_winners, public.sq_score_changes
 --   to anon;
 --
@@ -149,7 +165,7 @@ commit;
 --       WHERE ((sp.id = sq_squares.sq_pool_id) AND (pm.user_id = ( SELECT auth.uid() AS uid)) AND (pm.status = 'approved'::text) AND (sp.numbers_locked = false)))))
 --   );
 --
--- -- 4. The function's original body (no square check)
+-- -- 4. The function's original body (no row lock, no square check)
 -- create or replace function public.replace_sq_game_winners(
 --   p_sq_game_id uuid,
 --   p_winners jsonb,
