@@ -30,8 +30,6 @@ export function MemberActions({
   memberRole,
   isOrgAdmin,
   memberId,
-  poolType,
-  isSquaresLocked,
   isMemberSuperAdmin,
   isCurrentUserSuperAdmin
 }: MemberActionsProps) {
@@ -86,18 +84,7 @@ export function MemberActions({
   }
 
   const handleRemove = async () => {
-    // Build appropriate confirmation message based on pool type
-    let confirmMessage = `Are you sure you want to remove ${userName} from this pool?`
-
-    const isSquaresPool = poolType === 'squares'
-
-    if (isSquaresPool) {
-      if (isSquaresLocked) {
-        confirmMessage = `Are you sure you want to remove ${userName} from this pool?\n\nTheir squares will be marked as "Abandoned" and can be reassigned by a commissioner. Past winners will retain the original owner's name.`
-      } else {
-        confirmMessage = `Are you sure you want to remove ${userName} from this pool?\n\nThis will delete all their claimed squares, making them available again.`
-      }
-    }
+    const confirmMessage = `Are you sure you want to remove ${userName} from this pool?`
 
     if (!confirm(confirmMessage)) {
       return
@@ -108,34 +95,6 @@ export function MemberActions({
     const supabase = createClient()
 
     try {
-      // Pool-type-specific removal logic
-      if (isSquaresPool) {
-        // Get the sq_pool_id
-        const { data: sqPool } = await supabase
-          .from('sq_pools')
-          .select('id')
-          .eq('pool_id', poolId)
-          .single()
-
-        if (sqPool) {
-          if (isSquaresLocked) {
-            // Squares (locked): Abandon squares (set user_id = NULL)
-            await supabase
-              .from('sq_squares')
-              .update({ user_id: null })
-              .eq('sq_pool_id', sqPool.id)
-              .eq('user_id', memberId)
-          } else {
-            // Squares (unlocked): Delete squares
-            await supabase
-              .from('sq_squares')
-              .delete()
-              .eq('sq_pool_id', sqPool.id)
-              .eq('user_id', memberId)
-          }
-        }
-      }
-
       // Finally, delete the pool membership
       const { error: deleteError } = await supabase
         .from('pool_memberships')

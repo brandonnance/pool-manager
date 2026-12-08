@@ -286,7 +286,7 @@ export function PoolSettings({
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
-            <Trophy className="size-5 text-amber-500" />
+            <Trophy className="size-5 text-ink" />
             <CardTitle className="text-base">Pool Complete</CardTitle>
           </div>
           <CardDescription>

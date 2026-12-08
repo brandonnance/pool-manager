@@ -74,7 +74,6 @@ export function SquaresGrid({
   onParticipantSelect,
   className,
 }: SquaresGridProps) {
-  const [loadingCell, setLoadingCell] = useState<string | null>(null)
   const [internalSelectedSquare, setInternalSelectedSquare] = useState<SelectedSquare | null>(null)
   const [viewMode, setViewMode] = useState<GridViewMode>('expand')
 
@@ -325,7 +324,6 @@ export function SquaresGrid({
                   {Array.from({ length: 10 }, (_, colIdx) => {
                     const cellKey = `${rowIdx}-${colIdx}`
                     const square = squareMap.get(cellKey)
-                    const isLoading = loadingCell === cellKey
                     // Highlight if this square belongs to selected participant
                     const isHighlighted = selectedParticipantName
                       ? square?.participant_name === selectedParticipantName
@@ -342,7 +340,6 @@ export function SquaresGrid({
                         winningRound={square?.id ? winningSquareRounds.get(square.id) ?? null : null}
                         isLiveWinning={square?.id ? liveWinningSquareIds.has(square.id) : false}
                         isHighlighted={isHighlighted}
-                        isLoading={isLoading}
                         mobileInitials={viewMode === 'fit'}
                         className={viewMode === 'expand' ? 'text-xs' : undefined}
                         onClick={() => handleSquareClick(rowIdx, colIdx)}

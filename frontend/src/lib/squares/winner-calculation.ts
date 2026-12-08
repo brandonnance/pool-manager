@@ -321,9 +321,7 @@ export function buildWinningRoundsMap(
       }
     } else if (winner.win_type.startsWith('score_change')) {
       // Score change mode winning types
-      if (winner.win_type === 'score_change_final_both') {
-        round = 'score_change_final_both'
-      } else if (winner.win_type === 'score_change_final_reverse') {
+      if (winner.win_type === 'score_change_final_reverse') {
         round = 'score_change_final_reverse'
       } else if (winner.win_type === 'score_change_final') {
         round = 'score_change_final'

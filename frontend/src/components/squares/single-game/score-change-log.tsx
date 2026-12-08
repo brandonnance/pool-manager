@@ -67,10 +67,10 @@ export function SimpleScoreChangeLog({
   // Get quarter badge color
   const getQuarterBadgeStyle = (quarter: string) => {
     switch (quarter) {
-      case 'q1': return 'bg-amber-100 text-amber-700'
-      case 'halftime': return 'bg-blue-100 text-blue-700'
-      case 'q3': return 'bg-teal-100 text-teal-700'
-      case 'final': return 'bg-purple-100 text-purple-700'
+      case 'q1': return 'bg-hl-blue text-ink'
+      case 'halftime': return 'bg-hl-green text-ink'
+      case 'q3': return 'bg-hl-orange text-ink'
+      case 'final': return 'bg-hl-violet text-ink'
       default: return 'bg-paper-shade text-ink'
     }
   }
@@ -78,16 +78,16 @@ export function SimpleScoreChangeLog({
   // Get winner badge style based on win type
   const getWinnerBadgeStyle = (winType: string) => {
     if (winType.includes('_reverse')) {
-      if (winType.startsWith('hybrid_q1')) return 'bg-orange-100 text-orange-700'
-      if (winType.startsWith('hybrid_halftime')) return 'bg-cyan-100 text-cyan-700'
-      if (winType.startsWith('hybrid_q3')) return 'bg-ledger-tint text-ledger'
-      if (winType.startsWith('hybrid_final')) return 'bg-fuchsia-100 text-fuchsia-700'
-      return 'bg-rose-100 text-rose-700'
+      if (winType.startsWith('hybrid_q1')) return 'bg-hl-blue/40 text-ink ring-1 ring-inset ring-rule-strong'
+      if (winType.startsWith('hybrid_halftime')) return 'bg-hl-green/40 text-ink ring-1 ring-inset ring-rule-strong'
+      if (winType.startsWith('hybrid_q3')) return 'bg-hl-orange/40 text-ink ring-1 ring-inset ring-rule-strong'
+      if (winType.startsWith('hybrid_final')) return 'bg-hl-violet/40 text-ink ring-1 ring-inset ring-rule-strong'
+      return 'bg-hl-pink text-ink'
     }
-    if (winType.startsWith('hybrid_q1')) return 'bg-amber-100 text-amber-700'
-    if (winType.startsWith('hybrid_halftime')) return 'bg-blue-100 text-blue-700'
-    if (winType.startsWith('hybrid_q3')) return 'bg-teal-100 text-teal-700'
-    if (winType.startsWith('hybrid_final')) return 'bg-purple-100 text-purple-700'
+    if (winType.startsWith('hybrid_q1')) return 'bg-hl-blue text-ink'
+    if (winType.startsWith('hybrid_halftime')) return 'bg-hl-green text-ink'
+    if (winType.startsWith('hybrid_q3')) return 'bg-hl-orange text-ink'
+    if (winType.startsWith('hybrid_final')) return 'bg-hl-violet text-ink'
     return 'bg-ledger-tint text-ledger'
   }
 
