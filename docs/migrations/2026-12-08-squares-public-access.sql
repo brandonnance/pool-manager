@@ -1,4 +1,6 @@
--- NOT YET APPLIED
+-- APPLIED to production 2026-12-09 (snapshot backup_20261209a first). Dry run in a
+-- rolled-back transaction first instead of a Supabase branch (a branch is a paid add-on).
+-- After: a signed-out live square update still arrived, with the five columns only.
 --
 -- Squares public access (audit of 2026-12-05, finding 8 database part, and new finding C)
 -- Written 2026-12-08. Take a database snapshot first (above all nd_*). Test on a Supabase
