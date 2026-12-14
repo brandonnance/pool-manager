@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { createClient } from '@/lib/supabase/server'
+import { emailFooter, emailFrom, siteOrigin } from '@/lib/site'
 
 export async function POST(request: NextRequest) {
   const resend = new Resend(process.env.RESEND_API_KEY)
@@ -100,12 +101,12 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => a.tier - b.tier)
 
     // Build the entry URL - this works for both picks and leaderboard
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://pools.brandon-nance.com'
+    const baseUrl = siteOrigin()
     const entryUrl = `${baseUrl}/pools/${poolId}/golf/picks`
 
     // Send email
     const { error: emailError } = await resend.emails.send({
-      from: 'BN Pools <noreply@pools.brandon-nance.com>',
+      from: emailFrom(),
       to: profile.email,
       subject: `Entry Confirmed: ${pool?.name || 'Golf Pool'}`,
       html: `
@@ -140,7 +141,7 @@ export async function POST(request: NextRequest) {
           </div>
 
           <p style="color: #9ca3af; font-size: 12px; text-align: center; margin-top: 24px;">
-            BN Pools - pools.brandon-nance.com
+            ${emailFooter()}
           </p>
         </body>
         </html>

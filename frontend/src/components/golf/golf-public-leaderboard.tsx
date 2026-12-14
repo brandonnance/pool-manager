@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Trophy, MapPin, Search, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { BRAND_NAME } from '@/components/brand/wordmark'
 import { getTierColor, TIER_INFO } from '@/lib/golf/types'
 
 // Tier border colors for the Field by Tier view - must be explicit for Tailwind to include them
@@ -696,7 +697,7 @@ export function GolfPublicLeaderboard({
 
       {/* Footer */}
       <footer className="mt-8 py-6 text-center text-sm text-muted-foreground border-t bg-white">
-        <p>Powered by BN Pools</p>
+        <p>Powered by {BRAND_NAME}</p>
       </footer>
     </div>
   )

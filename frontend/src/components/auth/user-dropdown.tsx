@@ -35,7 +35,7 @@ export function UserDropdown({ displayName, email, isSuperAdmin }: UserDropdownP
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="flex max-w-[55vw] items-center gap-2 text-ink"
+          className="flex min-w-0 max-w-[55vw] shrink items-center gap-2 text-ink"
         >
           <span className="truncate font-semibold">{displayName || email}</span>
           {isSuperAdmin && (

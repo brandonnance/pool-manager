@@ -39,14 +39,14 @@ export default async function DashboardLayout({
       <header className="border-b border-rule bg-paper">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex min-h-16 items-stretch justify-between gap-4">
-            <div className="flex items-center gap-3 md:gap-8">
+            <div className="flex shrink-0 items-center gap-3 md:gap-8">
               <MobileNav isSuperAdmin={profile?.is_super_admin || false} />
               <Link href="/dashboard" aria-label="Dashboard" className="flex items-center">
                 <Wordmark />
               </Link>
               <MainNav>{profile?.is_super_admin && <AdminDropdown />}</MainNav>
             </div>
-            <div className="flex items-center">
+            <div className="flex min-w-0 items-center">
               <UserDropdown
                 displayName={profile?.display_name || null}
                 email={user.email || ''}

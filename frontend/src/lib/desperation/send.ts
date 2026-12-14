@@ -5,7 +5,8 @@
 import { Resend } from 'resend'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
-import { FROM, entryUrl, inviteEmail, resendLinkEmail } from './emails'
+import { emailFrom } from '@/lib/site'
+import { entryUrl, inviteEmail, resendLinkEmail } from './emails'
 import { getWeeks } from './server'
 import { pickCurrentWeek } from './schedule'
 
@@ -38,7 +39,7 @@ export async function sendInviteEmails(
       firstKickoffAt: current?.first_kickoff_at,
       lockAt: current?.lock_at,
     })
-    const { error } = await resend.emails.send({ from: FROM, to: t.email, subject, html })
+    const { error } = await resend.emails.send({ from: emailFrom(), to: t.email, subject, html })
     if (error) {
       console.error('[nd/send] invite error', t.email, error)
       continue
@@ -58,7 +59,7 @@ export async function sendResendLinkEmail(
 ): Promise<boolean> {
   const resend = new Resend(process.env.RESEND_API_KEY)
   const { subject, html } = resendLinkEmail({ poolName, url: entryUrl(slug, entry.access_token) })
-  const { error } = await resend.emails.send({ from: FROM, to: entry.email, subject, html })
+  const { error } = await resend.emails.send({ from: emailFrom(), to: entry.email, subject, html })
   if (error) {
     console.error('[nd/send] resend-link error', entry.email, error)
     return false

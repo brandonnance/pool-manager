@@ -1,4 +1,4 @@
-# BN Pools
+# Drewsbracket (formerly BN Pools)
 
 ## Project Overview
 A multi-tenant pool management application built with Next.js 16 and Supabase. Pool types: Squares, March Madness blind draw, Golf, NFL Desperation, Bowl Buster.
@@ -123,6 +123,7 @@ pool-manager/
 | `frontend/src/components/bowl/repick-form.tsx` | Bowl Buster: the `Needs a pick` block on the private page (one pick per reopened game) |
 | `frontend/src/components/bowl/bowl-content.tsx` | Bowl Buster: commissioner view entry point; cards in `bowl-games-card.tsx`, `bowl-seeds-card.tsx`, `bowl-settings-card.tsx`, `bowl-entrants-card.tsx`; `entrant-manage-dialog.tsx` fixes a person |
 | `frontend/src/lib/supabase/admin.ts` | Service-role client (server only; callers do their own authz) |
+| `frontend/src/lib/site.ts` | The site's own address (`siteOrigin`, `siteHost`) and email identity (`emailFrom`, `emailFooter`), all from `NEXT_PUBLIC_APP_URL` |
 | `frontend/src/app/desperation/[slug]/e/[token]/page.tsx` | NFL Desperation player page (Picks / Board / Standings) |
 
 ## Role & Permissions System
@@ -199,6 +200,7 @@ The MCP server is configured in `.mcp.json`. Use these tools:
 - Game statuses: scheduled -> in_progress -> final
 - Dark mode disabled in `globals.css` (app uses light theme only)
 - Visual system: see `DESIGN.md` ("The Break-Room Sheet") and `PRODUCT.md`. Use the named tokens (`ink`, `paper`, `desk`, `rule`, `ledger`, `stamp`, `hl-*`) and `components/brand/*` (`PublicShell`, `Stamp`, `Wordmark`), never raw Tailwind palette classes; no nested cards or colored side borders
+- Site address: one setting, `NEXT_PUBLIC_APP_URL` (Vercel env, inlined at build: redeploy after changing it), read only through `lib/site.ts`. It sets email links, the preview-image base (`metadataBase`), the email sender (`Drewsbracket <noreply@<host>>`, `www.` dropped) and the email footer (the address alone, no site name). A local, preview (`*.vercel.app`) or IP address keeps the fallback sender `noreply@pools.brandon-nance.com`. The sender domain must be verified in Resend before the setting points at it, or every email fails. Browser share links use `window.location.origin`. Product name: `Drewsbracket` (one word; formerly BN Pools), spelled once as `SITE_NAME` in `lib/site.ts`; `BRAND_NAME` (`components/brand/wordmark.tsx`) re-exports it for tab titles, previews, the wordmark and page footers. Never type the name anywhere else. Planned move to `drewsbracket.com` (December 2026): the old `pools.brandon-nance.com` stays as a permanent redirect, because emailed private links and shared pages point at it
 - Link previews (iMessage/texts): page titles and preview text go through `shareMetadata()` (`lib/share-metadata.ts`); preview images are `opengraph-image.tsx` files rendered with `lib/og/share-card.tsx` (fonts in `frontend/assets/og/`). A page that sets preview text but has no image file in its own folder must pass `image`, because Next.js drops the parent folder's image. Images show only what the page shows a signed-out visitor; never put a private token in an image URL
 - Join requests go to "pending" status, commissioners approve via `/pools/[id]/members`
 - Hybrid org membership: joining a pool auto-creates org membership (DB trigger)

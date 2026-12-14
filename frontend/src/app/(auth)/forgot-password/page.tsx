@@ -2,7 +2,7 @@
  * @fileoverview Forgot password page
  * @route /forgot-password
  * @auth Public
- * @layout Auth layout (centered card with BN Pools branding)
+ * @layout Auth layout (centered card with the brand wordmark)
  *
  * @description
  * Password recovery initiation page. Sends a password reset email

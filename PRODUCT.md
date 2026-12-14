@@ -40,7 +40,7 @@ Long-term audience is **undecided**: it may stay with Brandon's circles or open 
 
 ## Brand Commitments
 
-- Name **"BN Pools" is a placeholder**. Keep it swappable; don't build heavy identity on "BN".
+- Name is **"Drewsbracket"** (one word), on drewsbracket.com. It replaced the placeholder "BN Pools" in December 2026. It is spelled once (`SITE_NAME` in `frontend/src/lib/site.ts`), so keep it swappable: never type it into a component, title or email.
 - Existing copy voice is casual and a little wry ("How desperate are you willing to get?", "Bookmark it this time — we won't judge", "Ties share a rank. There are no tiebreakers."). Keep that voice.
 - Brandon explicitly wants the app to feel custom and human, "professional but clean and always easy to use", and not template/AI-generated.
 

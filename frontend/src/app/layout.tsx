@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { League_Gothic, Libre_Franklin } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
+import { SITE_NAME, siteOrigin } from "@/lib/site";
 
 // Display + numerals: condensed American gothic of the sports page.
 const leagueGothic = League_Gothic({
@@ -15,20 +16,12 @@ const libreFranklin = Libre_Franklin({
   subsets: ["latin"],
 });
 
-function siteUrl(): URL {
-  try {
-    return new URL(process.env.NEXT_PUBLIC_APP_URL || "https://pools.brandon-nance.com");
-  } catch {
-    return new URL("https://pools.brandon-nance.com");
-  }
-}
-
 export const metadata: Metadata = {
   // Absolute base for og:image URLs in link previews.
-  metadataBase: siteUrl(),
-  title: "BN Pools",
+  metadataBase: new URL(siteOrigin()),
+  title: SITE_NAME,
   description: "Squares, pick'em, and bracket pools for your group — no spreadsheets, no group-text scorekeeping.",
-  openGraph: { siteName: "BN Pools", type: "website", title: "BN Pools", description: "Squares, pick'em, and bracket pools for your group." },
+  openGraph: { siteName: SITE_NAME, type: "website", title: SITE_NAME, description: "Squares, pick'em, and bracket pools for your group." },
   twitter: { card: "summary_large_image" },
 };
 

@@ -54,7 +54,7 @@ import { getBowlData } from '@/lib/data/bowl'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { BowlContent } from '@/components/bowl/bowl-content'
 import { bowlStatusTag } from '@/lib/bowl/entry-rules'
-import { appUrl } from '@/lib/desperation/emails'
+import { siteOrigin } from '@/lib/site'
 import { GpPublicUrlDisplay } from '@/components/golf/gp-public-url-display'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -507,7 +507,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
           isCommissioner={isCommissioner}
           poolStatus={pool.status}
           viewerEmail={user?.email ?? null}
-          appOrigin={appUrl()}
+          appOrigin={siteOrigin()}
         />
       ) : pool.type === 'nfl_desperation' ? (
         <Card>

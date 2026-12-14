@@ -1,5 +1,5 @@
 ---
-name: BN Pools
+name: Drewsbracket
 description: Office pools for friend groups — the break-room sheet, done right.
 colors:
   ink: "#1a1f1c"
@@ -98,13 +98,13 @@ components:
     textColor: "{colors.ink}"
 ---
 
-# Design System: BN Pools
+# Design System: Drewsbracket
 
 ## Overview
 
 **Creative North Star: "The Break-Room Sheet"**
 
-Every pool this app runs already exists on paper somewhere: the photocopied squares grid taped to the break-room wall, the Sunday pick sheet, the printed bracket. BN Pools is that sheet, done right. Surfaces are white sheets resting on a pale engineering-pad desk, ruled with hairline green-grey lines, headed in the condensed American gothic of the sports page, marked up the way people actually mark a pool sheet: a highlighter over your own name, a red rubber stamp when the numbers lock or the game goes final.
+Every pool this app runs already exists on paper somewhere: the photocopied squares grid taped to the break-room wall, the Sunday pick sheet, the printed bracket. Drewsbracket is that sheet, done right. Surfaces are white sheets resting on a pale engineering-pad desk, ruled with hairline green-grey lines, headed in the condensed American gothic of the sports page, marked up the way people actually mark a pool sheet: a highlighter over your own name, a red rubber stamp when the numbers lock or the game goes final.
 
 The system is flat, ruled, and printed rather than soft, glassy, and floating. Density is honest: grids and standings are tables, not stacks of cards. Color is rare and meaningful. Ledger green is the one action color. Highlighter colors mark people and outcomes. Stamp red marks finality and busts. Everything else is ink on paper.
 

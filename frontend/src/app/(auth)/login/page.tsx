@@ -2,7 +2,7 @@
  * @fileoverview Login page
  * @route /login
  * @auth Public (unauthenticated users only)
- * @layout Auth layout (centered card with BN Pools branding)
+ * @layout Auth layout (centered card with the brand wordmark)
  *
  * @description
  * User authentication page with email/password login.
@@ -22,10 +22,11 @@
 import { Suspense } from 'react'
 import { LoginForm } from '@/components/auth/login-form'
 import { DEFAULT_SHARE_IMAGE, shareMetadata } from '@/lib/share-metadata'
+import { BRAND_NAME } from '@/components/brand/wordmark'
 
 // Also the preview for any link behind sign-in: a preview crawler is signed out.
 export const metadata = shareMetadata({
-  title: 'Sign in to BN Pools',
+  title: `Sign in to ${BRAND_NAME}`,
   tabTitle: 'Sign in',
   description: 'Sign in to see your pools, picks and standings.',
   image: DEFAULT_SHARE_IMAGE,

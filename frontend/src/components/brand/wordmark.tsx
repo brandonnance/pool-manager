@@ -1,7 +1,8 @@
 import { cn } from '@/lib/utils'
+import { SITE_NAME } from '@/lib/site'
 
-/** Placeholder product name; the only place it's spelled out in the chrome. */
-export const BRAND_NAME = 'BN Pools'
+/** The product name in the chrome. Spelled once, as `SITE_NAME` in lib/site.ts (emails use it too). */
+export const BRAND_NAME = SITE_NAME
 
 /**
  * A 2×2 corner of a squares sheet with one square highlighted —

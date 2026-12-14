@@ -4,7 +4,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import { Resend } from 'resend'
-import { FROM } from '@/lib/desperation/emails'
+import { emailFrom } from '@/lib/site'
 import { bowlEntryUrl, confirmationEmail, repickNoticeEmail, type ConfirmationEmailInput, type RepickNoticeInput } from './emails'
 import { errorMessage, type Admin } from './server'
 
@@ -69,7 +69,7 @@ export async function sendConfirmation(
     const { subject, html } = confirmationEmail({ ...input, url: link.url })
     // Raced against a timer so a hung provider cannot hold up the submit. What the send does
     // after the timeout is ignored (the entrant may still get the email; nothing is recorded).
-    const sending = new Resend(key).emails.send({ from: FROM, to: entrant.email, subject, html })
+    const sending = new Resend(key).emails.send({ from: emailFrom(), to: entrant.email, subject, html })
     sending.catch(() => {})
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), EMAIL_SEND_TIMEOUT_MS) })
@@ -154,7 +154,7 @@ export async function sendRepickNotice(
     claimed = true
 
     const { subject, html } = repickNoticeEmail(input, link.url)
-    const sending = new Resend(key).emails.send({ from: FROM, to: entrant.email, subject, html })
+    const sending = new Resend(key).emails.send({ from: emailFrom(), to: entrant.email, subject, html })
     sending.catch(() => {})
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), EMAIL_SEND_TIMEOUT_MS) })
