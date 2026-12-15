@@ -31,8 +31,12 @@ describe('siteHost', () => {
 describe('emailFrom', () => {
   it('sends from the site address', () => {
     expect(emailFrom('https://pools.brandon-nance.com')).toBe('Drewsbracket <noreply@pools.brandon-nance.com>')
-    expect(emailFrom('https://drewsbracket.com')).toBe('Drewsbracket <noreply@drewsbracket.com>')
-    expect(emailFrom('https://www.drewsbracket.com')).toBe('Drewsbracket <noreply@drewsbracket.com>')
+    expect(emailFrom('https://www.example.com')).toBe('Drewsbracket <noreply@example.com>')
+  })
+
+  it('keeps the long-used sender while drewsbracket.com is too new to send from', () => {
+    expect(emailFrom('https://drewsbracket.com')).toBe('Drewsbracket <noreply@pools.brandon-nance.com>')
+    expect(emailFrom('https://www.drewsbracket.com')).toBe('Drewsbracket <noreply@pools.brandon-nance.com>')
   })
 
   it('keeps the current sender when the site address cannot send mail', () => {

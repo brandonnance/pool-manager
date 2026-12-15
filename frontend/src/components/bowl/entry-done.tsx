@@ -50,7 +50,7 @@ export function EntryDone({
         {emailed ? (
           <p>
             A copy of these picks and a private link are on the way to <b>{email}</b>. The link shows all of your
-            entries.
+            entries. Check your spam or junk folder if it doesn&apos;t show up within a minute.
           </p>
         ) : (
           <p>Your entry is saved, but the confirmation email didn&apos;t go out. The commissioner can re-send it.</p>
