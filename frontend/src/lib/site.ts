@@ -13,7 +13,7 @@
  * Pure: no I/O. Each function takes the raw setting for tests and defaults to the env var.
  */
 
-/** The product name: browser tabs, link previews, the wordmark (as `BRAND_NAME`) and the email sender. */
+/** The product name as text: browser tabs, link previews, page footers (as `BRAND_NAME`) and the email sender. The logo draws its own letters (components/brand/logo-art.ts). */
 export const SITE_NAME = 'Drewsbracket'
 
 /** Used when the setting is unset or unreadable, and for mail from hosts that cannot send. */

@@ -40,14 +40,14 @@ Long-term audience is **undecided**: it may stay with Brandon's circles or open 
 
 ## Brand Commitments
 
-- Name is **"Drewsbracket"** (one word), on drewsbracket.com. It replaced the placeholder "BN Pools" in December 2026. It is spelled once (`SITE_NAME` in `frontend/src/lib/site.ts`), so keep it swappable: never type it into a component, title or email.
+- Name is **"Drewsbracket"** (one word), on drewsbracket.com. It replaced the placeholder "BN Pools" in December 2026. It is spelled once (`SITE_NAME` in `frontend/src/lib/site.ts`), so never type it into a component, title or email. The logo draws the letters as shapes, so a rename also means redrawing it.
 - Existing copy voice is casual and a little wry ("How desperate are you willing to get?", "Bookmark it this time — we won't judge", "Ties share a rank. There are no tiebreakers."). Keep that voice.
 - Brandon explicitly wants the app to feel custom and human, "professional but clean and always easy to use", and not template/AI-generated.
 
 ## Evidence on Hand
 
 - Real pool data exists (squares: "SB Every Score", "NFL Playoffs"; MM "2026 Blind Draw"; Desperation 2026). No testimonials, press, or usage metrics — don't fabricate any.
-- No logo or brand assets exist beyond the text name.
+- The logo was approved by Brandon and Drew on 2026-12-15: original artwork in `docs/brand/drewsbracket-logo-original.png`, the clean redraw the site uses in `frontend/src/components/brand/logo-art.ts`. No other brand assets exist.
 
 ## Product Principles
 

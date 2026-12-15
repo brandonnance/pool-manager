@@ -7,7 +7,7 @@
 import { ImageResponse } from 'next/og'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BRAND_NAME } from '@/components/brand/wordmark'
+import { LOCKUP_BOX, logoDataUri } from '@/components/brand/logo-art'
 
 export const OG_SIZE = { width: 1200, height: 630 }
 export const OG_CONTENT_TYPE = 'image/png'
@@ -85,30 +85,18 @@ function titleSize(title: string): number {
   return 80
 }
 
-function GridMark({ size }: { size: number }) {
-  const line = Math.max(2, Math.round(size / 13))
-  // Children are positioned inside the border, so work in the inner box.
-  const inner = size - line * 2
-  const mid = inner / 2
-  const quad = inner - (mid + line / 2)
-  return (
-    <div
-      style={{
-        display: 'flex',
-        position: 'relative',
-        width: size,
-        height: size,
-        border: `${line}px solid ${C.ink}`,
-        borderRadius: Math.round(size / 13),
-        background: C.paper,
-      }}
-    >
-      <div style={{ position: 'absolute', left: mid + line / 2, top: mid + line / 2, width: quad, height: quad, background: C.hlYellow }} />
-      <div style={{ position: 'absolute', left: mid - line / 2, top: 0, width: line, height: inner, background: C.ink }} />
-      <div style={{ position: 'absolute', top: mid - line / 2, left: 0, height: line, width: inner, background: C.ink }} />
-    </div>
-  )
+const LOGO_COLORS = { ink: C.ink, paper: C.paper, yellow: C.hlYellow, green: C.ledger }
+
+/* eslint-disable @next/next/no-img-element -- Satori draws <img>; next/image does not exist here */
+function Logo({ height }: { height: number }) {
+  const width = Math.round((height * LOCKUP_BOX.width) / LOCKUP_BOX.height)
+  return <img alt="" src={logoDataUri('lockup', LOGO_COLORS)} width={width} height={height} />
 }
+
+function GridMark({ size }: { size: number }) {
+  return <img alt="" src={logoDataUri('grid', LOGO_COLORS)} width={size} height={size} />
+}
+/* eslint-enable @next/next/no-img-element */
 
 function Stamp({ children }: { children: string }) {
   return (
@@ -277,12 +265,7 @@ function ShareCard({ kicker, title, lead, subtitle, stamp, tag, detail, motif = 
             <div style={{ display: 'flex', fontWeight: 600, fontSize: 25, letterSpacing: '0.09em', textTransform: 'uppercase', color: C.ledger }}>
               {kicker}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <GridMark size={36} />
-              <div style={{ display: 'flex', fontFamily: DISPLAY, fontSize: 44, lineHeight: 1, letterSpacing: '0.04em', textTransform: 'uppercase', paddingTop: 4 }}>
-                {BRAND_NAME}
-              </div>
-            </div>
+            <Logo height={56} />
           </div>
           <div style={{ display: 'flex', height: 5, background: C.ink }} />
           <div style={{ display: 'flex', height: 2, marginTop: 4, background: C.ink }} />

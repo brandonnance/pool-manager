@@ -1,8 +1,19 @@
 import { cn } from '@/lib/utils'
 import { SITE_NAME } from '@/lib/site'
+import { GRID_BLANK, GRID_BOX, GRID_FRAME, GRID_YOURS, LETTERS, LOCKUP_BOX, SWIPE, viewBoxOf } from './logo-art'
 
-/** The product name in the chrome. Spelled once, as `SITE_NAME` in lib/site.ts (emails use it too). */
+/** The product name as text. Spelled once, as `SITE_NAME` in lib/site.ts (emails use it too). */
 export const BRAND_NAME = SITE_NAME
+
+function GridShapes() {
+  return (
+    <>
+      <rect {...GRID_FRAME} fill="currentColor" />
+      <path d={GRID_BLANK} fill="var(--paper)" />
+      <path d={GRID_YOURS} fill="var(--hl-yellow)" />
+    </>
+  )
+}
 
 /**
  * A 2×2 corner of a squares sheet with one square highlighted —
@@ -10,26 +21,24 @@ export const BRAND_NAME = SITE_NAME
  */
 export function GridMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 20 20" aria-hidden="true" className={cn('size-5 shrink-0', className)}>
-      <rect x="0.75" y="0.75" width="18.5" height="18.5" rx="1.5" fill="var(--paper)" stroke="currentColor" strokeWidth="1.5" />
-      <rect x="10.5" y="10.5" width="7.5" height="7.5" fill="var(--hl-yellow)" />
-      <path d="M10 1v18M1 10h18" stroke="currentColor" strokeWidth="1.5" />
+    <svg viewBox={viewBoxOf(GRID_BOX)} aria-hidden="true" className={cn('size-5 shrink-0', className)}>
+      <GridShapes />
     </svg>
   )
 }
 
+/** The logo: grid, name and marker swipe. Sized by height; the width follows. */
 export function Wordmark({ size = 'md', className }: { size?: 'md' | 'lg'; className?: string }) {
   return (
-    <span className={cn('inline-flex items-center gap-2 text-ink', className)}>
-      <GridMark className={size === 'lg' ? 'size-6' : undefined} />
-      <span
-        className={cn(
-          'font-display leading-none uppercase tracking-[0.04em]',
-          size === 'lg' ? 'text-[2.1rem]' : 'text-[1.6rem]'
-        )}
-      >
-        {BRAND_NAME}
-      </span>
-    </span>
+    <svg
+      viewBox={viewBoxOf(LOCKUP_BOX)}
+      role="img"
+      aria-label={BRAND_NAME}
+      className={cn('w-auto shrink-0 text-ink', size === 'lg' ? 'h-14 sm:h-16' : 'h-7 sm:h-8', className)}
+    >
+      <GridShapes />
+      <path d={LETTERS} fill="currentColor" fillRule="evenodd" />
+      <path d={SWIPE} fill="var(--ledger)" />
+    </svg>
   )
 }
