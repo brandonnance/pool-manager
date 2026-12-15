@@ -1,5 +1,5 @@
 ---
-name: BN Pools
+name: Drewsbracket
 description: Office pools for friend groups — the break-room sheet, done right.
 colors:
   ink: "#1a1f1c"
@@ -98,13 +98,13 @@ components:
     textColor: "{colors.ink}"
 ---
 
-# Design System: BN Pools
+# Design System: Drewsbracket
 
 ## Overview
 
 **Creative North Star: "The Break-Room Sheet"**
 
-Every pool this app runs already exists on paper somewhere: the photocopied squares grid taped to the break-room wall, the Sunday pick sheet, the printed bracket. BN Pools is that sheet, done right. Surfaces are white sheets resting on a pale engineering-pad desk, ruled with hairline green-grey lines, headed in the condensed American gothic of the sports page, marked up the way people actually mark a pool sheet: a highlighter over your own name, a red rubber stamp when the numbers lock or the game goes final.
+Every pool this app runs already exists on paper somewhere: the photocopied squares grid taped to the break-room wall, the Sunday pick sheet, the printed bracket. Drewsbracket is that sheet, done right. Surfaces are white sheets resting on a pale engineering-pad desk, ruled with hairline green-grey lines, headed in the condensed American gothic of the sports page, marked up the way people actually mark a pool sheet: a highlighter over your own name, a red rubber stamp when the numbers lock or the game goes final.
 
 The system is flat, ruled, and printed rather than soft, glassy, and floating. Density is honest: grids and standings are tables, not stacks of cards. Color is rare and meaningful. Ledger green is the one action color. Highlighter colors mark people and outcomes. Stamp red marks finality and busts. Everything else is ink on paper.
 
@@ -240,7 +240,7 @@ Pending join requests show as a stamp-red count dot.
 Light only. Plain paper slips (Rule border, Lifted shadow); the icon carries the tone, Stamp Red for errors and Ledger for success. No colored fills or side borders.
 
 ### Navigation
-The masthead sits on paper beneath the pad binding. The wordmark is set in League Gothic. Nav links are Libre Franklin 600. The active link has a 3px ledger underline rule; inactive links are Ink Muted. On phones the nav moves into the menu sheet.
+The masthead sits on paper beneath the pad binding. The logo (grid mark, name in heavy condensed capitals, ledger marker swipe) is drawn, not typeset: use `Wordmark`, sized by height (28px on phones, 32px up; `lg` on the sign-in card), and `GridMark` where only the mark fits. Never stretch, recolor, re-letter or crop it, and never set the name in League Gothic as a stand-in. Nav links are Libre Franklin 600. The active link has a 3px ledger underline rule; inactive links are Ink Muted. On phones the nav moves into the menu sheet.
 
 ### Squares Grid (signature)
 A ruled sheet: 1px Rule Strong gaps, League Gothic axis digits on Paper Shade headers, and team names printed along the axes. Claimed cells are paper with ink names (12px floor). Open cells are Paper Shade with the muted grid number.
@@ -259,7 +259,7 @@ The squares a viewer looks up get Highlighter Yellow plus a 2px ink inset outlin
 Once a pool is final, the result leads the page on its own sheet. It shows a small "Final winner" label, the winner's name in Display at up to 5rem with `.hl-swipe`, a FINAL stamp, and the score line in numerals.
 
 ### Share card (signature)
-The link-preview image (1200×630) that group texts show. It is a sheet on the desk under the pad binding: a ledger kicker (the pool type) and the wordmark over a double rule, the pool name in Display, one status (a FINAL / NUMBERS LOCKED stamp or an OPEN TO JOIN ledger tag) with a plain detail line, and a motif of the pool's own artifact (squares corner, Desperation scoring ladder, bracket, or the grid mark for invites). It carries only facts the linked page shows a signed-out visitor. Built in `lib/og/share-card.tsx`.
+The link-preview image (1200×630) that group texts show. It is a sheet on the desk under the pad binding: a ledger kicker (the pool type) and the logo over a double rule, the pool name in Display, one status (a FINAL / NUMBERS LOCKED stamp or an OPEN TO JOIN ledger tag) with a plain detail line, and a motif of the pool's own artifact (squares corner, Desperation scoring ladder, bracket, or the grid mark for invites). It carries only facts the linked page shows a signed-out visitor. Built in `lib/og/share-card.tsx`.
 
 ## Do's and Don'ts
 

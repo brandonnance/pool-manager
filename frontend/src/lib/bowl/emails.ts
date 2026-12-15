@@ -3,14 +3,14 @@
  * `shell`, `esc` and `button` are copies of the private helpers in lib/desperation/emails.ts so
  * the two emails look alike without touching that file.
  */
-import { appUrl } from '@/lib/desperation/emails'
+import { emailFooter, siteOrigin } from '@/lib/site'
 import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
 import { SLOTS, firstRoundLabel, placeholderSlotLabel, type Seeds } from './bracket'
 import { missingPicks, type Sheet, type SheetGame } from './entry-rules'
 import { fmtLockLabel } from './format'
 
 export function bowlEntryUrl(slug: string, token: string): string {
-  return `${appUrl()}/bowls/${slug}/e/${token}`
+  return `${siteOrigin()}/bowls/${slug}/e/${token}`
 }
 
 export interface ConfirmationEmailInput {
@@ -51,7 +51,7 @@ function shell(inner: string): string {
   <div style="background-color: #ffffff; border: 1px solid #cdd6c8; border-top: 6px solid #1f5c3d; border-radius: 0 0 4px 4px; padding: 32px;">
     ${inner}
   </div>
-  <p style="color: #56605a; font-size: 12px; text-align: center; margin-top: 24px;">BN Pools - pools.brandon-nance.com</p>
+  <p style="color: #56605a; font-size: 12px; text-align: center; margin-top: 24px;">${emailFooter()}</p>
 </body></html>`
 }
 

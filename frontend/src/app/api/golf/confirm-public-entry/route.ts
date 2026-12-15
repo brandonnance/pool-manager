@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
+import { emailFooter, emailFrom, siteOrigin } from '@/lib/site'
 
 // Create admin client for server-side operations
 function createAdminClient() {
@@ -118,14 +119,14 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => a.tier - b.tier)
 
     // Build the entry URL using public slug
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://pools.brandon-nance.com'
+    const baseUrl = siteOrigin()
     const entryUrl = gpPool?.public_slug
       ? `${baseUrl}/pools/golf/${gpPool.public_slug}`
       : `${baseUrl}/pools/${poolId}/golf/picks`
 
     // Send email
     const { error: emailError } = await resend.emails.send({
-      from: 'BN Pools <noreply@pools.brandon-nance.com>',
+      from: emailFrom(),
       to: entry.participant_email,
       subject: `Entry Confirmed: ${pool?.name || 'Golf Pool'}`, // plain-text header, not HTML
       html: `
@@ -161,7 +162,7 @@ export async function POST(request: NextRequest) {
           </div>
 
           <p style="color: #9ca3af; font-size: 12px; text-align: center; margin-top: 24px;">
-            BN Pools - pools.brandon-nance.com
+            ${emailFooter()}
           </p>
         </body>
         </html>

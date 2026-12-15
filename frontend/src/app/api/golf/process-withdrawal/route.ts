@@ -3,6 +3,7 @@ import { Resend } from 'resend'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createAdminClientLib } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
+import { emailFooter, emailFrom, siteOrigin } from '@/lib/site'
 import {
   findBestReplacement,
   getAffectedEntries,
@@ -173,14 +174,14 @@ export async function POST(request: NextRequest) {
         // Send notification email
         const emailTo = entry.participantEmail
         if (emailTo) {
-          const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://pools.brandon-nance.com'
+          const baseUrl = siteOrigin()
           const leaderboardUrl = gpPool.public_slug
             ? `${baseUrl}/pools/golf/${gpPool.public_slug}`
             : `${baseUrl}/pools/${poolId}/golf`
 
           try {
             await resend.emails.send({
-              from: 'BN Pools <noreply@pools.brandon-nance.com>',
+              from: emailFrom(),
               to: emailTo,
               subject: `[${pool.name}] Golfer Withdrawal - Entry Updated`,
               html: `
@@ -227,7 +228,7 @@ export async function POST(request: NextRequest) {
                   </div>
 
                   <p style="color: #9ca3af; font-size: 12px; text-align: center; margin-top: 24px;">
-                    BN Pools - pools.brandon-nance.com
+                    ${emailFooter()}
                   </p>
                 </body>
                 </html>

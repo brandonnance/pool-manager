@@ -2,7 +2,7 @@
  * @fileoverview Reset password page
  * @route /reset-password
  * @auth Requires valid password reset session (from email link)
- * @layout Auth layout (centered card with BN Pools branding)
+ * @layout Auth layout (centered card with the brand wordmark)
  *
  * @description
  * Password update page accessed via email reset link.

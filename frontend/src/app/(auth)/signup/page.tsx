@@ -2,7 +2,7 @@
  * @fileoverview Signup page
  * @route /signup
  * @auth Public (unauthenticated users only)
- * @layout Auth layout (centered card with BN Pools branding)
+ * @layout Auth layout (centered card with the brand wordmark)
  *
  * @description
  * New user registration page with email/password signup.
@@ -23,9 +23,10 @@
 import { Suspense } from 'react'
 import { SignupForm } from '@/components/auth/signup-form'
 import { DEFAULT_SHARE_IMAGE, shareMetadata } from '@/lib/share-metadata'
+import { BRAND_NAME } from '@/components/brand/wordmark'
 
 export const metadata = shareMetadata({
-  title: 'Create your BN Pools account',
+  title: `Create your ${BRAND_NAME} account`,
   tabTitle: 'Create an account',
   description: "Make an account to join your group's pools.",
   image: DEFAULT_SHARE_IMAGE,

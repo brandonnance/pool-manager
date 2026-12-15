@@ -4,7 +4,7 @@ import { BRAND_NAME } from '@/components/brand/wordmark'
 /**
  * Page metadata in the shape link previews (iMessage, group texts, Slack) read.
  *
- * - `title` is what the preview shows in bold; the browser tab gets "title · BN Pools"
+ * - `title` is what the preview shows in bold; the browser tab gets "title · <BRAND_NAME>"
  *   (or `tabTitle`, when the tab wants something shorter than the preview).
  * - `description` is the longer line for search results.
  * - `shareDescription` is the shorter line under the preview, when different.

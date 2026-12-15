@@ -2,16 +2,11 @@
  * NFL Desperation email templates. Server-only.
  * Matches the look of the golf confirmation email.
  */
+import { emailFooter, siteOrigin } from '@/lib/site'
 import { POOL_TIMEZONE } from './schedule'
 
-export const FROM = 'BN Pools <noreply@pools.brandon-nance.com>'
-
-export function appUrl(): string {
-  return process.env.NEXT_PUBLIC_APP_URL || 'https://pools.brandon-nance.com'
-}
-
 export function entryUrl(slug: string, token: string): string {
-  return `${appUrl()}/desperation/${slug}/e/${token}`
+  return `${siteOrigin()}/desperation/${slug}/e/${token}`
 }
 
 /** Escape text for safe interpolation into email HTML (body text and attribute values). */
@@ -42,7 +37,7 @@ function shell(inner: string): string {
   <div style="background-color: #ffffff; border: 1px solid #cdd6c8; border-top: 6px solid #1f5c3d; border-radius: 0 0 4px 4px; padding: 32px;">
     ${inner}
   </div>
-  <p style="color: #56605a; font-size: 12px; text-align: center; margin-top: 24px;">BN Pools - pools.brandon-nance.com</p>
+  <p style="color: #56605a; font-size: 12px; text-align: center; margin-top: 24px;">${emailFooter()}</p>
 </body></html>`
 }
 
