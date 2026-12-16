@@ -104,8 +104,7 @@ export function MmJoinPoolButton({
           <AlertDialogTitle>Join March Madness Pool?</AlertDialogTitle>
           <AlertDialogDescription>
             You will be entered into the random team draw. Once all 64 entries are
-            collected, teams will be randomly assigned. There is no entry fee for
-            this demo.
+            collected, teams will be randomly assigned.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (

@@ -35,12 +35,12 @@ const LOAD_CHOICES: Array<{ scope: LoadScope; label: string; detail: string }> =
   {
     scope: 'playoff',
     label: 'Playoff games only',
-    detail: 'The 11 College Football Playoff games. The championship also pays at halftime.',
+    detail: 'The 11 College Football Playoff games. The championship also has a halftime winner.',
   },
   {
     scope: 'all',
     label: 'Every bowl and the playoff',
-    detail: 'Every bowl game as well. Each game pays on the final score only.',
+    detail: 'Every bowl game as well. Each game is won on the final score only.',
   },
 ]
 
@@ -172,12 +172,12 @@ export function BowlSeasonGames({
             )}
             <p className="text-sm text-muted-foreground">
               {games.length === 0
-                ? 'You can leave a game out afterwards, and change what each game pays until it kicks off.'
+                ? 'You can leave a game out afterwards, and change whether halftime counts until it kicks off.'
                 : scope === 'playoff' && hasBowls
                   ? 'The bowls already in this pool stay. To drop one, switch it to Left out.'
                   : scope === 'all' && !hasBowls
                     ? 'This adds every bowl game to the pool. The playoff games already here keep their settings.'
-                    : 'Playoff teams fill in on their own as they are announced; run this to bring them in sooner. Scores update on their own once games start. Until a game kicks off you can leave it out or change whether it also pays halftime.'}
+                    : 'Playoff teams fill in on their own as they are announced; run this to bring them in sooner. Scores update on their own once games start. Until a game kicks off you can leave it out or change whether halftime counts.'}
             </p>
           </div>
         )}
@@ -273,7 +273,7 @@ function GameControls({
 
         <div
           role="group"
-          aria-label={`${game.game_name}: what this game pays`}
+          aria-label={`${game.game_name}: which scores count`}
           className="flex items-stretch rounded-md border border-field bg-paper p-0.5"
         >
           {HALFTIME_CHOICES.map((option) => (

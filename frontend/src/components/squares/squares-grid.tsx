@@ -248,7 +248,8 @@ export function SquaresGrid({
         </div>
       )}
 
-      <div className="-mx-4 px-4 sm:mx-0 sm:px-0">
+      {/* Fit on a phone takes back most of the card's side padding: every pixel goes to the squares */}
+      <div className={viewMode === 'fit' ? '-mx-5 sm:mx-0' : '-mx-4 px-4 sm:mx-0 sm:px-0'}>
         {/* Away team axis label */}
         <div className="flex items-center justify-center mb-1 sm:mb-2 ml-7 sm:ml-10">
           <div className="flex items-center gap-1.5 text-ink">
@@ -289,7 +290,8 @@ export function SquaresGrid({
                 'grid gap-px bg-rule-strong p-px rounded-[2px]',
                 viewMode === 'expand'
                   ? 'grid-cols-[44px_repeat(10,72px)] grid-rows-[44px_repeat(10,72px)] sm:grid-cols-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] sm:grid-rows-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] w-max sm:w-auto'
-                  : 'grid-cols-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] grid-rows-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))]'
+                  : // Below sm the columns share the width, however narrow, so all ten always show
+                    'grid-cols-[repeat(11,minmax(0,1fr))] sm:grid-cols-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] sm:grid-rows-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))]'
               )}
             >
               {/* Top-left corner cell - empty */}
@@ -300,7 +302,7 @@ export function SquaresGrid({
                 <div
                   key={`col-header-${colIdx}`}
                   className={cn(
-                    'numeral bg-paper-shade flex items-center justify-center text-xl sm:text-2xl text-ink sticky top-0 z-20'
+                    'numeral bg-paper-shade flex items-center justify-center text-xl max-sm:leading-none sm:text-2xl text-ink sticky top-0 z-20'
                   )}
                 >
                   {numbersLocked && colNumbers ? colNumbers[colIdx] : '?'}
@@ -314,7 +316,7 @@ export function SquaresGrid({
                   <div
                     key={`row-header-${rowIdx}`}
                     className={cn(
-                      'numeral bg-paper-shade flex items-center justify-center text-xl sm:text-2xl text-ink sticky left-0 z-20'
+                      'numeral bg-paper-shade flex items-center justify-center text-xl max-sm:leading-none sm:text-2xl text-ink sticky left-0 z-20'
                     )}
                   >
                     {numbersLocked && rowNumbers ? rowNumbers[rowIdx] : '?'}

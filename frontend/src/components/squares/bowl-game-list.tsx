@@ -95,7 +95,7 @@ export function BowlGameSummary({ game, grid }: { game: BowlListGame; grid: Bowl
             {game.game_time ? formatCentralTime(game.game_time) : 'Time TBD'}
           </span>
           <RoundTag round={game.round} />
-          {paysHalftime && <span className="text-xs text-ink-muted">Pays halftime too</span>}
+          {paysHalftime && <span className="text-xs text-ink-muted">Halftime counts too</span>}
         </div>
         <div className="flex items-center gap-2">
           {!included && <Badge variant="outline">Left out</Badge>}

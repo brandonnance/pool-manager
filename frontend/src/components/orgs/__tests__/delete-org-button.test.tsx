@@ -179,7 +179,7 @@ describe('DeleteOrgButton', () => {
 
     expect(screen.getByText(/all pool memberships and entries/i)).toBeInTheDocument()
     expect(screen.getByText(/all picks, scores, and game data/i)).toBeInTheDocument()
-    expect(screen.getByText(/all squares and payouts/i)).toBeInTheDocument()
+    expect(screen.getByText(/all squares and winners/i)).toBeInTheDocument()
     expect(screen.getByText(/all join links and audit history/i)).toBeInTheDocument()
     expect(screen.getByText(/all org memberships/i)).toBeInTheDocument()
   })

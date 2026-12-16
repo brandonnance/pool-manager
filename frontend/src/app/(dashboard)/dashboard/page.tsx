@@ -34,6 +34,7 @@ import { PoolStatusTag } from '@/components/pools/pool-status-tag'
 import { Button } from '@/components/ui/button'
 import { CreateOrgButton } from '@/components/orgs/create-org-button'
 import { isArchived } from '@/lib/pools/archive'
+import { loadPoolTags, type PoolTag } from '@/lib/pools/status-tags'
 
 /**
  * Dashboard page component (Server Component)
@@ -45,6 +46,7 @@ import { isArchived } from '@/lib/pools/archive'
  * - pool_memberships: User's pools with membership status
  * - pools: Discoverable pools in user's orgs
  * - pool_memberships (pending): Pending counts for managed pools
+ * - loadPoolTags: what each pool's status tag says (bowl_pools, nd_pools, nd_weeks)
  */
 export default async function DashboardPage() {
   const supabase = await createClient()
@@ -76,6 +78,7 @@ export default async function DashboardPage() {
       pools (
         id,
         name,
+        type,
         status,
         season_label,
         visibility,
@@ -102,6 +105,7 @@ export default async function DashboardPage() {
         .select(`
           id,
           name,
+          type,
           status,
           season_label,
           visibility,
@@ -118,6 +122,13 @@ export default async function DashboardPage() {
         .is('archived_at', null)
         .not('id', 'in', userPoolIds.length > 0 ? `(${userPoolIds.join(',')})` : '(00000000-0000-0000-0000-000000000000)')
     : { data: [] }
+
+  // What each pool's tag says: a locked pool can still be stored as 'open'
+  const tags = await loadPoolTags(supabase, [
+    ...visiblePoolMemberships.flatMap(pm => (pm.pools ? [pm.pools] : [])),
+    ...(discoverablePools ?? []),
+  ])
+  const tagFor = (pool: { id: string; status: string }): PoolTag => tags.get(pool.id) ?? { status: pool.status }
 
   // Build orgs map with role info
   const orgsMap = new Map<string, { id: string; name: string; role: string }>()
@@ -157,7 +168,7 @@ export default async function DashboardPage() {
   interface PoolInfo {
     id: string
     name: string
-    status: string
+    tag: PoolTag
     season_label: string | null
     membership_status: 'approved' | 'pending' | 'discoverable'
     pending_count?: number
@@ -208,7 +219,7 @@ export default async function DashboardPage() {
         orgData.pools.push({
           id: pm.pools.id,
           name: pm.pools.name,
-          status: pm.pools.status,
+          tag: tagFor(pm.pools),
           season_label: pm.pools.season_label,
           membership_status: pm.status as 'approved' | 'pending',
           pending_count: pendingCount,
@@ -228,7 +239,7 @@ export default async function DashboardPage() {
         orgData.pools.push({
           id: pool.id,
           name: pool.name,
-          status: pool.status,
+          tag: tagFor(pool),
           season_label: pool.season_label,
           membership_status: 'discoverable',
         })
@@ -242,7 +253,7 @@ export default async function DashboardPage() {
 
   // Calculate stats
   const totalPools = visiblePoolMemberships.filter(pm => pm.status === 'approved').length
-  const activePools = visiblePoolMemberships.filter(pm => pm.status === 'approved' && pm.pools?.status === 'open').length
+  const activePools = visiblePoolMemberships.filter(pm => pm.status === 'approved' && pm.pools && tagFor(pm.pools).status === 'open').length
   const discoverableCount = discoverablePools?.length || 0
 
   return (
@@ -324,7 +335,7 @@ export default async function DashboardPage() {
                         {pool.membership_status === 'pending' && (
                           <Badge variant="outline" className="border-dashed border-field text-ink-muted">Request pending</Badge>
                         )}
-                        <PoolStatusTag status={pool.status} />
+                        <PoolStatusTag {...pool.tag} />
                       </div>
                     </div>
                   </Link>

@@ -7,13 +7,14 @@ import { Pencil, Check, Loader2, RefreshCw, ArrowRight, ArrowLeft } from 'lucide
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { BoardPayload, Selection } from '@/lib/desperation/types'
+import type { BoardPayload } from '@/lib/desperation/types'
 import { fetchWithRetry, isNetworkError } from '@/lib/fetch-retry'
 import { LockCountdown } from './lock-countdown'
 import { PicksPanel } from './picks-panel'
 import { BoardPanel } from './board-panel'
 import { StandingsPanel } from './standings-panel'
 import { WeekNav } from './week-nav'
+import { usePicks, type SaveFailure } from './use-picks'
 
 interface Props {
   token: string
@@ -49,8 +50,9 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
   // counting from the week on screen.
   const [pendingWeek, setPendingWeek] = useState<number | null>(null)
   const viewWeek = pendingWeek ?? board.week.week_number
-  const [picks, setPicks] = useState<Record<string, Selection>>(() => initial.entries.find((e) => e.isMe)?.picks ?? {})
-  const [saving, setSaving] = useState<Set<string>>(new Set())
+  const { picks, saving, pick, refreshing: refreshingPicks } = usePicks(
+    token, initial.entries.find((e) => e.isMe)?.picks ?? {}, (failure) => onPickFailed(failure)
+  )
   const [refreshing, setRefreshing] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [tab, setTab] = useState<string>('picks')
@@ -77,6 +79,7 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
     const ac = new AbortController()
     inflight.current = ac
     if (!opts.silent) setRefreshing(true)
+    const showPicks = refreshingPicks()
     try {
       const res = await fetchWithRetry(`/api/desperation/board?token=${encodeURIComponent(token)}&week=${week}`, { signal: ac.signal, cache: 'no-store' })
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error ?? 'Failed to load')
@@ -84,7 +87,7 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
       setBoard(data)
       setPendingWeek(null)
       if (data.week.week_number === data.currentWeek || data.week.week_number === data.nextOpenWeek) {
-        setPicks(data.entries.find((e) => e.isMe)?.picks ?? {})
+        showPicks(data.entries.find((e) => e.isMe)?.picks ?? {})
       }
     } catch (e) {
       // Aborted: a newer load replaced this one and owns pendingWeek now
@@ -94,7 +97,7 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
     } finally {
       if (!opts.silent) setRefreshing(false)
     }
-  }, [token])
+  }, [token, refreshingPicks])
 
   // Polling: fast when games are live/imminent, slow otherwise, paused when hidden
   useEffect(() => {
@@ -120,41 +123,12 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
     fetchBoard(w)
   }
 
-  const onPick = async (gameId: string, sel: Selection | null) => {
-    const prev = picks
-    // optimistic
-    setPicks((p) => {
-      const next = { ...p }
-      if (sel === null) delete next[gameId]
-      else next[gameId] = sel
-      return next
-    })
-    setSaving((s) => new Set(s).add(gameId))
-    try {
-      const res = await fetch('/api/desperation/pick', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, gameId, selection: sel }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setPicks(prev)
-        if (data?.locked) {
-          toast.error('That game just locked.')
-          fetchBoard(viewWeek, { silent: true })
-        } else {
-          toast.error(data?.error ?? 'Could not save pick')
-        }
-        return
-      }
-      // null: saved, but the server couldn't read the week back. What's on screen is right.
-      if (data.picks) setPicks(data.picks)
-    } catch {
-      setPicks(prev)
-      toast.error('Network error — pick not saved')
-    } finally {
-      setSaving((s) => { const n = new Set(s); n.delete(gameId); return n })
-    }
+  function onPickFailed({ status, locked, error }: SaveFailure) {
+    if (locked) toast.error('That game just locked.')
+    else if (status) toast.error(error ?? 'Could not save pick')
+    else toast.error("Couldn't confirm that pick saved", { description: 'Check your connection, then check the pick.' })
+    // Locked, or no answer at all: the server knows better than the screen does
+    if (locked || !status) fetchBoard(viewWeek, { silent: true })
   }
 
   const saveName = async () => {
@@ -258,7 +232,7 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
             picks={isEditableWeek ? picks : (board.entries.find((e) => e.isMe)?.picks ?? {})}
             saving={saving}
             now={now}
-            onPick={onPick}
+            onPick={pick}
           />
         </TabsContent>
 

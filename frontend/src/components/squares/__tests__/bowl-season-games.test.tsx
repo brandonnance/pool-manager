@@ -138,18 +138,18 @@ describe('BowlSeasonGames: the commissioner list', () => {
     render(<BowlSeasonGames {...listProps} games={[finished, upcoming]} />)
 
     expect(screen.getByRole('switch', { name: /finished bowl: count this game/i })).toBeDisabled()
-    const lockedChoice = screen.getByRole('group', { name: /finished bowl: what this game pays/i })
+    const lockedChoice = screen.getByRole('group', { name: /finished bowl: which scores count/i })
     for (const button of within(lockedChoice).getAllByRole('button')) expect(button).toBeDisabled()
     expect(screen.getByText('Locked at kickoff')).toBeInTheDocument()
 
     expect(screen.getByRole('switch', { name: /upcoming bowl: count this game/i })).toBeEnabled()
-    const openChoice = screen.getByRole('group', { name: /upcoming bowl: what this game pays/i })
+    const openChoice = screen.getByRole('group', { name: /upcoming bowl: which scores count/i })
     for (const button of within(openChoice).getAllByRole('button')) expect(button).toBeEnabled()
   })
 
   it('starts every game on "Final only"', () => {
     render(<BowlSeasonGames {...listProps} games={[upcoming]} />)
-    const choice = screen.getByRole('group', { name: /upcoming bowl: what this game pays/i })
+    const choice = screen.getByRole('group', { name: /upcoming bowl: which scores count/i })
     expect(within(choice).getByRole('button', { name: 'Final only' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(choice).getByRole('button', { name: 'Final + half' })).toHaveAttribute('aria-pressed', 'false')
   })

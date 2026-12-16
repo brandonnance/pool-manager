@@ -43,6 +43,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { getOrgPermissions } from '@/lib/permissions'
 import { partitionArchived } from '@/lib/pools/archive'
+import { loadPoolTags } from '@/lib/pools/status-tags'
 
 /** Page props with dynamic route parameters */
 interface PageProps {
@@ -123,6 +124,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
 
   // Archived pools are shelved out of the default listing
   const { active: pools, archived: archivedPools } = partitionArchived(visiblePools)
+  const tags = await loadPoolTags(supabase, [...pools, ...archivedPools])
   const hasAnyPools = pools.length > 0 || archivedPools.length > 0
 
   // Get member count for the org
@@ -228,7 +230,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {pools.map((pool) => (
-              <OrgPoolCard key={pool.id} pool={pool} orgId={id} userId={user.id} isOrgAdmin={isOrgAdmin} />
+              <OrgPoolCard key={pool.id} pool={pool} orgId={id} userId={user.id} isOrgAdmin={isOrgAdmin} tag={tags.get(pool.id)} />
             ))}
           </div>
         )}
@@ -242,7 +244,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
             </div>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {archivedPools.map((pool) => (
-                <OrgPoolCard key={pool.id} pool={pool} orgId={id} userId={user.id} isOrgAdmin={isOrgAdmin} />
+                <OrgPoolCard key={pool.id} pool={pool} orgId={id} userId={user.id} isOrgAdmin={isOrgAdmin} tag={tags.get(pool.id)} />
               ))}
             </div>
           </div>

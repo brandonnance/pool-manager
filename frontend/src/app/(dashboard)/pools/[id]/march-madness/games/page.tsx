@@ -124,7 +124,7 @@ export default async function MarchMadnessGamesPage({ params }: PageProps) {
   // Get entries for override dialog
   const { data: entries } = await supabase
     .from('mm_entries')
-    .select('id, mm_pool_id, user_id, display_name, current_team_id, original_team_id, eliminated, eliminated_round, total_payout, assigned_region, assigned_seed')
+    .select('id, mm_pool_id, user_id, display_name, current_team_id, original_team_id, eliminated, eliminated_round, assigned_region, assigned_seed')
     .eq('mm_pool_id', mmPool.id)
 
   const teamById = new Map(poolTeams?.map(t => [t.id, t]) ?? [])

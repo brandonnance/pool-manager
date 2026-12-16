@@ -42,7 +42,6 @@ export interface MmEntry {
   eliminated: boolean
   eliminated_round: Round | null
   display_name: string | null
-  total_payout: number
   created_at: string
 }
 

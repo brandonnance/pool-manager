@@ -57,15 +57,14 @@ export function StandingsTable({
   poolTeams,
   currentUserId,
 }: StandingsTableProps) {
-  // Sort entries: alive first (sorted by payout desc), then eliminated (sorted by elimination round)
+  // Alive first, by name (nobody alive is ahead of anyone else), then the rest by how far they got
   const sortedEntries = [...entries].sort((a, b) => {
     // Alive entries first
     if (!a.eliminated && b.eliminated) return -1
     if (a.eliminated && !b.eliminated) return 1
 
-    // Among alive entries, sort by payout (desc)
     if (!a.eliminated && !b.eliminated) {
-      return b.total_payout - a.total_payout
+      return (a.display_name ?? '').localeCompare(b.display_name ?? '')
     }
 
     // Among eliminated entries, sort by elimination round (later = better)
@@ -88,7 +87,6 @@ export function StandingsTable({
             <TableHead>Current Team</TableHead>
             <TableHead>Original Team</TableHead>
             <TableHead className="text-center">Status</TableHead>
-            <TableHead className="text-right">Payout</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -162,21 +160,12 @@ export function StandingsTable({
                     )}
                   </div>
                 </TableCell>
-                <TableCell className="text-right">
-                  {entry.total_payout > 0 ? (
-                    <span className="font-semibold text-ledger">
-                      ${entry.total_payout.toFixed(2)}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">-</span>
-                  )}
-                </TableCell>
               </TableRow>
             )
           })}
           {sortedEntries.length === 0 && (
             <TableRow>
-              <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
+              <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
                 No entries yet
               </TableCell>
             </TableRow>

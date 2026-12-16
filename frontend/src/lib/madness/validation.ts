@@ -109,34 +109,6 @@ export function getNextRound(round: Round): Round | null {
 }
 
 /**
- * Validate that payout percentages sum to 100%
- */
-export function validatePayouts(payouts: {
-  sweet16_payout_pct: number
-  elite8_payout_pct: number
-  final4_payout_pct: number
-  runnerup_payout_pct: number
-  champion_payout_pct: number
-}): { valid: boolean; total: number; message: string } {
-  const total =
-    payouts.sweet16_payout_pct +
-    payouts.elite8_payout_pct +
-    payouts.final4_payout_pct +
-    payouts.runnerup_payout_pct +
-    payouts.champion_payout_pct
-
-  if (total !== 100) {
-    return {
-      valid: false,
-      total,
-      message: `Payouts sum to ${total}% (should be 100%)`,
-    }
-  }
-
-  return { valid: true, total, message: 'Valid' }
-}
-
-/**
  * Get first-round matchups based on seed (standard NCAA format)
  * Returns pairs of [higherSeed, lowerSeed] that play each other
  */

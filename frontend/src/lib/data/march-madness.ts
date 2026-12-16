@@ -24,7 +24,7 @@ export async function getMarchMadnessData(
         id: string; mm_pool_id: string; user_id: string | null;
         current_team_id: string | null; original_team_id: string | null;
         eliminated: boolean; eliminated_round: string | null;
-        display_name: string | null; total_payout: number
+        display_name: string | null
       }>,
       mmPoolTeamsData: [] as Array<{
         id: string; mm_pool_id: string; team_id: string; seed: number;

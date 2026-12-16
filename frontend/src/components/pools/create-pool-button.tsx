@@ -695,7 +695,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
                     <div>
                       <Label htmlFor="reverseScoring" className="text-sm font-normal">Reverse Scoring</Label>
                       <div className="text-xs text-muted-foreground">
-                        Pay both normal and reverse winners
+                        Count both normal and reverse winners
                       </div>
                     </div>
                     <Switch

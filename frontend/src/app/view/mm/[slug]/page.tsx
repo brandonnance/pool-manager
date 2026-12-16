@@ -121,7 +121,7 @@ export default async function PublicMarchMadnessPage({ params }: PageProps) {
   // Get entries (public data only)
   const { data: entriesData } = await supabase
     .from('mm_entries')
-    .select('id, mm_pool_id, user_id, current_team_id, original_team_id, eliminated, eliminated_round, display_name, total_payout, assigned_region, assigned_seed')
+    .select('id, mm_pool_id, user_id, current_team_id, original_team_id, eliminated, eliminated_round, display_name, assigned_region, assigned_seed')
     .eq('mm_pool_id', mmPool.id)
 
   // Get pool teams
@@ -142,7 +142,6 @@ export default async function PublicMarchMadnessPage({ params }: PageProps) {
 
   const entries: MmEntry[] = (entriesData ?? []).map(e => ({
     ...e,
-    total_payout: Number(e.total_payout) || 0,
     assigned_region: e.assigned_region ?? null,
     assigned_seed: e.assigned_seed ?? null,
   }))

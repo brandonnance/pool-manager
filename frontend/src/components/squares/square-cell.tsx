@@ -247,7 +247,7 @@ export function SquareCell({
         <span className="size-2 rounded-full bg-ink-muted/50" />
       ) : mobileInitials && isAssigned && participantName ? (
         <>
-          <span className={cn(textClasses, 'relative z-10 sm:hidden')}>
+          <span className={cn(textClasses, 'relative z-10 px-0 text-clip whitespace-nowrap max-[374px]:text-[10px] sm:hidden')}>
             {getInitials(participantName)}
           </span>
           <span className={cn(textClasses, 'relative z-10 hidden sm:inline')}>

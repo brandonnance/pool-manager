@@ -249,7 +249,7 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
                 <li>All pools in this organization</li>
                 <li>All pool memberships and entries</li>
                 <li>All picks, scores, and game data</li>
-                <li>All squares and payouts</li>
+                <li>All squares and winners</li>
                 <li>All join links and audit history</li>
                 <li>All org memberships</li>
               </ul>

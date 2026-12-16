@@ -491,7 +491,7 @@ export function AssignNameDialog({
             <div className="space-y-0.5">
               <Label htmlFor="verified">Verified</Label>
               <p className="text-xs text-muted-foreground">
-                Mark as verified once payment is received
+                Your own mark. Only commissioners see it.
               </p>
             </div>
             <Switch

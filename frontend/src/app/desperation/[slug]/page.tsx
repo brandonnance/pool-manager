@@ -77,7 +77,7 @@ export default async function DesperationLandingPage({ params }: PageProps) {
               <span className="numeral w-6 shrink-0 text-3xl text-ink">2</span>
               <p className="text-ink">
                 <span className="font-bold">Every pick has to win.</span>{' '}
-                <span className="text-ink-muted">Miss one and the week scores zero. Hit them all and it pays big: 3 for 3 is 6 points, 5 for 5 is 15, 10 for 10 is 55.</span>
+                <span className="text-ink-muted">Miss one and the week scores zero. Hit them all and it adds up fast: 3 for 3 is 6 points, 5 for 5 is 15, 10 for 10 is 55.</span>
               </p>
             </li>
             <li className="flex gap-4 py-3">
