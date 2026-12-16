@@ -3,6 +3,8 @@
  * Mirrors nd_* tables but trimmed to what the app logic needs.
  */
 
+import type { SeasonFinish } from './playoff'
+
 export type GameStatus = 'scheduled' | 'in_progress' | 'final' | 'postponed' | 'canceled'
 export type Winner = 'home' | 'away' | 'tie'
 export type Selection = 'home' | 'away'
@@ -104,7 +106,7 @@ export interface BoardEntry {
   picks: Record<string, Selection>
   /** null when hidden (before week lock, not me) */
   score: WeekScore | null
-  /** Sum of finalized weeks only */
+  /** Sum of finalized season weeks only (never the playoff week) */
   seasonPoints: number
   /** Every week up to and including the current one, oldest first. Gated per week like `score`. */
   weekly: WeekCell[]
@@ -116,6 +118,12 @@ export interface Board {
   /** True once the week is locked: everyone's picks, counts, and scores are visible */
   countsVisible: boolean
   entries: BoardEntry[]
+  /** Last week that counts toward the season (17) */
+  seasonWeek: number
+  /** The week after it, played from zero by the top of the season (18) */
+  playoffWeek: number
+  /** Champion and playoff. null until the last season week is final. */
+  finish: SeasonFinish | null
 }
 
 /** What GET /api/desperation/board returns. */

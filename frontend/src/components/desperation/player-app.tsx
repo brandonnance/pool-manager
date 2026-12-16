@@ -14,6 +14,7 @@ import { PicksPanel } from './picks-panel'
 import { BoardPanel } from './board-panel'
 import { StandingsPanel } from './standings-panel'
 import { WeekNav } from './week-nav'
+import { PlayoffNote } from './playoff-note'
 import { usePicks, type SaveFailure } from './use-picks'
 
 interface Props {
@@ -226,6 +227,7 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
               Week {board.week.week_number} is open early. Week {board.currentWeek} is still being played on the Board tab.
             </p>
           )}
+          <PlayoffNote board={board} />
           <PicksPanel
             week={board.week}
             games={board.games}

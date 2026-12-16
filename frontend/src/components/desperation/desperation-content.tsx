@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link2, Copy, Check, ExternalLink } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import type { NdWeek, NdGame } from '@/lib/desperation/types'
 import type { NdDashboardEntry } from '@/lib/data/desperation'
 import type { Database } from '@/types/database'
@@ -11,7 +12,9 @@ import { NdScheduleCard } from './nd-schedule-card'
 import { NdEntriesCard } from './nd-entries-card'
 import { NdMyEntryCard } from './nd-my-entry-card'
 import { NdJoinSettings } from './nd-join-settings'
-import { rankByPoints } from '@/lib/desperation/scoring'
+import { playoffLine } from './playoff-standings'
+import { rankByPoints, type StandingRow } from '@/lib/desperation/scoring'
+import type { SeasonFinish } from '@/lib/desperation/playoff'
 
 type NdPoolRow = Database['public']['Tables']['nd_pools']['Row']
 
@@ -22,6 +25,8 @@ interface Props {
   currentGames: NdGame[]
   entries: NdDashboardEntry[]
   seasonTotals: Record<string, number>
+  /** Champion and playoff. null until the last season week is final. */
+  finish: SeasonFinish | null
   isCommissioner: boolean
   /** pools.status — joining only works while 'open' */
   poolStatus: string
@@ -31,7 +36,7 @@ interface Props {
   appOrigin: string
 }
 
-export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, entries, seasonTotals, isCommissioner, poolStatus, viewerEmail, appOrigin }: Props) {
+export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, entries, seasonTotals, finish, isCommissioner, poolStatus, viewerEmail, appOrigin }: Props) {
   const [copied, setCopied] = useState(false)
   const mine = viewerEmail ? entries.find((e) => e.email === viewerEmail.toLowerCase()) ?? null : null
 
@@ -99,35 +104,73 @@ export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, e
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Standings</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {standings.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No entries yet.</p>
-            ) : (
-              <ol className="divide-y text-sm">
-                {standings.slice(0, 15).map((r) => {
-                  const e = byId.get(r.entryId)!
-                  return (
-                    <li key={r.entryId} className="flex items-center justify-between py-1.5">
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="w-6 shrink-0 tabular-nums text-muted-foreground">{r.tied ? `T${r.rank}` : r.rank}</span>
-                        <span className="truncate">{e.display_name ?? e.email.split('@')[0]}</span>
-                      </span>
-                      <span className="font-semibold tabular-nums">{r.points}</span>
-                    </li>
-                  )
-                })}
-              </ol>
-            )}
-            {standings.length > 15 && (
-              <p className="mt-2 text-xs text-muted-foreground">Showing top 15 of {standings.length}.</p>
-            )}
-          </CardContent>
-        </Card>
+        {finish && (
+          <StandingsCard
+            title={`Week ${ndPool.playoff_week} playoff`}
+            note={playoffLine(finish, ndPool.grand_prize_week, ndPool.playoff_week)}
+            rows={finish.result?.rows ?? finish.playoffIds.map((entryId) => ({ entryId }))}
+            byId={byId}
+            mark={{ ids: finish.result?.winnerIds ?? [], label: 'Winner' }}
+          />
+        )}
+        <StandingsCard
+          title={finish ? 'Final season standings' : 'Standings'}
+          note={finish ? `Weeks 1 to ${ndPool.grand_prize_week}` : undefined}
+          rows={standings}
+          limit={15}
+          byId={byId}
+          mark={{ ids: finish?.championIds ?? [], label: 'Champion' }}
+        />
       </div>
     </div>
+  )
+}
+
+interface StandingsCardProps {
+  title: string
+  note?: string
+  /** Without a rank the row is a name only: the playoff before its last game ends */
+  rows: Array<{ entryId: string } & Partial<StandingRow>>
+  limit?: number
+  byId: Map<string, NdDashboardEntry>
+  mark: { ids: string[]; label: string }
+}
+
+function StandingsCard({ title, note, rows, limit = Infinity, byId, mark }: StandingsCardProps) {
+  return (
+    <section aria-label={title}>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{title}</CardTitle>
+          {note && <p className="text-xs text-muted-foreground">{note}</p>}
+        </CardHeader>
+        <CardContent>
+          {rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No entries yet.</p>
+          ) : (
+            <ol className="divide-y text-sm">
+              {rows.slice(0, limit).map((r) => {
+                const e = byId.get(r.entryId)!
+                return (
+                  <li key={r.entryId} className="flex items-center justify-between gap-2 py-1.5">
+                    <span className="flex min-w-0 items-center gap-2">
+                      {r.rank !== undefined && (
+                        <span className="w-6 shrink-0 tabular-nums text-muted-foreground">{r.tied ? `T${r.rank}` : r.rank}</span>
+                      )}
+                      <span className="truncate">{e.display_name ?? e.email.split('@')[0]}</span>
+                      {mark.ids.includes(r.entryId) && <Badge>{mark.label}</Badge>}
+                    </span>
+                    {r.points !== undefined && <span className="font-semibold tabular-nums">{r.points}</span>}
+                  </li>
+                )
+              })}
+            </ol>
+          )}
+          {rows.length > limit && (
+            <p className="mt-2 text-xs text-muted-foreground">Showing top {limit} of {rows.length}.</p>
+          )}
+        </CardContent>
+      </Card>
+    </section>
   )
 }

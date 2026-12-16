@@ -24,6 +24,9 @@ function payload(w: NdWeek): BoardPayload {
     nextOpenWeek: null,
     weeks: [1, 2, 3, 4, 5, 6, 7].map((n) => ({ week_number: n, status: n === 7 ? 'open' : 'final', lock_at: '2026-10-25T17:00:00Z' })),
     serverNow: '2026-10-20T17:14:00Z',
+    seasonWeek: 17,
+    playoffWeek: 18,
+    finish: null,
   }
 }
 

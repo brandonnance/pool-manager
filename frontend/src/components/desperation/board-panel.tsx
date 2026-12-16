@@ -5,7 +5,7 @@ import { EyeOff, Skull, Trophy, Activity } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { entryWeekState, summarizeWeekScore } from '@/lib/desperation/scoring'
-import type { BoardPayload, NdGame, Selection } from '@/lib/desperation/types'
+import type { BoardEntry, BoardPayload, NdGame, Selection } from '@/lib/desperation/types'
 import { fmtLockCT } from './format'
 import { WeekNav } from './week-nav'
 import { WeekScoreLine } from './week-score-line'
@@ -43,9 +43,11 @@ function StateBadge({ state }: { state: ReturnType<typeof entryWeekState> }) {
  * picks and a score; every other row is name-only. After the lock, everyone's
  * picks (with live/won/lost coloring) and X/Y · max lines are shown, sorted
  * alive-by-max first, busted last.
+ *
+ * Playoff week: the playoff players come first, then everyone playing for fun.
  */
 export function BoardPanel({ board, viewWeek, onChangeWeek }: Props) {
-  const { week, games, entries, countsVisible } = board
+  const { week, games, entries, countsVisible, playoffWeek, finish } = board
 
   const sorted = useMemo(() => {
     const rows = [...entries]
@@ -66,6 +68,15 @@ export function BoardPanel({ board, viewWeek, onChangeWeek }: Props) {
     return rows
   }, [entries, countsVisible])
 
+  const inPlayoff = new Set(week.week_number === playoffWeek ? finish?.playoffIds : [])
+  const groups =
+    inPlayoff.size > 0
+      ? [
+          { title: `Week ${playoffWeek} playoff`, rows: sorted.filter((e) => inPlayoff.has(e.id)) },
+          { title: 'Playing for fun', rows: sorted.filter((e) => !inPlayoff.has(e.id)) },
+        ].filter((g) => g.rows.length > 0)
+      : null
+
   return (
     <div className="space-y-3">
       <WeekNav board={board} viewWeek={viewWeek} onChangeWeek={onChangeWeek} />
@@ -80,50 +91,65 @@ export function BoardPanel({ board, viewWeek, onChangeWeek }: Props) {
         </div>
       )}
 
-      <ul className="grid gap-2 md:grid-cols-2">
-        {sorted.map((e) => {
-          const state = e.score ? entryWeekState(e.score) : null
-          // Server already gated e.picks: own picks always, others' only once the week is locked
-          const revealed = games
-            .map((g) => ({ g, sel: e.picks[g.id] }))
-            .filter((x): x is { g: NdGame; sel: Selection } => !!x.sel)
-          return (
-            <li key={e.id} className={cn('rounded-md border bg-paper p-3 shadow-sheet', e.isMe ? 'border-ink' : 'border-rule')}>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={cn('font-semibold', e.isMe && 'font-bold')}>
-                  {e.isMe ? <span className="hl">{e.name} (you)</span> : e.name}
-                </span>
-                {state && <StateBadge state={state} />}
-                {e.score && <WeekScoreLine score={e.score} className="ml-auto text-sm" />}
-              </div>
-              {revealed.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {revealed.map(({ g, sel }) => {
-                    const o = pickOutcome(g, sel)
-                    const abbr = sel === 'home' ? g.home_abbr : g.away_abbr
-                    return (
-                      <span
-                        key={g.id}
-                        className={cn(
-                          'rounded-sm border px-2 py-0.5 text-xs font-bold tabular-nums',
-                          o === 'won' && 'border-ledger bg-hl-green text-ink',
-                          o === 'lost' && 'border-stamp/60 bg-paper text-stamp line-through',
-                          o === 'tie' && 'border-rule bg-paper-shade text-ink-muted line-through',
-                          o === 'live' && 'border-ink bg-hl-orange text-ink',
-                          o === 'pending' && 'border-rule text-ink'
-                        )}
-                        title={`${g.away_abbr} @ ${g.home_abbr}`}
-                      >
-                        {abbr}
-                      </span>
-                    )
-                  })}
-                </div>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+      {groups ? (
+        groups.map((g) => (
+          <section key={g.title} aria-label={g.title} className="space-y-2 pt-2">
+            <h2 className="font-display text-2xl leading-none">{g.title}</h2>
+            <EntryCards entries={g.rows} games={games} />
+          </section>
+        ))
+      ) : (
+        <EntryCards entries={sorted} games={games} />
+      )}
     </div>
+  )
+}
+
+function EntryCards({ entries, games }: { entries: BoardEntry[]; games: NdGame[] }) {
+  return (
+    <ul className="grid gap-2 md:grid-cols-2">
+      {entries.map((e) => {
+        const state = e.score ? entryWeekState(e.score) : null
+        // Server already gated e.picks: own picks always, others' only once the week is locked
+        const revealed = games
+          .map((g) => ({ g, sel: e.picks[g.id] }))
+          .filter((x): x is { g: NdGame; sel: Selection } => !!x.sel)
+        return (
+          <li key={e.id} className={cn('rounded-md border bg-paper p-3 shadow-sheet', e.isMe ? 'border-ink' : 'border-rule')}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={cn('font-semibold', e.isMe && 'font-bold')}>
+                {e.isMe ? <span className="hl">{e.name} (you)</span> : e.name}
+              </span>
+              {state && <StateBadge state={state} />}
+              {e.score && <WeekScoreLine score={e.score} className="ml-auto text-sm" />}
+            </div>
+            {revealed.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {revealed.map(({ g, sel }) => {
+                  const o = pickOutcome(g, sel)
+                  const abbr = sel === 'home' ? g.home_abbr : g.away_abbr
+                  return (
+                    <span
+                      key={g.id}
+                      className={cn(
+                        'rounded-sm border px-2 py-0.5 text-xs font-bold tabular-nums',
+                        o === 'won' && 'border-ledger bg-hl-green text-ink',
+                        o === 'lost' && 'border-stamp/60 bg-paper text-stamp line-through',
+                        o === 'tie' && 'border-rule bg-paper-shade text-ink-muted line-through',
+                        o === 'live' && 'border-ink bg-hl-orange text-ink',
+                        o === 'pending' && 'border-rule text-ink'
+                      )}
+                      title={`${g.away_abbr} @ ${g.home_abbr}`}
+                    >
+                      {abbr}
+                    </span>
+                  )
+                })}
+              </div>
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }

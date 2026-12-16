@@ -3,11 +3,13 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { rankByPoints } from '@/lib/desperation/scoring'
 import type { BoardPayload, BoardEntry } from '@/lib/desperation/types'
 import { fmtLockCT } from './format'
 import type { WeekResult } from '@/lib/desperation/types'
 import { WeekStrip, CELL_STYLES } from './week-strip'
+import { PlayoffStandings } from './playoff-standings'
 
 interface Props {
   board: BoardPayload
@@ -18,14 +20,18 @@ interface Props {
  * strip of every week played so far — dots on phones, point pills on wider
  * screens — and expands to a week-by-week X/Y · points list. Your own row
  * starts open. Other players' current week stays hidden until the Sunday lock.
+ *
+ * Once the last season week (17) is final the season list stops there, marks the
+ * champion, and the Week 18 playoff list goes above it.
  */
 export function StandingsPanel({ board }: Props) {
-  const { entries, currentWeek, weeks } = board
+  const { entries, currentWeek, weeks, seasonWeek, playoffWeek, finish } = board
   const ranked = useMemo(() => {
     const rows = rankByPoints(entries.map((e) => ({ entryId: e.id, points: e.seasonPoints })))
-    const byId = new Map(entries.map((e) => [e.id, e]))
+    // The playoff week is not part of the season, so its result is never in a season row
+    const byId = new Map(entries.map((e) => [e.id, { ...e, weekly: e.weekly.filter((c) => c.week_number <= seasonWeek) }]))
     return rows.map((r) => ({ ...r, entry: byId.get(r.entryId)! }))
-  }, [entries])
+  }, [entries, seasonWeek])
 
   const me = entries.find((e) => e.isMe)
   const [open, setOpen] = useState<Set<string>>(() => new Set(me ? [me.id] : []))
@@ -41,16 +47,16 @@ export function StandingsPanel({ board }: Props) {
   const currentDone = current?.status === 'final'
   const hiddenTitle = current ? `Hidden until ${fmtLockCT(current.lock_at)}` : 'Hidden until the week locks'
 
-  // rank | player | strip | season   (phones: strip drops under the player name)
-  const grid = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1fr)_auto_3.5rem] items-center gap-x-2 sm:gap-x-3'
+  // rank | player | strip | season   (under lg the strip drops below the player name: 17 weeks leave no room beside it)
+  const grid = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] lg:grid-cols-[2rem_minmax(0,1fr)_auto_3.5rem] items-center gap-x-2 sm:gap-x-3'
 
-  return (
-    <div className="space-y-3">
+  const season = (
+    <>
       <div className="overflow-hidden rounded-md border border-rule bg-paper shadow-sheet">
         <div className={cn(grid, 'border-b border-rule bg-paper-shade px-2 py-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted sm:px-3')}>
           <span>#</span>
           <span>Player</span>
-          <span className="hidden md:block">Weeks</span>
+          <span className="hidden lg:block">Weeks</span>
           <span className="text-right">Season</span>
         </div>
 
@@ -66,6 +72,7 @@ export function StandingsPanel({ board }: Props) {
                   entry={r.entry}
                   rank={r.tied ? `T${r.rank}` : String(r.rank)}
                   seasonPoints={r.points}
+                  champion={!!finish?.championIds.includes(r.entryId)}
                   isOpen={isOpen}
                   onToggle={() => toggle(r.entryId)}
                   grid={grid}
@@ -80,11 +87,29 @@ export function StandingsPanel({ board }: Props) {
       <Legend />
 
       <p className="text-xs text-ink-muted">
-        {currentWeek !== null && !currentDone
-          ? `Week ${currentWeek} points join the Season total when the week's last game ends.`
-          : 'Season counts every finished week.'}{' '}
+        {finish
+          ? `The season is over. Week ${playoffWeek} points count only in the playoff.`
+          : currentWeek !== null && currentWeek > seasonWeek
+            ? `The season is Weeks 1 to ${seasonWeek}. The Week ${playoffWeek} playoff is set when Week ${seasonWeek}'s last game ends.`
+            : currentWeek !== null && !currentDone
+              ? `Week ${currentWeek} points join the Season total when the week's last game ends.`
+              : 'Season counts every finished week.'}{' '}
         Ties share a rank. There are no tiebreakers.
       </p>
+    </>
+  )
+
+  if (!finish) return <div className="space-y-3">{season}</div>
+  return (
+    <div className="space-y-8">
+      <PlayoffStandings board={board} finish={finish} />
+      <section aria-labelledby="season-standings" className="space-y-3">
+        <div>
+          <h2 id="season-standings" className="font-display text-2xl leading-none">Final season standings</h2>
+          <p className="mt-1 text-sm text-ink-muted">Weeks 1 to {seasonWeek}</p>
+        </div>
+        {season}
+      </section>
     </div>
   )
 }
@@ -93,13 +118,14 @@ interface RowProps {
   entry: BoardEntry
   rank: string
   seasonPoints: number
+  champion: boolean
   isOpen: boolean
   onToggle: () => void
   grid: string
   hiddenTitle: string
 }
 
-function StandingsRow({ entry, rank, seasonPoints, isOpen, onToggle, grid, hiddenTitle }: RowProps) {
+function StandingsRow({ entry, rank, seasonPoints, champion, isOpen, onToggle, grid, hiddenTitle }: RowProps) {
   const detailId = `week-detail-${entry.id}`
   return (
     <li className={cn(isOpen && 'bg-paper-shade')}>
@@ -122,12 +148,16 @@ function StandingsRow({ entry, rank, seasonPoints, isOpen, onToggle, grid, hidde
           )}
         >
           <ChevronRight className={cn('size-3.5 shrink-0 text-ink-muted transition-transform duration-150', isOpen && 'rotate-90')} aria-hidden="true" />
-          <span className={cn('truncate', entry.isMe && 'hl')}>{entry.name}{entry.isMe && ' (you)'}</span>
+          {/* Beside the week pills the name needs the whole line, so there the tag goes under it */}
+          <span className="flex min-w-0 items-center gap-2 lg:flex-col lg:items-stretch lg:gap-0.5">
+            <span className={cn('min-w-0 truncate', entry.isMe && 'hl')}>{entry.name}{entry.isMe && ' (you)'}</span>
+            {champion && <Badge className="lg:self-start">Champion</Badge>}
+          </span>
         </button>
 
-        <span className="numeral text-right text-2xl md:col-start-4">{seasonPoints}</span>
+        <span className="numeral text-right text-2xl lg:col-start-4">{seasonPoints}</span>
 
-        <WeekStrip cells={entry.weekly} className="col-start-2 row-start-2 mt-1.5 md:col-start-3 md:row-start-1 md:mt-0" />
+        <WeekStrip cells={entry.weekly} className="col-start-2 row-start-2 mt-1.5 lg:col-start-3 lg:row-start-1 lg:mt-0" />
       </div>
 
       {isOpen && (

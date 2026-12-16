@@ -175,13 +175,21 @@ describe('summarizeWeekScore (X/Y · points)', () => {
 describe('sumSeasonPoints', () => {
   it('adds finalized weeks only — an early-finished entry does not leak into Season midweek', () => {
     const totals = sumSeasonPoints([
-      { entry_id: 'a', points: 15, finalized: true },
-      { entry_id: 'a', points: 1, finalized: false }, // picked only the Wednesday game; week not over
-      { entry_id: 'b', points: 6, finalized: true },
-      { entry_id: 'b', points: 0, finalized: true },
-    ])
+      { entry_id: 'a', week_number: 1, points: 15, finalized: true },
+      { entry_id: 'a', week_number: 2, points: 1, finalized: false }, // picked only the Wednesday game; week not over
+      { entry_id: 'b', week_number: 1, points: 6, finalized: true },
+      { entry_id: 'b', week_number: 2, points: 0, finalized: true },
+    ], 17)
     expect(totals.get('a')).toBe(15)
     expect(totals.get('b')).toBe(6)
     expect(totals.has('c')).toBe(false)
+  })
+
+  it('stops at the last season week: the playoff week is never added', () => {
+    const totals = sumSeasonPoints([
+      { entry_id: 'a', week_number: 17, points: 10, finalized: true },
+      { entry_id: 'a', week_number: 18, points: 136, finalized: true },
+    ], 17)
+    expect(totals.get('a')).toBe(10)
   })
 })

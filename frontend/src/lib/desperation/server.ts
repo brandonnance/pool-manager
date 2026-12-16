@@ -14,6 +14,7 @@ import { mapEspnEvent, computeWeekLockAt, pickCurrentWeek, joinWeekFor } from '.
 import type { JoinClosedReason } from './join'
 export { pickCurrentWeek }
 import { scoreWeek, isTerminal, sumSeasonPoints } from './scoring'
+import { seasonFinish } from './playoff'
 import { isWeekLocked } from './visibility'
 import { readAll } from './read'
 import { stripWeeks, weekCellsForEntry, type StoredWeekScore } from './history'
@@ -322,6 +323,21 @@ export async function getFreshWeekGames(admin: Admin, week: NdWeek): Promise<NdG
   return getWeekGames(admin, week.season_year, week.week_number)
 }
 
+/**
+ * The season's weeks, with any earlier week left unfinished brought up to date from ESPN first.
+ * Scores are only refreshed on a visit, and a visit refreshes the current week: when nobody looked
+ * between the last game's end and the next week becoming current, nothing else would ever finish it.
+ * The season total, the champion and the playoff all wait for that.
+ */
+export async function getFreshWeeks(admin: Admin, seasonYear: number): Promise<NdWeek[]> {
+  const weeks = await getWeeks(admin, seasonYear)
+  const current = pickCurrentWeek(weeks)
+  const unfinished = weeks.filter((w) => current && w.week_number < current.week_number && w.status !== 'final')
+  if (unfinished.length === 0) return weeks
+  await Promise.allSettled(unfinished.map((w) => getFreshWeekGames(admin, w)))
+  return getWeeks(admin, seasonYear)
+}
+
 /** Bring the week's status and its first and last kickoff in line with its games. Never moves the lock. */
 async function refreshWeekStatus(admin: Admin, seasonYear: number, week: number) {
   const games = await getWeekGames(admin, seasonYear, week)
@@ -447,7 +463,7 @@ export async function buildBoard(
 
   const picks = await readPicks(admin, games.map((g) => g.id), entryIds)
 
-  // Stored week scores: season total (finalized weeks only, see sumSeasonPoints)
+  // Stored week scores: season total and finish (finalized weeks only, see sumSeasonPoints)
   // and the finished-week cells of each player's strip. One row per player per week:
   // 56 players pass 1,000 rows in Week 18.
   const scoreRows: StoredWeekScore[] = entryIds.length
@@ -462,7 +478,8 @@ export async function buildBoard(
           .range(from, to)
       )
     : []
-  const seasonTotals = sumSeasonPoints(scoreRows)
+  const { grand_prize_week: seasonWeek, playoff_week: playoffWeek } = ctx.ndPool
+  const seasonTotals = sumSeasonPoints(scoreRows, seasonWeek)
   const storedByEntry = new Map<string, Map<number, StoredWeekScore>>()
   for (const r of scoreRows) {
     const m = storedByEntry.get(r.entry_id) ?? new Map<number, StoredWeekScore>()
@@ -529,5 +546,13 @@ export async function buildBoard(
     }
   })
 
-  return { week, games, countsVisible: weekVisible, entries: boardEntries }
+  return {
+    week,
+    games,
+    countsVisible: weekVisible,
+    entries: boardEntries,
+    seasonWeek,
+    playoffWeek,
+    finish: seasonFinish({ seasonWeek, playoffWeek, weeks, entryIds, scores: scoreRows }),
+  }
 }

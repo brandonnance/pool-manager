@@ -504,6 +504,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
           currentGames={ndResult.ndCurrentGames}
           entries={ndResult.ndEntries}
           seasonTotals={ndResult.ndSeasonTotals}
+          finish={ndResult.ndFinish}
           isCommissioner={isCommissioner}
           poolStatus={pool.status}
           viewerEmail={user?.email ?? null}

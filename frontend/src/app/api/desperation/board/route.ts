@@ -12,7 +12,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { nextOpenWeek } from '@/lib/desperation/schedule'
 import {
   getEntryByToken,
-  getWeeks,
+  getFreshWeeks,
   pickCurrentWeek,
   getFreshWeekGames,
   buildBoard,
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const ctx = await getEntryByToken(admin, token)
     if (!ctx) return NextResponse.json({ error: 'Invalid or inactive link' }, { status: 401 })
 
-    const weeks = await getWeeks(admin, ctx.ndPool.season_year)
+    const weeks = await getFreshWeeks(admin, ctx.ndPool.season_year)
     const current = pickCurrentWeek(weeks)
     const next = nextOpenWeek(weeks, current)
     const week = weekParam ? weeks.find((w) => w.week_number === Number(weekParam)) ?? current : current

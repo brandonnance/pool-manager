@@ -32,7 +32,7 @@ export const CELL_STYLES: Record<EntryWeekState | 'hidden', string> = {
 }
 
 /** Shared sizing: a dot on phones, a labeled pill from `md` up. */
-export const CELL_SIZE = 'inline-flex shrink-0 items-center justify-center rounded-[2px] size-3.5 md:h-6 md:w-8 md:rounded-sm'
+export const CELL_SIZE = 'inline-flex shrink-0 items-center justify-center rounded-[2px] size-3.5 md:h-6 md:w-8 md:rounded-sm lg:w-7'
 
 /**
  * One cell per played week, oldest first. Green perfect, red busted, orange still
@@ -42,7 +42,7 @@ export const CELL_SIZE = 'inline-flex shrink-0 items-center justify-center round
 export function WeekStrip({ cells, className }: Props) {
   if (cells.length === 0) return null
   return (
-    <div className={cn('flex flex-wrap items-center gap-[3px] md:gap-1', className)}>
+    <div className={cn('flex flex-wrap items-center gap-[3px] md:gap-1 lg:gap-0.5', className)}>
       {cells.map((cell) => {
         const label = describeCell(cell)
         const key: EntryWeekState | 'hidden' = cell.result ? cell.result.state : 'hidden'

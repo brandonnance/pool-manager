@@ -120,13 +120,17 @@ export function summarizeWeekScore(score: WeekScore): WeekScoreSummary {
  * Season total = sum of FINALIZED weeks only. A week's points join the season
  * when its last game ends, never before — even for an entry whose own picks
  * are all decided (that would leak their result before the Sunday lock).
+ *
+ * `lastSeasonWeek` is nd_pools.grand_prize_week (17): the playoff week after it
+ * starts from zero and is never added (§14, §15).
  */
-export function sumSeasonPoints<T extends { entry_id: string; points: number; finalized: boolean }>(
-  rows: T[]
+export function sumSeasonPoints<T extends { entry_id: string; week_number: number; points: number; finalized: boolean }>(
+  rows: T[],
+  lastSeasonWeek: number
 ): Map<string, number> {
   const totals = new Map<string, number>()
   for (const r of rows) {
-    if (!r.finalized) continue
+    if (!r.finalized || r.week_number > lastSeasonWeek) continue
     totals.set(r.entry_id, (totals.get(r.entry_id) ?? 0) + r.points)
   }
   return totals

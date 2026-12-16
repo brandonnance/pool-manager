@@ -99,7 +99,8 @@ total once every picked game is done. The viewer sees their own line at all time
 lines appear at the Sunday-noon lock. Nothing shows "points earned so far" — in
 all-or-nothing scoring that number is meaningless midweek.
 
-Season score = sum of **finalized** weeks only (`nd_week_scores.finalized = true`, set when
+Season score = sum of **finalized** weeks 1 to 17 only; Week 18 is its own playoff, see
+`docs/superpowers/specs/2026-12-16-desperation-week-18-design.md` (`nd_week_scores.finalized = true`, set when
 the week's last game ends). An entry whose own picks are all decided early does NOT get
 credited until the week finalizes — that would leak their result before the lock.
 No tiebreakers anywhere (Rules 13, 16, 17).

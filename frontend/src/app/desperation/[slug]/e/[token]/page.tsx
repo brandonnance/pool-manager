@@ -18,7 +18,7 @@ import { nextOpenWeek } from '@/lib/desperation/schedule'
 import {
   getEntryByToken,
   isDisabledEntry,
-  getWeeks,
+  getFreshWeeks,
   pickCurrentWeek,
   getFreshWeekGames,
   buildBoard,
@@ -98,7 +98,7 @@ export default async function DesperationPlayerPage({ params }: PageProps) {
   if (ctx.ndPool.public_slug !== slug) notFound()
 
   const [weeks, adminHref] = await Promise.all([
-    getWeeks(admin, ctx.ndPool.season_year),
+    getFreshWeeks(admin, ctx.ndPool.season_year),
     commissionerBackLink(ctx.pool),
   ])
   const current = pickCurrentWeek(weeks)

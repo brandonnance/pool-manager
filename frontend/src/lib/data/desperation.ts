@@ -3,6 +3,7 @@ import type { Database } from '@/types/database'
 import type { NdWeek, NdGame } from '@/lib/desperation/types'
 import { pickCurrentWeek } from '@/lib/desperation/schedule'
 import { sumSeasonPoints } from '@/lib/desperation/scoring'
+import { seasonFinish, type SeasonFinish } from '@/lib/desperation/playoff'
 import { readAll } from '@/lib/desperation/read'
 import { entryUrl } from '@/lib/desperation/emails'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -60,6 +61,7 @@ export async function getDesperationData(
       ndCurrentGames: [] as NdGame[],
       ndEntries: [] as NdDashboardEntry[],
       ndSeasonTotals: {} as Record<string, number>,
+      ndFinish: null as SeasonFinish | null,
     }
   }
 
@@ -102,12 +104,12 @@ export async function getDesperationData(
         .order('kickoff_at')
     : { data: [] }
 
-  // Season total = finalized weeks only, same rule as the player board
+  // Finalized weeks only: season totals and the finish follow the same rules as the player board
   const scores = admin && ndEntries.length
     ? await readAll((from, to) =>
         admin
           .from('nd_week_scores')
-          .select('entry_id, points, finalized', { count: 'exact' })
+          .select('entry_id, week_number, points, finalized', { count: 'exact' })
           .in('entry_id', ndEntries.map((e) => e.id))
           .eq('season_year', ndPool.season_year)
           .eq('finalized', true)
@@ -117,7 +119,12 @@ export async function getDesperationData(
       )
     : []
 
-  const ndSeasonTotals: Record<string, number> = Object.fromEntries(sumSeasonPoints(scores))
+  const { grand_prize_week: seasonWeek, playoff_week: playoffWeek } = ndPool
+  const ndSeasonTotals: Record<string, number> = Object.fromEntries(sumSeasonPoints(scores, seasonWeek))
+  // Commissioner only: without players there is nothing to decide
+  const ndFinish = admin
+    ? seasonFinish({ seasonWeek, playoffWeek, weeks: ndWeeks, entryIds: ndEntries.filter((e) => e.active).map((e) => e.id), scores })
+    : null
 
   return {
     ndPoolData: ndPool,
@@ -126,5 +133,6 @@ export async function getDesperationData(
     ndCurrentGames: (gamesRaw ?? []) as NdGame[],
     ndEntries,
     ndSeasonTotals,
+    ndFinish,
   }
 }

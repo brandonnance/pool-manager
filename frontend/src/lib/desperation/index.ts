@@ -16,6 +16,7 @@ export {
   type StandingRow,
   type WeekScoreSummary,
 } from './scoring'
+export { seasonFinish, PLAYOFF_PLACES, type SeasonFinish } from './playoff'
 export {
   gameLockAt,
   canEditPick,

@@ -167,7 +167,7 @@ export function ndScore(entry: string, week: number, points: number, over: Row =
 }
 
 export const POOLS: Record<string, Row[]> = {
-  nd_pools: [{ id: 'nd1', pool_id: 'p1', season_year: SEASON, public_slug: 'desperation' }],
+  nd_pools: [{ id: 'nd1', pool_id: 'p1', season_year: SEASON, public_slug: 'desperation', grand_prize_week: 17, playoff_week: 18 }],
   pools: [{ id: 'p1', name: 'Desperation', status: 'open', org_id: 'o1' }],
 }
 

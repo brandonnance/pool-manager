@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { getDesperationData } from '@/lib/data/desperation'
-import { buildBoard, recomputeWeekScores, shouldLazySync, syncScoresWeek, type EntryContext } from '../server'
+import { buildBoard, getFreshWeeks, recomputeWeekScores, shouldLazySync, syncScoresWeek, type EntryContext } from '../server'
 import type { NdGame, NdWeek } from '../types'
 import { POOLS, SEASON, espnEvent, espnReply, memoryAdmin, ndEntry, ndGame, ndPick, ndScore, ndWeek, pad, type Row } from './memory-admin'
 
@@ -137,6 +137,42 @@ describe('keeping kickoff times fresh', () => {
   })
 })
 
+describe('a week nobody was watching when it ended', () => {
+  // Week 17's last game ended overnight with no visit, so its final score was never stored; Week 18 is current now
+  const last = ndGame('g17', 17, { status: 'in_progress', kickoff_at: '2026-10-27T00:15:00.000Z' })
+  const world = (over: Record<string, Row[]> = {}) => memoryAdmin({
+    ...POOLS,
+    nd_weeks: [
+      ndWeek(17, { status: 'in_progress' }),
+      ndWeek(18, { lock_at: '2026-11-01T18:00:00.000Z', first_kickoff_at: '2026-11-01T18:00:00.000Z', last_kickoff_at: '2026-11-01T18:00:00.000Z' }),
+    ],
+    nd_games: [last], nd_entries: [ndEntry(1), ndEntry(2)], nd_picks: [ndPick('e001', 'g17', 'home')], nd_week_scores: [], ...over,
+  })
+  const final = () => vi.fn(async () => espnReply([espnEvent(last, { state: 'STATUS_FINAL', home: 24, away: 10 })]))
+  beforeEach(() => vi.setSystemTime(new Date('2026-10-28T15:00:00.000Z')))
+
+  it('is finished by the next visit, so its points count and the playoff is set', async () => {
+    vi.stubGlobal('fetch', final())
+    const { admin, tables } = world()
+    const weeks = await getFreshWeeks(admin, SEASON)
+    expect(weeks.map((w) => w.status)).toEqual(['final', 'open'])
+    expect(pointsOf(tables.nd_week_scores)).toEqual({ e001: 1, e002: 0 })
+  })
+
+  it('asks ESPN nothing once every earlier week is finished', async () => {
+    const fetch = final()
+    vi.stubGlobal('fetch', fetch)
+    await getFreshWeeks(world({ nd_weeks: [ndWeek(17, { status: 'final' }), ndWeek(18, { last_kickoff_at: '2026-11-01T18:00:00.000Z' })] }).admin, SEASON)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('still returns the weeks when ESPN cannot be reached', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down') }))
+    expect((await getFreshWeeks(world().admin, SEASON)).map((w) => w.status)).toEqual(['in_progress', 'open'])
+  })
+})
+
 describe('season totals', () => {
   /** A full season: 57 players, 18 finished weeks, so 1,026 score rows. Player n earns n points every week. */
   function fullSeason() {
@@ -151,7 +187,8 @@ describe('season totals', () => {
       nd_week_scores: entries.flatMap((e, i) => weeks.map((w) => ndScore(String(e.id), Number(w.week_number), i + 1))),
     })
   }
-  const everyTotal = Object.fromEntries(Array.from({ length: 57 }, (_, i) => [`e${pad(i + 1)}`, (i + 1) * 18]))
+  // Weeks 1 to 17: the playoff week is its own competition
+  const everyTotal = Object.fromEntries(Array.from({ length: 57 }, (_, i) => [`e${pad(i + 1)}`, (i + 1) * 17]))
 
   function board({ admin, tables }: ReturnType<typeof memoryAdmin>) {
     const ctx = { entry: tables.nd_entries[0], ndPool: tables.nd_pools[0], pool: tables.pools[0] } as unknown as EntryContext
@@ -167,6 +204,39 @@ describe('season totals', () => {
   it('the commissioner page shows the same totals', async () => {
     const { ndSeasonTotals } = await commissionerPage(fullSeason())
     expect(ndSeasonTotals).toEqual(everyTotal)
+  })
+
+  it('the board and the commissioner page agree on the champion, the playoff and its winner', async () => {
+    const { finish, seasonWeek, playoffWeek } = await board(fullSeason())
+    expect([seasonWeek, playoffWeek]).toEqual([17, 18])
+    expect(finish?.championIds).toEqual(['e057'])
+    expect(finish?.playoffIds).toEqual(['e057', 'e056', 'e055', 'e054', 'e053', 'e052', 'e051', 'e050', 'e049', 'e048'])
+    expect(finish?.result?.winnerIds).toEqual(['e057'])
+    expect((await commissionerPage(fullSeason())).ndFinish).toEqual(finish)
+  })
+
+  it('with Week 18 being played, nothing about its points is in the finish', async () => {
+    const world = fullSeason()
+    Object.assign(world.tables.nd_weeks[17], { status: 'in_progress' })
+    for (const s of world.tables.nd_week_scores) if (s.week_number === 18) s.finalized = false
+    expect((await board(world)).finish?.result).toBeNull()
+    expect((await commissionerPage(world)).ndFinish?.result).toBeNull()
+  })
+
+  it('a disabled player is in neither list on both pages', async () => {
+    const world = fullSeason()
+    world.tables.nd_entries[56].active = false
+    const { finish } = await board(world)
+    expect(finish?.championIds).toEqual(['e056'])
+    expect(finish?.playoffIds).toContain('e047')
+    expect((await commissionerPage(world)).ndFinish).toEqual(finish)
+  })
+
+  it('before Week 17 is over there is no champion and no playoff', async () => {
+    const world = fullSeason()
+    Object.assign(world.tables.nd_weeks[16], { status: 'in_progress' })
+    expect((await board(world)).finish).toBeNull()
+    expect((await commissionerPage(world)).ndFinish).toBeNull()
   })
 
   it.each(['nd_entries', 'nd_picks', 'nd_week_scores'])('the board is not built from missing %s', async (table) => {

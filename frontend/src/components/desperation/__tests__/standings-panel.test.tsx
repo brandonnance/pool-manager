@@ -27,6 +27,9 @@ function board(entries: BoardEntry[]): BoardPayload {
     nextOpenWeek: null,
     weeks: [W1, W2].map((w) => ({ week_number: w.week_number, status: w.status, lock_at: w.lock_at })),
     serverNow: '2026-09-15T12:00:00Z',
+    seasonWeek: 17,
+    playoffWeek: 18,
+    finish: null,
   }
 }
 
