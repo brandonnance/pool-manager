@@ -15,7 +15,28 @@ export const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
+/**
+ * The site's first address. Emailed private links and shared pages still point at it, so
+ * every page there goes to the same page on the new address for good. Never drop this
+ * rule, the domain in Vercel or its DNS record.
+ *
+ * Calls from pages opened before the redirect (/api, /_next) are still answered on the old
+ * address: a browser refuses to follow them to another site, and a pick would not save.
+ */
+const OLD_HOST = "pools.brandon-nance.com";
+const SITE = "https://drewsbracket.com";
+
 const nextConfig: NextConfig = {
+  async redirects() {
+    return [
+      {
+        source: "/:path((?!api/|_next/).*)",
+        has: [{ type: "host", value: OLD_HOST }],
+        destination: `${SITE}/:path`,
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },
