@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { PlayerApp } from '../player-app'
-import type { BoardPayload, NdWeek } from '@/lib/desperation/types'
+import type { BoardPayload, NdGame, NdWeek } from '@/lib/desperation/types'
+import { ndGame } from '@/lib/desperation/__tests__/memory-admin'
 
 function week(n: number, status: NdWeek['status']): NdWeek {
   return { id: `w${n}`, season_year: 2026, week_number: n, lock_at: '2026-10-25T17:00:00Z', first_kickoff_at: null, last_kickoff_at: null, status, finalized_at: null }
@@ -42,11 +43,11 @@ function requestedWeeks(fetchMock: ReturnType<typeof vi.fn>): string[] {
 /** Long enough for every retry to run, short of the toast timing out */
 const settle = () => act(() => vi.advanceTimersByTimeAsync(2_500))
 
-function renderApp() {
+function renderApp(initial: BoardPayload = payload(W7)) {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   render(
     <>
-      <PlayerApp token={'a'.repeat(48)} poolName="NFL Desperation 2026" entryName="MJACO" initial={payload(W7)} />
+      <PlayerApp token={'a'.repeat(48)} poolName="NFL Desperation 2026" entryName="MJACO" initial={initial} />
       <Toaster />
     </>
   )
@@ -116,6 +117,37 @@ describe('PlayerApp week arrows', () => {
     expect(screen.getByText(/couldn.t reach the server/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
     expect(screen.queryByText(/failed to fetch/i)).not.toBeInTheDocument()
+  })
+})
+
+describe('PlayerApp picks', () => {
+  const game = ndGame('g1', 7, { home_abbr: 'DEN', away_abbr: 'BUF' }) as unknown as NdGame
+  const picked: BoardPayload = {
+    ...payload(W7), games: [game],
+    entries: [{ ...payload(W7).entries[0], picks: { g1: 'home' } }],
+  }
+  const answer = (status: number, body: unknown) =>
+    vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
+
+  it('a removed pick that did not save comes back, with a message', async () => {
+    vi.stubGlobal('fetch', answer(500, { error: "That change didn't save. Please try again." }))
+    const user = renderApp(picked)
+
+    await user.click(screen.getByRole('button', { name: /DEN/, pressed: true }))
+    await settle()
+
+    expect(screen.getByRole('button', { name: /DEN/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText("That change didn't save. Please try again.")).toBeInTheDocument()
+  })
+
+  it('a saved pick stays on screen when the server could not read the week back', async () => {
+    vi.stubGlobal('fetch', answer(200, { success: true, picks: null, savedAt: '2026-10-20T17:14:00Z' }))
+    const user = renderApp(picked)
+
+    await user.click(screen.getByRole('button', { name: /BUF/ }))
+    await settle()
+
+    expect(screen.getByRole('button', { name: /BUF/ })).toHaveAttribute('aria-pressed', 'true')
   })
 })
 

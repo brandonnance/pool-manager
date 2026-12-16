@@ -15,6 +15,7 @@ import type { JoinClosedReason } from './join'
 export { pickCurrentWeek }
 import { scoreWeek, isTerminal, sumSeasonPoints } from './scoring'
 import { isWeekLocked } from './visibility'
+import { readAll } from './read'
 import { stripWeeks, weekCellsForEntry, type StoredWeekScore } from './history'
 import type { NdGame, NdWeek, NdPick, Board, BoardEntry, WeekScore } from './types'
 
@@ -30,6 +31,11 @@ const TOKEN_RE = /^[a-f0-9]{48}$/
 const SYNC_THROTTLE_MS = 20_000
 /** Lazy sync from page loads only if data is at least this stale. */
 const LAZY_SYNC_STALE_MS = 45_000
+/**
+ * With nothing in play, check ESPN this often anyway: kickoffs move, and a game locks at its
+ * stored kickoff. Week 18 is loaded with one stand-in time (Saturday 11 pm) for every game.
+ */
+const SCHEDULE_STALE_MS = 60 * 60_000
 
 // ---------------------------------------------------------------------------
 // Entry / token
@@ -166,13 +172,15 @@ export async function getWeeks(admin: Admin, seasonYear: number): Promise<NdWeek
   return (data ?? []) as NdWeek[]
 }
 
+/** A week's games. Throws when they can't be read: an empty list would pass for a week with no games. */
 export async function getWeekGames(admin: Admin, seasonYear: number, week: number): Promise<NdGame[]> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from('nd_games')
     .select('id, season_year, week_number, espn_game_id, home_team, home_abbr, home_logo, away_team, away_abbr, away_logo, kickoff_at, venue, neutral_site, home_score, away_score, status, period, clock, winner, qualifies, last_synced_at, spread, over_under, odds_details, odds_provider')
     .eq('season_year', seasonYear)
     .eq('week_number', week)
     .order('kickoff_at')
+  if (error) throw new Error(`nd_games read: ${error.message}`)
   return (data ?? []) as NdGame[]
 }
 
@@ -282,17 +290,39 @@ export async function syncScoresWeek(admin: Admin, seasonYear: number, week: num
   return { synced: true, reason: 'ok' as const, updated: updates.length }
 }
 
-/** True if a page load should trigger a score refresh before rendering. */
-export function shouldLazySync(games: NdGame[], now: Date = new Date()): boolean {
+/**
+ * True if a visit or a pick should refresh the week from ESPN first: a game is in play; or every
+ * game is over but the week was never finished (scoring it failed), so the next visit tries again;
+ * or the week is still to come and its kickoff times haven't been checked for an hour.
+ */
+export function shouldLazySync(games: NdGame[], weekStatus: NdWeek['status'], now: Date = new Date()): boolean {
   if (games.length === 0) return false
   const active = games.some(
     (g) => g.status === 'in_progress' || (g.status === 'scheduled' && new Date(g.kickoff_at) <= now)
   )
-  if (!active) return false
+  const over = games.every(isTerminal)
+  if (over && weekStatus === 'final') return false
+  const staleAfter = active || over ? LAZY_SYNC_STALE_MS : SCHEDULE_STALE_MS
   const newest = Math.max(...games.map((g) => (g.last_synced_at ? new Date(g.last_synced_at).getTime() : 0)))
-  return now.getTime() - newest > LAZY_SYNC_STALE_MS
+  return now.getTime() - newest > staleAfter
 }
 
+/**
+ * A week's games, refreshed from ESPN first when that is due. A failed refresh never fails the
+ * caller: whatever is stored is served.
+ */
+export async function getFreshWeekGames(admin: Admin, week: NdWeek): Promise<NdGame[]> {
+  const games = await getWeekGames(admin, week.season_year, week.week_number)
+  if (!shouldLazySync(games, week.status)) return games
+  try {
+    await syncScoresWeek(admin, week.season_year, week.week_number)
+  } catch (e) {
+    console.error('[nd/sync] refresh failed', e)
+  }
+  return getWeekGames(admin, week.season_year, week.week_number)
+}
+
+/** Bring the week's status and its first and last kickoff in line with its games. Never moves the lock. */
 async function refreshWeekStatus(admin: Admin, seasonYear: number, week: number) {
   const games = await getWeekGames(admin, seasonYear, week)
   const { data: w } = await admin
@@ -312,7 +342,12 @@ async function refreshWeekStatus(admin: Admin, seasonYear: number, week: number)
   else if (games.some((g) => new Date(g.kickoff_at) <= now)) status = 'in_progress'
   else status = 'open'
 
-  const patch: Tables['nd_weeks']['Update'] = { status }
+  const kickoffs = games.map((g) => new Date(g.kickoff_at).getTime())
+  const patch: Tables['nd_weeks']['Update'] = {
+    status,
+    first_kickoff_at: new Date(Math.min(...kickoffs)).toISOString(),
+    last_kickoff_at: new Date(Math.max(...kickoffs)).toISOString(),
+  }
   if (status === 'final' && w.status !== 'final') patch.finalized_at = now.toISOString()
   await admin.from('nd_weeks').update(patch).eq('season_year', seasonYear).eq('week_number', week)
 }
@@ -321,28 +356,44 @@ async function refreshWeekStatus(admin: Admin, seasonYear: number, week: number)
 // Scores
 // ---------------------------------------------------------------------------
 
-/** Recompute nd_week_scores for every entry in every pool of this season. */
+type PickRow = Pick<Tables['nd_picks']['Row'], 'entry_id' | 'game_id' | 'selection'>
+
+/** Every pick on these games, or only these entries' picks on them. Throws rather than return some of them. */
+async function readPicks(admin: Admin, gameIds: string[], entryIds?: string[]): Promise<PickRow[]> {
+  if (gameIds.length === 0 || entryIds?.length === 0) return []
+  return readAll((from, to) => {
+    const onGames = admin.from('nd_picks').select('entry_id, game_id, selection', { count: 'exact' }).in('game_id', gameIds)
+    return (entryIds ? onGames.in('entry_id', entryIds) : onGames).order('entry_id').order('game_id').range(from, to)
+  })
+}
+
+/**
+ * Recompute nd_week_scores for every entry in every pool of this season.
+ * Throws, writing nothing, when any read fails: a missing pick list would score everyone zero.
+ */
 export async function recomputeWeekScores(admin: Admin, seasonYear: number, week: number) {
   const games = await getWeekGames(admin, seasonYear, week)
   if (games.length === 0) return
   const gameIds = games.map((g) => g.id)
   const finalized = games.every(isTerminal)
 
-  const { data: pools } = await admin.from('nd_pools').select('id').eq('season_year', seasonYear)
+  const { data: pools, error: poolsErr } = await admin.from('nd_pools').select('id').eq('season_year', seasonYear)
+  if (poolsErr) throw new Error(`nd_pools read: ${poolsErr.message}`)
   if (!pools?.length) return
-  const { data: entries } = await admin
-    .from('nd_entries')
-    .select('id')
-    .in('nd_pool_id', pools.map((p) => p.id))
-  if (!entries?.length) return
+  const entries = await readAll((from, to) =>
+    admin
+      .from('nd_entries')
+      .select('id', { count: 'exact' })
+      .in('nd_pool_id', pools.map((p) => p.id))
+      .order('id')
+      .range(from, to)
+  )
+  if (!entries.length) return
 
-  const { data: picks } = await admin
-    .from('nd_picks')
-    .select('entry_id, game_id, selection')
-    .in('game_id', gameIds)
+  const picks = await readPicks(admin, gameIds)
 
   const byEntry = new Map<string, NdPick[]>()
-  for (const p of picks ?? []) {
+  for (const p of picks) {
     const list = byEntry.get(p.entry_id) ?? []
     list.push({ game_id: p.game_id, selection: p.selection as NdPick['selection'] })
     byEntry.set(p.entry_id, list)
@@ -372,6 +423,7 @@ export async function recomputeWeekScores(admin: Admin, seasonYear: number, week
 // Board — the ONLY place other entries' picks are read
 // ---------------------------------------------------------------------------
 
+/** Throws when any part of it can't be read: a board missing picks or scores would show people wrong numbers. */
 export async function buildBoard(
   admin: Admin,
   ctx: EntryContext,
@@ -381,31 +433,38 @@ export async function buildBoard(
   weeks: NdWeek[] = [],
   now: Date = new Date()
 ): Promise<Board> {
-  const { data: entries } = await admin
-    .from('nd_entries')
-    .select('id, email, display_name')
-    .eq('nd_pool_id', ctx.ndPool.id)
-    .eq('active', true)
-    .order('created_at')
-  const entryIds = (entries ?? []).map((e) => e.id)
+  const entries = await readAll((from, to) =>
+    admin
+      .from('nd_entries')
+      .select('id, email, display_name', { count: 'exact' })
+      .eq('nd_pool_id', ctx.ndPool.id)
+      .eq('active', true)
+      .order('created_at')
+      .order('id')
+      .range(from, to)
+  )
+  const entryIds = entries.map((e) => e.id)
 
-  const gameIds = games.map((g) => g.id)
-  const { data: picks } = gameIds.length && entryIds.length
-    ? await admin.from('nd_picks').select('entry_id, game_id, selection').in('entry_id', entryIds).in('game_id', gameIds)
-    : { data: [] as Array<{ entry_id: string; game_id: string; selection: string }> }
+  const picks = await readPicks(admin, games.map((g) => g.id), entryIds)
 
   // Stored week scores: season total (finalized weeks only, see sumSeasonPoints)
-  // and the finished-week cells of each player's strip.
-  const { data: scoreRows } = entryIds.length
-    ? await admin
-        .from('nd_week_scores')
-        .select('entry_id, week_number, points, finalized, correct_picks, qualifying_picks, picks_made, is_perfect')
-        .in('entry_id', entryIds)
-        .eq('season_year', ctx.ndPool.season_year)
-    : { data: [] as StoredWeekScore[] }
-  const seasonTotals = sumSeasonPoints(scoreRows ?? [])
+  // and the finished-week cells of each player's strip. One row per player per week:
+  // 56 players pass 1,000 rows in Week 18.
+  const scoreRows: StoredWeekScore[] = entryIds.length
+    ? await readAll((from, to) =>
+        admin
+          .from('nd_week_scores')
+          .select('entry_id, week_number, points, finalized, correct_picks, qualifying_picks, picks_made, is_perfect', { count: 'exact' })
+          .in('entry_id', entryIds)
+          .eq('season_year', ctx.ndPool.season_year)
+          .order('entry_id')
+          .order('week_number')
+          .range(from, to)
+      )
+    : []
+  const seasonTotals = sumSeasonPoints(scoreRows)
   const storedByEntry = new Map<string, Map<number, StoredWeekScore>>()
-  for (const r of scoreRows ?? []) {
+  for (const r of scoreRows) {
     const m = storedByEntry.get(r.entry_id) ?? new Map<number, StoredWeekScore>()
     m.set(r.week_number, r)
     storedByEntry.set(r.entry_id, m)
@@ -415,7 +474,7 @@ export async function buildBoard(
   // picks are already loaded; any other unfinished week (rare) is fetched here.
   const historyWeeks = stripWeeks(weeks, pickCurrentWeek(weeks, now))
   const liveByEntry = new Map<string, Map<number, WeekScore>>()
-  const addLive = (weekNumber: number, wkGames: NdGame[], wkPicks: Array<{ entry_id: string; game_id: string; selection: string }>) => {
+  const addLive = (weekNumber: number, wkGames: NdGame[], wkPicks: PickRow[]) => {
     const byEntry = new Map<string, NdPick[]>()
     for (const p of wkPicks) {
       const list = byEntry.get(p.entry_id) ?? []
@@ -431,28 +490,24 @@ export async function buildBoard(
   for (const w of historyWeeks) {
     if (w.status === 'final') continue
     if (w.week_number === week.week_number) {
-      addLive(w.week_number, games, picks ?? [])
+      addLive(w.week_number, games, picks)
       continue
     }
     const wkGames = await getWeekGames(admin, w.season_year, w.week_number)
-    const wkGameIds = wkGames.map((g) => g.id)
-    const { data: wkPicks } = wkGameIds.length && entryIds.length
-      ? await admin.from('nd_picks').select('entry_id, game_id, selection').in('entry_id', entryIds).in('game_id', wkGameIds)
-      : { data: [] as Array<{ entry_id: string; game_id: string; selection: string }> }
-    addLive(w.week_number, wkGames, wkPicks ?? [])
+    addLive(w.week_number, wkGames, await readPicks(admin, wkGames.map((g) => g.id), entryIds))
   }
 
   // One gate for everything about other entries: locked week → all visible
   const weekVisible = isWeekLocked(week, now)
 
   const picksByEntry = new Map<string, NdPick[]>()
-  for (const p of picks ?? []) {
+  for (const p of picks) {
     const list = picksByEntry.get(p.entry_id) ?? []
     list.push({ game_id: p.game_id, selection: p.selection as NdPick['selection'] })
     picksByEntry.set(p.entry_id, list)
   }
 
-  const boardEntries: BoardEntry[] = (entries ?? []).map((e) => {
+  const boardEntries: BoardEntry[] = entries.map((e) => {
     const isMe = e.id === ctx.entry.id
     const all = picksByEntry.get(e.id) ?? []
     const show = isMe || weekVisible

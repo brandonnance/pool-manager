@@ -3,11 +3,14 @@ import type { Database } from '@/types/database'
 import type { NdWeek, NdGame } from '@/lib/desperation/types'
 import { pickCurrentWeek } from '@/lib/desperation/schedule'
 import { sumSeasonPoints } from '@/lib/desperation/scoring'
+import { readAll } from '@/lib/desperation/read'
 
 /**
  * NFL Desperation dashboard data (commissioner view).
  * Runs with the caller's session client — RLS limits nd_entries/nd_week_scores
  * to commissioners, so a plain member sees the pool shell only.
+ * Throws when the players or their scores can't be read, so the page shows its
+ * error screen instead of zeros.
  */
 
 export type NdDashboardEntry = {
@@ -43,17 +46,21 @@ export async function getDesperationData(
     }
   }
 
-  const [{ data: weeksRaw }, { data: entriesRaw }] = await Promise.all([
+  const [{ data: weeksRaw }, ndEntries] = await Promise.all([
     supabase
       .from('nd_weeks')
       .select('id, season_year, week_number, lock_at, first_kickoff_at, last_kickoff_at, status, finalized_at')
       .eq('season_year', ndPool.season_year)
       .order('week_number'),
-    supabase
-      .from('nd_entries')
-      .select('id, email, display_name, access_token, active, joined_week, invite_sent_at, last_seen_at, created_at')
-      .eq('nd_pool_id', ndPool.id)
-      .order('created_at'),
+    readAll<NdDashboardEntry>((from, to) =>
+      supabase
+        .from('nd_entries')
+        .select('id, email, display_name, access_token, active, joined_week, invite_sent_at, last_seen_at, created_at', { count: 'exact' })
+        .eq('nd_pool_id', ndPool.id)
+        .order('created_at')
+        .order('id')
+        .range(from, to)
+    ),
   ])
 
   const ndWeeks = (weeksRaw ?? []) as NdWeek[]
@@ -68,19 +75,22 @@ export async function getDesperationData(
         .order('kickoff_at')
     : { data: [] }
 
-  const ndEntries = (entriesRaw ?? []) as NdDashboardEntry[]
-
   // Season total = finalized weeks only, same rule as the player board
-  const { data: scoresRaw } = ndEntries.length
-    ? await supabase
-        .from('nd_week_scores')
-        .select('entry_id, points, finalized')
-        .in('entry_id', ndEntries.map((e) => e.id))
-        .eq('season_year', ndPool.season_year)
-        .eq('finalized', true)
-    : { data: [] }
+  const scores = ndEntries.length
+    ? await readAll((from, to) =>
+        supabase
+          .from('nd_week_scores')
+          .select('entry_id, points, finalized', { count: 'exact' })
+          .in('entry_id', ndEntries.map((e) => e.id))
+          .eq('season_year', ndPool.season_year)
+          .eq('finalized', true)
+          .order('entry_id')
+          .order('week_number')
+          .range(from, to)
+      )
+    : []
 
-  const ndSeasonTotals: Record<string, number> = Object.fromEntries(sumSeasonPoints(scoresRaw ?? []))
+  const ndSeasonTotals: Record<string, number> = Object.fromEntries(sumSeasonPoints(scores))
 
   return {
     ndPoolData: ndPool,

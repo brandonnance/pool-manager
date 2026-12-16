@@ -147,7 +147,8 @@ export function PlayerApp({ token, poolName, entryName: initialName, initial, ad
         }
         return
       }
-      setPicks(data.picks ?? {})
+      // null: saved, but the server couldn't read the week back. What's on screen is right.
+      if (data.picks) setPicks(data.picks)
     } catch {
       setPicks(prev)
       toast.error('Network error — pick not saved')

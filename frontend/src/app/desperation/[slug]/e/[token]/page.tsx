@@ -20,9 +20,7 @@ import {
   isDisabledEntry,
   getWeeks,
   pickCurrentWeek,
-  getWeekGames,
-  shouldLazySync,
-  syncScoresWeek,
+  getFreshWeekGames,
   buildBoard,
   entryDisplayName,
 } from '@/lib/desperation/server'
@@ -114,16 +112,7 @@ export default async function DesperationPlayerPage({ params }: PageProps) {
     )
   }
 
-  let games = await getWeekGames(admin, current.season_year, current.week_number)
-  if (shouldLazySync(games)) {
-    try {
-      await syncScoresWeek(admin, current.season_year, current.week_number)
-      games = await getWeekGames(admin, current.season_year, current.week_number)
-    } catch (e) {
-      console.error('[nd/player-page] lazy sync failed', e)
-    }
-  }
-
+  const games = await getFreshWeekGames(admin, current)
   const board = await buildBoard(admin, ctx, current, games, weeks)
   const payload: BoardPayload = {
     ...board,

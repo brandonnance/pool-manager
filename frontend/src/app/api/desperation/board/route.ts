@@ -14,9 +14,7 @@ import {
   getEntryByToken,
   getWeeks,
   pickCurrentWeek,
-  getWeekGames,
-  shouldLazySync,
-  syncScoresWeek,
+  getFreshWeekGames,
   buildBoard,
 } from '@/lib/desperation/server'
 
@@ -35,16 +33,7 @@ export async function GET(request: NextRequest) {
     const week = weekParam ? weeks.find((w) => w.week_number === Number(weekParam)) ?? current : current
     if (!week) return NextResponse.json({ error: 'Schedule not loaded yet' }, { status: 404 })
 
-    let games = await getWeekGames(admin, week.season_year, week.week_number)
-    if (shouldLazySync(games)) {
-      try {
-        await syncScoresWeek(admin, week.season_year, week.week_number)
-        games = await getWeekGames(admin, week.season_year, week.week_number)
-      } catch (e) {
-        console.error('[nd/board] lazy sync failed', e)
-      }
-    }
-
+    const games = await getFreshWeekGames(admin, week)
     const board = await buildBoard(admin, ctx, week, games, weeks)
     return NextResponse.json({
       ...board,
