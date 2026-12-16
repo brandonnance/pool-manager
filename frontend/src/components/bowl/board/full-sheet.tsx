@@ -43,6 +43,11 @@ const CELL_BY_TONE = Object.fromEntries(
   (Object.keys(PICK_TONE) as Chip['tone'][]).map(tone => [tone, cn(CELL, PICK_TONE[tone])]),
 ) as Record<Chip['tone'], string>
 
+// With a mouse or trackpad the box ends inside the window while the page is at its top, so its sideways
+// scrollbar is always on screen (never under 24rem tall, or a short window would show only a few rows).
+// On a touch screen people swipe, so it takes the window less the sticky search bar once the page is scrolled.
+const BOX_HEIGHT = 'max-h-[calc(100dvh-80px)] pointer-fine:max-h-[max(24rem,calc(100dvh-var(--sheet-top,80px)-1rem))]'
+
 const NOTE = 'Every entry, every pick. Scroll right for later games. Crossed-out playoff picks are teams already eliminated.'
 
 /**
@@ -100,11 +105,24 @@ export function FullSheet({
     if (box && corner && start) box.scrollLeft = Math.max(0, start.offsetLeft - corner.offsetWidth)
   }, [])
 
+  // How far down the page the box starts: BOX_HEIGHT takes it off the window's height. Measured again
+  // when the page changes size, since the header can wrap and a banner or a late-scores line can appear.
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const measure = () => box.style.setProperty('--sheet-top', `${Math.round(box.getBoundingClientRect().top + window.scrollY)}px`)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(document.body)
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <>
       <p className="px-4 py-2.5 text-xs text-ink-muted">{NOTE}</p>
       {/* `relative` makes this box the cells' offsetParent; `isolate` keeps the sticky cells under the sticky search bar. */}
-      <div ref={boxRef} className="relative isolate max-h-[calc(100dvh-80px)] overflow-auto border-t border-rule">
+      <div ref={boxRef} className={cn('relative isolate overflow-auto border-t border-rule', BOX_HEIGHT)}>
         <table className="border-separate border-spacing-0 text-xs leading-tight">
           <thead>
             <tr>

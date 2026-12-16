@@ -296,6 +296,33 @@ describe('FullSheet', () => {
     renderSheet({ board: makeBoard({ gator: { status: 'final' }, sun: { status: 'final' } }) })
     expect(table().parentElement!.scrollLeft).toBe(240)
   })
+
+  it('knows how far down the page it starts, so a desktop box can end inside the window, and keeps up when that changes', () => {
+    let top = 332
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top }) as DOMRect)
+    const observed: Array<{ el: Element; fire: () => void }> = []
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private cb: () => void) {}
+      observe(el: Element) { observed.push({ el, fire: this.cb }) }
+      disconnect = disconnect
+    })
+    vi.stubGlobal('scrollY', 100)
+
+    const { unmount } = renderSheet()
+    const startsAt = () => table().parentElement!.style.getPropertyValue('--sheet-top')
+    expect(startsAt()).toBe('432px')
+
+    // The winner banner appears above the sheet and pushes it down.
+    top = 400
+    expect(observed.map(o => o.el)).toEqual([document.body])
+    observed[0].fire()
+    expect(startsAt()).toBe('500px')
+
+    unmount()
+    expect(disconnect).toHaveBeenCalledOnce()
+    vi.unstubAllGlobals()
+  })
 })
 
 describe('BowlBoard tabs', () => {
