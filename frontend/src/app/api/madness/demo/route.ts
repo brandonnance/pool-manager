@@ -20,6 +20,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import {
   DEMO_TEAMS,
   DEMO_PLAYER_NAMES,
@@ -163,8 +164,9 @@ async function seedDemoData(
       .single()
 
     if (!existingTeam) {
-      // Create team
-      const { data: newTeam, error } = await supabase
+      // Create team (the list is shared by every pool, so only the server may write it;
+      // the caller was checked as a commissioner above)
+      const { data: newTeam, error } = await createAdminClient()
         .from('bb_teams')
         .insert({ name: demoTeam.name, abbrev: demoTeam.abbrev })
         .select('id')
@@ -391,8 +393,9 @@ async function seedDemoTeams(
       .single()
 
     if (!existingTeam) {
-      // Create team
-      const { data: newTeam, error } = await supabase
+      // Create team (the list is shared by every pool, so only the server may write it;
+      // the caller was checked as a commissioner above)
+      const { data: newTeam, error } = await createAdminClient()
         .from('bb_teams')
         .insert({ name: demoTeam.name, abbrev: demoTeam.abbrev })
         .select('id')

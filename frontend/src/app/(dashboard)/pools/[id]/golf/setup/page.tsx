@@ -107,7 +107,7 @@ export default function GolfSetupPage() {
     // Check entries
     const { count: entryCount } = await supabase
       .from('gp_entries')
-      .select('*', { count: 'exact', head: true })
+      .select('id', { count: 'exact', head: true })
       .eq('pool_id', poolId)
     setHasEntries((entryCount ?? 0) > 0)
 

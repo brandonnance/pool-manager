@@ -113,7 +113,7 @@ export default function TierEditorPage() {
     // Check if any entries exist for this pool
     const { count: existingEntryCount } = await supabase
       .from('gp_entries')
-      .select('*', { count: 'exact', head: true })
+      .select('id', { count: 'exact', head: true })
       .eq('pool_id', poolId)
 
     const entriesExist = (existingEntryCount ?? 0) > 0

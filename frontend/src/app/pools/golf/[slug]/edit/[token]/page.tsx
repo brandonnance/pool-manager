@@ -10,24 +10,18 @@
 import { notFound } from 'next/navigation'
 
 export const dynamic = 'force-dynamic'
-import { createClient } from '@supabase/supabase-js'
-import type { Database } from '@/types/database'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { GolfPublicEditForm } from '@/components/golf/golf-public-edit-form'
 
 interface PageProps {
   params: Promise<{ slug: string; token: string }>
 }
 
-function createAnonClient() {
-  return createClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
-}
-
 export default async function GolfPublicEditPage({ params }: PageProps) {
   const { slug, token } = await params
-  const supabase = createAnonClient()
+  // The edit token is the credential. The public key cannot read it (or the entrant's
+  // email), so this page looks the entry up with the service role, by pool and token.
+  const supabase = createAdminClient()
 
   // Look up pool by public_slug where public_entries_enabled = true
   const { data: gpPool } = await supabase

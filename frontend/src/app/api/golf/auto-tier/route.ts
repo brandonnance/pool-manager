@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
     // Check if entries exist - if so, block tier changes
     const { count: entryCount } = await supabase
       .from('gp_entries')
-      .select('*', { count: 'exact', head: true })
+      .select('id', { count: 'exact', head: true })
       .eq('pool_id', poolId)
 
     if ((entryCount ?? 0) > 0) {

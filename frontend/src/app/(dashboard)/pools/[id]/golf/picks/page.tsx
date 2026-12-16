@@ -269,7 +269,7 @@ export default function GolfPicksPage() {
           entry_name: 'Entry 1',
           entry_number: 1,
         })
-        .select()
+        .select('id, entry_name, entry_number, submitted_at')
         .single()
 
       if (createError) {

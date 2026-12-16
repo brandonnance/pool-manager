@@ -14,6 +14,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/permissions'
 
 // ─── ESPN API Types ────────────────────────────────────────────────────────────
@@ -417,8 +418,9 @@ async function loadTeamsFromESPN(
       .single()
 
     if (!existingTeam) {
-      // Create new bb_team
-      const { data: newTeam, error } = await supabase
+      // Create new bb_team (the list is shared by every pool, so only the server may write it;
+      // the caller was checked as a commissioner above)
+      const { data: newTeam, error } = await createAdminClient()
         .from('bb_teams')
         .insert({ name: team.displayName, abbrev: team.abbreviation })
         .select('id')
