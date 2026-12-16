@@ -1,11 +1,12 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { startTransition, useOptimistic, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Loader2, Send } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
@@ -19,6 +20,7 @@ import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
 import type { BowlDashboardData } from '@/lib/data/bowl'
 
 type Entrant = BowlDashboardData['entrants'][number]
+type Entry = Entrant['entries'][number]
 
 interface Props {
   bowlPoolId: string
@@ -36,6 +38,9 @@ interface RunResult {
   /** Whether the run reached anyone at all (a reply named a last person). */
   tried: boolean
 }
+
+/** A Verified save gives up after this long: React holds every page change until a pending one ends, so it must end. */
+const VERIFY_TIMEOUT_MS = 10_000
 
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
 
@@ -126,12 +131,36 @@ function DisabledTag() {
   return <span className="ml-2 rounded-sm border border-rule px-1.5 py-0.5 text-xs font-semibold text-ink-muted">Disabled</span>
 }
 
-/** Who has entered, whether their confirmation email went out, Resend, and Manage for repairs. */
-export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picksLocked = false }: Props) {
+/** A person's entries, each with the commissioner's Verified box. Shared by the table and the phone list. */
+function Entries({ entrant: e, onVerify }: { entrant: Entrant; onVerify: (person: Entrant, entry: Entry, verified: boolean) => void }) {
+  if (e.entries.length === 0) return <p className="text-ink-muted">No entries</p>
+  return (
+    <div>
+      {e.entries.map(en => (
+        <label key={en.id} className="flex min-h-11 cursor-pointer items-center gap-2 lg:min-h-8">
+          <Checkbox aria-label={`${en.entryName} verified`} checked={en.verified} onCheckedChange={v => onVerify(e, en, v === true)} />
+          <span className="min-w-0 break-words">{en.entryName}</span>
+          {!en.verified && <span className="shrink-0 text-xs font-semibold text-stamp">Unverified</span>}
+        </label>
+      ))}
+    </div>
+  )
+}
+
+/** Who has entered, which entries are verified, whether their confirmation email went out, Resend, and Manage for repairs. */
+export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants: loaded, owed, picksLocked = false }: Props) {
+  // A Verified box changes at once, and the list, the count and the filter with it. When the save
+  // ends the list loaded from the server takes over again, so a failed save puts the box back.
+  const [entrants, markVerified] = useOptimistic(loaded, (people, change: { entryId: string; verified: boolean }) =>
+    people.map(p => (p.entries.some(en => en.id === change.entryId)
+      ? { ...p, entries: p.entries.map(en => (en.id === change.entryId ? { ...en, verified: change.verified } : en)) }
+      : p)))
+  const saving = useRef(new Set<string>()) // entry ids with a Verified save on its way
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [unsentOnly, setUnsentOnly] = useState(false)
   const [owesOnly, setOwesOnly] = useState(false)
+  const [unverifiedOnly, setUnverifiedOnly] = useState(false)
   const [managingId, setManagingId] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<NoticeMode | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -140,7 +169,11 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
   const managing = entrants.find(e => e.id === managingId) ?? null
 
   const anyOwes = entrants.some(e => e.owes > 0)
-  const shown = entrants.filter(e => (!unsentOnly || confirmationStatus(e) !== 'sent') && (!owesOnly || e.owes > 0))
+  const shown = entrants.filter(e =>
+    (!unsentOnly || confirmationStatus(e) !== 'sent') && (!owesOnly || e.owes > 0) && (!unverifiedOnly || e.entries.some(en => !en.verified)))
+  const nobodyLine = [unsentOnly, owesOnly, unverifiedOnly].filter(Boolean).length > 1 ? 'Nobody matches all of these.'
+    : owesOnly ? 'Nobody owes a pick.' : unverifiedOnly ? 'Every entry is verified.' : 'Every confirmation email has gone out.'
+  const verifiedCount = entrants.reduce((n, e) => n + e.entries.filter(en => en.verified).length, 0)
   const reminderCount = owed.people - owed.skipped
   const totalFor = (mode: NoticeMode) => (mode === 'new' ? owed.notEmailed : reminderCount)
   const dialogCount = confirming ? totalFor(confirming) : 0
@@ -189,6 +222,34 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
     }
   }
 
+  const setVerified = (person: Entrant, entry: Entry, verified: boolean) => {
+    if (saving.current.has(entry.id)) return
+    saving.current.add(entry.id)
+    // With the filter on, checking a person's last unverified entry takes their row away: offer a way back.
+    const rowLeaves = unverifiedOnly && verified && person.entries.every(en => en.id === entry.id || en.verified)
+    startTransition(async () => {
+      markVerified({ entryId: entry.id, verified })
+      try {
+        const res = await fetch('/api/bowl/entrants', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bowlPoolId, action: 'set_verified', entryId: entry.id, verified }),
+          signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+        }).catch(() => null)
+        if (!res?.ok) {
+          const data: { error?: string } = (await res?.json().catch(() => null)) ?? {}
+          toast.error(`${entry.entryName} was not changed: ${data.error ?? 'could not reach the site.'}`)
+        } else if (rowLeaves) {
+          toast.success(`${entry.entryName} verified`, { action: { label: 'Undo', onClick: () => setVerified(person, entry, false) } })
+        }
+      } finally {
+        saving.current.delete(entry.id)
+      }
+      // Its own transition (one after an await is not part of the outer one): the box holds until the new list is in.
+      startTransition(() => router.refresh())
+    })
+  }
+
   const resend = async (entrantId: string) => {
     setBusyId(entrantId)
     try {
@@ -219,6 +280,12 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
           <span className="font-semibold">{entryCount} {entryCount === 1 ? 'entry' : 'entries'}</span>
           <span className="text-ink-muted"> from {entrants.length} {entrants.length === 1 ? 'person' : 'people'}</span>
         </p>
+        {entrants.length > 0 && (
+          <div>
+            <p className="font-semibold">{verifiedCount} of {entryCount} verified</p>
+            <p className="text-ink-muted">Check an entry once you have verified it. Only commissioners see this.</p>
+          </div>
+        )}
 
         {owed.people > 0 && (
           <div className="space-y-2">
@@ -267,6 +334,10 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
         ) : (
           <>
             <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
+              <span>Not verified only</span>
+              <Switch checked={unverifiedOnly} onCheckedChange={setUnverifiedOnly} />
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
               <span>Email not sent only</span>
               <Switch checked={unsentOnly} onCheckedChange={setUnsentOnly} />
             </label>
@@ -277,7 +348,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
               </label>
             )}
             {shown.length === 0 ? (
-              <p className="text-ink-muted">{owesOnly ? 'Nobody owes a pick.' : 'Every confirmation email has gone out.'}</p>
+              <p className="text-ink-muted">{nobodyLine}</p>
             ) : (
               <>
                 {/* A table from lg up, stacked rows below: at tablet widths the five columns would push Manage out of sight. */}
@@ -287,7 +358,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
                       <TableRow>
                         <TableHead>Name</TableHead>
                         <TableHead>Email</TableHead>
-                        <TableHead className="text-right">Entries</TableHead>
+                        <TableHead>Entries</TableHead>
                         <TableHead>Confirmation</TableHead>
                         <TableHead><span className="sr-only">Actions</span></TableHead>
                       </TableRow>
@@ -301,7 +372,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
                             <Owes entrant={e} />
                           </TableCell>
                           <TableCell className="whitespace-normal break-all">{e.email}</TableCell>
-                          <TableCell className="text-right">{e.entryCount}</TableCell>
+                          <TableCell className="whitespace-normal"><Entries entrant={e} onVerify={setVerified} /></TableCell>
                           <TableCell className="whitespace-normal"><Confirmation entrant={e} /></TableCell>
                           <TableCell>
                             {/* A flex row, not inline buttons: a button that starts with an icon sits on a different text baseline. */}
@@ -318,10 +389,8 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants, owed, picks
                 <ul className="divide-y divide-rule border-y border-rule lg:hidden">
                   {shown.map(e => (
                     <li key={e.id} className="space-y-1 py-3">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <p className="min-w-0 font-semibold">{e.name}{!e.active && <DisabledTag />}</p>
-                        <p className="shrink-0 text-ink-muted">{e.entryCount} {e.entryCount === 1 ? 'entry' : 'entries'}</p>
-                      </div>
+                      <p className="font-semibold">{e.name}{!e.active && <DisabledTag />}</p>
+                      <Entries entrant={e} onVerify={setVerified} />
                       <p className="break-all">{e.email}</p>
                       <Owes entrant={e} />
                       <div><Confirmation entrant={e} /></div>

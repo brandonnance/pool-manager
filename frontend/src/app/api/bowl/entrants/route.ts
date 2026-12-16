@@ -11,6 +11,8 @@
  *                             emails it to the new address; 409 if another person here has that email)
  * - action: 'remove_entry'    entryId  (the person goes too when it was their only entry)
  * - action: 'set_active'      entrantId, active: boolean  (turns a person's private link off or on)
+ * - action: 'set_verified'    entryId, verified: boolean  (the commissioner's own mark on an entry, at any time;
+ *                             it changes nothing a player sees)
  * - action: 'notify_repick'   mode: 'new' | 'all', after?: string  (emails each active person who owes a pick on a
  *                             reopened game, one at a time, in entrant-id order; 'new' skips anyone already told
  *                             since their newest reopen. Stops at the time budget or the first daily- or monthly-quota refusal.
@@ -195,6 +197,20 @@ export async function POST(request: NextRequest) {
       const { error: personErr } = await admin.from('bowl_entrants').delete().eq('id', entry.entrant_id).eq('bowl_pool_id', bowlPoolId)
       if (personErr) return fail(500, errorMessage(personErr))
       return NextResponse.json({ success: true, removedPerson: true })
+    }
+
+    if (action === 'set_verified') {
+      const entryId = typeof rawEntry === 'string' ? rawEntry : ''
+      const { verified } = body as Record<string, unknown>
+      if (!entryId) return fail(400, 'entryId required')
+      if (typeof verified !== 'boolean') return fail(400, 'verified must be true or false')
+      const { data: entry, error: findErr } = await admin
+        .from('bowl_entries').select('id').eq('id', entryId).eq('bowl_pool_id', bowlPoolId).maybeSingle()
+      if (findErr) return fail(500, errorMessage(findErr))
+      if (!entry) return fail(404, 'Entry not found.')
+      const { error } = await admin.from('bowl_entries').update({ verified }).eq('id', entryId).eq('bowl_pool_id', bowlPoolId)
+      if (error) return fail(500, errorMessage(error))
+      return NextResponse.json({ success: true })
     }
 
     if (action !== 'resend' && action !== 'update_entrant' && action !== 'set_active') return fail(400, 'Unknown action')

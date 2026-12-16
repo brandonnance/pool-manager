@@ -617,6 +617,7 @@ export type Database = {
           submitted_at: string
           tiebreaker: number
           updated_at: string
+          verified: boolean
         }
         Insert: {
           bowl_pool_id: string
@@ -626,6 +627,7 @@ export type Database = {
           submitted_at?: string
           tiebreaker: number
           updated_at?: string
+          verified?: boolean
         }
         Update: {
           bowl_pool_id?: string
@@ -635,6 +637,7 @@ export type Database = {
           submitted_at?: string
           tiebreaker?: number
           updated_at?: string
+          verified?: boolean
         }
         Relationships: [
           {

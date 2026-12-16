@@ -20,7 +20,7 @@ export interface BowlDashboardData {
   entryCount: number
   entrants: Array<{
     id: string; name: string; email: string; active: boolean; entryCount: number
-    entries: Array<{ id: string; entryName: string }> // oldest first
+    entries: Array<{ id: string; entryName: string; verified: boolean }> // oldest first; verified is the commissioner's own mark
     confirmation_sent_at: string | null; confirmation_error: string | null; created_at: string
     owes: number // picks this person's entries still owe on reopened games (disabled people included)
     repick_notice_sent_at: string | null; repick_notice_error: string | null
@@ -65,18 +65,18 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
       .select('id, name, email, active, confirmation_sent_at, confirmation_error, repick_notice_sent_at, repick_notice_error, created_at')
       .eq('bowl_pool_id', bowlPool.id)
       .order('created_at'),
-    admin.from('bowl_entries').select('id, entrant_id, entry_name, submitted_at').eq('bowl_pool_id', bowlPool.id).order('submitted_at'),
+    admin.from('bowl_entries').select('id, entrant_id, entry_name, submitted_at, verified').eq('bowl_pool_id', bowlPool.id).order('submitted_at'),
   ])
   if (poolRes.error) fail('pool status', poolRes.error)
   if (gamesRes.error) fail('games', gamesRes.error)
   if (entrantsRes.error) fail('entrants', entrantsRes.error)
   if (entriesRes.error) fail('entries', entriesRes.error)
 
-  const perEntrant = new Map<string, Array<{ id: string; entryName: string }>>()
+  const perEntrant = new Map<string, BowlDashboardData['entrants'][number]['entries']>()
   const oldestFirst = [...(entriesRes.data ?? [])].sort((a, b) => (a.submitted_at < b.submitted_at ? -1 : a.submitted_at > b.submitted_at ? 1 : 0))
   for (const e of oldestFirst) {
     const list = perEntrant.get(e.entrant_id) ?? []
-    list.push({ id: e.id, entryName: e.entry_name })
+    list.push({ id: e.id, entryName: e.entry_name, verified: e.verified })
     perEntrant.set(e.entrant_id, list)
   }
 

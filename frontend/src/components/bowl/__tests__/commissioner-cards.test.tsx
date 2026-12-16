@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { pool25, rows2025, rowsPlaceholders } from '@/lib/bowl/__tests__/helpers'
 import { toast } from 'sonner'
 import { BowlGamesCard } from '../bowl-games-card'
@@ -307,7 +307,7 @@ describe('BowlGamesCard: held changes, the Include dialogs and voids', () => {
 
 describe('BowlEntrantsCard: why an email was not sent', () => {
   const entrant = {
-    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
+    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks', verified: false }],
     confirmation_sent_at: null, confirmation_error: 'Mailbox unavailable', created_at: '2026-12-06T10:00:00.000Z',
     owes: 0, repick_notice_sent_at: null, repick_notice_error: null,
   }
@@ -428,11 +428,11 @@ describe('BowlSettingsCard: finishing the pool', () => {
 
 describe('BowlEntrantsCard: fixing people and entries', () => {
   const pat = {
-    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
+    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks', verified: false }],
     confirmation_sent_at: '2026-12-06T10:00:00.000Z', confirmation_error: null, created_at: '2026-12-06T10:00:00.000Z',
     owes: 0, repick_notice_sent_at: null, repick_notice_error: null,
   }
-  const two = { ...pat, id: 'en-2', name: 'Sam', email: 'sam@example.com', entryCount: 2, entries: [{ id: 'ey-2', entryName: 'Sam A' }, { id: 'ey-3', entryName: 'Sam B' }] }
+  const two = { ...pat, id: 'en-2', name: 'Sam', email: 'sam@example.com', entryCount: 2, entries: [{ id: 'ey-2', entryName: 'Sam A', verified: false }, { id: 'ey-3', entryName: 'Sam B', verified: false }] }
   const off = { ...pat, id: 'en-3', name: 'Lee', email: 'lee@example.com', active: false }
   const card = (entrants = [pat, two, off]) => render(<BowlEntrantsCard bowlPoolId="bp-1" entryCount={4} entrants={entrants} owed={{ people: 0, entries: 0, notEmailed: 0, skipped: 0 }} />)
   const dlg = () => screen.getByRole('dialog')
@@ -554,7 +554,7 @@ describe('BowlEntrantsCard: fixing people and entries', () => {
 
 describe('BowlEntrantsCard: who owes a pick', () => {
   const base = {
-    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks' }],
+    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks', verified: false }],
     confirmation_sent_at: '2026-12-06T10:00:00.000Z', confirmation_error: null, created_at: '2026-12-06T10:00:00.000Z',
     owes: 0, repick_notice_sent_at: null as string | null, repick_notice_error: null as string | null,
   }
@@ -1098,5 +1098,158 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={0} />)
     fireEvent.click(screen.getByRole('button', { name: /Sync from ESPN/ }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('A sync is already running. Try again in a few seconds.'))
+  })
+})
+
+describe('BowlEntrantsCard: verified', () => {
+  const base = {
+    id: 'en-1', name: 'Pat', email: 'pat@example.com', active: true, entryCount: 1, entries: [{ id: 'ey-1', entryName: 'Pat Picks', verified: true }],
+    confirmation_sent_at: '2026-12-06T10:00:00.000Z', confirmation_error: null, created_at: '2026-12-06T10:00:00.000Z',
+    owes: 0, repick_notice_sent_at: null, repick_notice_error: null,
+  }
+  const sam = (a = true, b = false) => ({
+    ...base, id: 'en-2', name: 'Sam', email: 'sam@example.com', entryCount: 2,
+    entries: [{ id: 'ey-2', entryName: 'Sam A', verified: a }, { id: 'ey-3', entryName: 'Sam B', verified: b }],
+  })
+  const ui = (entrants = [base, sam()]) => (
+    <BowlEntrantsCard bowlPoolId="bp-1" entryCount={3} entrants={entrants} owed={{ people: 0, entries: 0, notEmailed: 0, skipped: 0 }} />
+  )
+  const table = () => within(screen.getByRole('table'))
+  const box = (name: string) => table().getByRole('checkbox', { name: `${name} verified` })
+  /** A fetch whose replies are settled by hand, in any order. */
+  let settle: Array<(ok: boolean) => void> = []
+  const heldFetch = () => {
+    settle = []
+    const fn = vi.fn(() => new Promise(resolve => {
+      settle.push(ok => resolve({ ok, json: async () => (ok ? { success: true } : { error: 'Entry not found.' }) }))
+    }))
+    vi.stubGlobal('fetch', fn)
+    return { fn, settle }
+  }
+  beforeEach(() => { vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear() })
+  // React keeps every optimistic change until the last pending save ends, so none may outlive its test.
+  afterEach(async () => {
+    await act(async () => { settle.forEach(end => end(true)) })
+    vi.unstubAllGlobals()
+  })
+
+  it('shows one box per entry in the person\'s row, with Unverified only beside an unchecked one', () => {
+    render(ui())
+    expect(table().getAllByRole('row')).toHaveLength(3) // the heading, Pat, Sam
+    expect(box('Pat Picks')).toBeChecked()
+    expect(box('Sam A')).toBeChecked()
+    expect(box('Sam B')).not.toBeChecked()
+    expect(table().getAllByText('Unverified')).toHaveLength(1)
+    expect(screen.getByText('2 of 3 verified')).toBeInTheDocument()
+  })
+
+  it('has the same boxes in the stacked list for phones', () => {
+    render(ui())
+    const list = screen.getAllByRole('list').find(l => l.classList.contains('lg:hidden'))!
+    expect(within(list).getAllByRole('checkbox').map(b => b.getAttribute('aria-label'))).toEqual(['Pat Picks verified', 'Sam A verified', 'Sam B verified'])
+  })
+
+  it('never mentions money', () => {
+    const { container } = render(ui())
+    expect(container.textContent).not.toMatch(/paid|pay|money|owe|fee|\$|cash|venmo/i)
+  })
+
+  it('posts the one entry, changes the box and the count at once, and follows the server after', async () => {
+    const { fn, settle } = heldFetch()
+    const { rerender } = render(ui())
+    fireEvent.click(box('Sam B'))
+    await waitFor(() => expect(box('Sam B')).toBeChecked())
+    expect(screen.getByText('3 of 3 verified')).toBeInTheDocument()
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(lastBody(fn as never)).toEqual({ bowlPoolId: 'bp-1', action: 'set_verified', entryId: 'ey-3', verified: true })
+    rerender(ui([base, sam(true, true)]))
+    settle[0](true)
+    await waitFor(() => expect(box('Sam B')).toBeChecked())
+    // Another commissioner unchecks it: the next load wins.
+    rerender(ui([base, sam(true, false)]))
+    await waitFor(() => expect(box('Sam B')).not.toBeChecked())
+  })
+
+  it('unchecks too', async () => {
+    const { fn } = heldFetch()
+    render(ui())
+    fireEvent.click(box('Pat Picks'))
+    await waitFor(() => expect(box('Pat Picks')).not.toBeChecked())
+    expect(lastBody(fn as never)).toMatchObject({ entryId: 'ey-1', verified: false })
+  })
+
+  it('puts the box back and names the entry when the save fails', async () => {
+    const { settle } = heldFetch()
+    render(ui())
+    fireEvent.click(box('Sam B'))
+    await waitFor(() => expect(box('Sam B')).toBeChecked())
+    settle[0](false)
+    await waitFor(() => expect(box('Sam B')).not.toBeChecked())
+    expect(toast.error).toHaveBeenCalledWith('Sam B was not changed: Entry not found.')
+    expect(screen.getByText('2 of 3 verified')).toBeInTheDocument()
+  })
+
+  it('gives up on a save with no reply, puts the box back and says so', async () => {
+    const fn = vi.fn(async (_url: string, init: RequestInit) => { void init; throw new TypeError('Failed to fetch') })
+    vi.stubGlobal('fetch', fn)
+    render(ui())
+    fireEvent.click(box('Sam B'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Sam B was not changed: could not reach the site.'))
+    await waitFor(() => expect(box('Sam B')).not.toBeChecked())
+    expect(fn.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('a double tap sends one request; another entry can be changed meanwhile and neither flips back', async () => {
+    const { fn, settle } = heldFetch()
+    render(ui())
+    fireEvent.click(box('Sam B'))
+    fireEvent.click(box('Sam B'))
+    expect(fn).toHaveBeenCalledTimes(1)
+    fireEvent.click(box('Sam A'))
+    expect(fn).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(box('Sam A')).not.toBeChecked())
+    settle[1](true)
+    await waitFor(() => expect(box('Sam B')).toBeChecked())
+    expect(box('Sam A')).not.toBeChecked()
+  })
+
+  it('"Not verified only" keeps a person with any unchecked entry, all their entries shown', () => {
+    render(ui())
+    fireEvent.click(screen.getByRole('switch', { name: 'Not verified only' }))
+    expect(table().queryByText('Pat')).not.toBeInTheDocument()
+    expect(box('Sam A')).toBeChecked()
+    expect(box('Sam B')).not.toBeChecked()
+  })
+
+  it('"Not verified only" says so when every entry is verified', () => {
+    render(ui([base]))
+    fireEvent.click(screen.getByRole('switch', { name: 'Not verified only' }))
+    expect(screen.getByText('Every entry is verified.')).toBeInTheDocument()
+  })
+
+  it('with "Not verified only" on, checking the last one offers Undo, since the row leaves', async () => {
+    const { fn, settle } = heldFetch()
+    const { rerender } = render(ui())
+    fireEvent.click(screen.getByRole('switch', { name: 'Not verified only' }))
+    fireEvent.click(box('Sam B'))
+    await waitFor(() => expect(screen.getByText('Every entry is verified.')).toBeInTheDocument())
+    rerender(ui([base, sam(true, true)]))
+    settle[0](true)
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
+    const [text, opts] = vi.mocked(toast.success).mock.calls[0] as unknown as [string, { action: { label: string; onClick: () => void } }]
+    expect(text).toBe('Sam B verified')
+    expect(opts.action.label).toBe('Undo')
+    opts.action.onClick()
+    await waitFor(() => expect(fn).toHaveBeenCalledTimes(2))
+    expect(lastBody(fn as never)).toMatchObject({ entryId: 'ey-3', verified: false })
+  })
+
+  it('says nothing extra when the row stays in view', async () => {
+    const { settle } = heldFetch()
+    render(ui())
+    fireEvent.click(box('Sam B'))
+    settle[0](true)
+    await waitFor(() => expect(box('Sam B')).not.toBeChecked()) // the props did not change in this test
+    expect(toast.success).not.toHaveBeenCalled()
   })
 })

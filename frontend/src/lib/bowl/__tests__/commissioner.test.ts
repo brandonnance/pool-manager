@@ -113,7 +113,7 @@ describe('requireBowlCommissioner', () => {
 })
 
 describe('getBowlData entrants', () => {
-  it('returns each person\'s entries oldest first', async () => {
+  it('returns each person\'s entries oldest first, each with its verified mark', async () => {
     const { createAdminClient } = await import('@/lib/supabase/admin')
     const { getBowlData } = await import('@/lib/data/bowl')
     const rows: Record<string, unknown> = {
@@ -125,10 +125,10 @@ describe('getBowlData entrants', () => {
         { id: 'en-2', name: 'Sam', email: 'sam@example.com', active: false, confirmation_sent_at: null, confirmation_error: null, created_at: 'y' },
       ],
       bowl_entries: [
-        { id: 'e3', entrant_id: 'en-1', entry_name: 'Third', submitted_at: '2026-12-03T00:00:00Z' },
-        { id: 'e1', entrant_id: 'en-1', entry_name: 'First', submitted_at: '2026-12-01T00:00:00Z' },
-        { id: 'e2', entrant_id: 'en-1', entry_name: 'Second', submitted_at: '2026-12-02T00:00:00Z' },
-        { id: 'e4', entrant_id: 'en-2', entry_name: 'Sam One', submitted_at: '2026-12-02T00:00:00Z' },
+        { id: 'e3', entrant_id: 'en-1', entry_name: 'Third', submitted_at: '2026-12-03T00:00:00Z', verified: false },
+        { id: 'e1', entrant_id: 'en-1', entry_name: 'First', submitted_at: '2026-12-01T00:00:00Z', verified: true },
+        { id: 'e2', entrant_id: 'en-1', entry_name: 'Second', submitted_at: '2026-12-02T00:00:00Z', verified: true },
+        { id: 'e4', entrant_id: 'en-2', entry_name: 'Sam One', submitted_at: '2026-12-02T00:00:00Z', verified: false },
       ],
     }
     vi.mocked(createAdminClient).mockReturnValue({
@@ -145,10 +145,10 @@ describe('getBowlData entrants', () => {
     const data = await getBowlData('pool-1')
     expect(data!.entryCount).toBe(4)
     expect(data!.entrants[0].entries).toEqual([
-      { id: 'e1', entryName: 'First' }, { id: 'e2', entryName: 'Second' }, { id: 'e3', entryName: 'Third' },
+      { id: 'e1', entryName: 'First', verified: true }, { id: 'e2', entryName: 'Second', verified: true }, { id: 'e3', entryName: 'Third', verified: false },
     ])
     expect(data!.entrants[0].entryCount).toBe(3)
-    expect(data!.entrants[1].entries).toEqual([{ id: 'e4', entryName: 'Sam One' }])
+    expect(data!.entrants[1].entries).toEqual([{ id: 'e4', entryName: 'Sam One', verified: false }])
   })
 })
 

@@ -74,6 +74,7 @@ const requests: Array<[string, (r: NextRequest) => Promise<Response>, string, Re
   ['entrants update_entrant', entrantsPOST, '/api/bowl/entrants', { action: 'update_entrant', entrantId: 'en-1', email: 'new@example.com' }],
   ['entrants remove_entry', entrantsPOST, '/api/bowl/entrants', { action: 'remove_entry', entryId: 'ey-1' }],
   ['entrants set_active', entrantsPOST, '/api/bowl/entrants', { action: 'set_active', entrantId: 'en-1', active: false }],
+  ['entrants set_verified', entrantsPOST, '/api/bowl/entrants', { action: 'set_verified', entryId: 'ey-1', verified: true }],
   ['entrants notify_repick', entrantsPOST, '/api/bowl/entrants', { action: 'notify_repick', mode: 'new' }],
 ]
 
@@ -1017,6 +1018,38 @@ describe('POST /api/bowl/entrants set_active', () => {
     const res = await run(fake, { active: 'no' })
     expect(res.status).toBe(400)
     expect(fake.calls).toEqual([])
+  })
+})
+
+describe('POST /api/bowl/entrants set_verified', () => {
+  const run = async (fake: ReturnType<typeof entrantAdmin>, body: Record<string, unknown> = {}) => {
+    vi.mocked(createAdminClient).mockReturnValue(fake as never)
+    check.mockResolvedValueOnce(allowed)
+    return entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', action: 'set_verified', entryId: 'ey-1', verified: true, ...body }))
+  }
+  it.each([true, false])('writes only verified (%s), filtered on the entry and the pool', async verified => {
+    const fake = entrantAdmin()
+    const res = await run(fake, { verified })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true })
+    expect(fake.calls.filter(c => c.op !== 'select')).toEqual([
+      { op: 'update', table: 'bowl_entries', values: { verified }, where: { id: 'ey-1', bowl_pool_id: 'bp-1' } },
+    ])
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('is 404 for an entry not in this pool', async () => {
+    const fake = entrantAdmin({ entry: null })
+    const res = await run(fake, { entryId: 'ey-other' })
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'Entry not found.' })
+  })
+  it('is 400 with no entry id, or when verified is not a boolean, and touches nothing', async () => {
+    for (const body of [{ entryId: '' }, { entryId: 7 }, { verified: 'yes' }, { verified: null }]) {
+      const fake = entrantAdmin()
+      const res = await run(fake, body)
+      expect(res.status).toBe(400)
+      expect(fake.calls).toEqual([])
+    }
   })
 })
 
