@@ -36,7 +36,6 @@ interface Props {
   publicSlug: string | null
   entries: NdDashboardEntry[]
   seasonTotals: Record<string, number>
-  appOrigin: string
 }
 
 type View = 'all' | 'never_opened' | 'disabled'
@@ -58,7 +57,7 @@ function nameOf(e: NdDashboardEntry): string {
   return e.display_name ?? e.email.split('@')[0]
 }
 
-export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, appOrigin }: Props) {
+export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: Props) {
   const router = useRouter()
   const [raw, setRaw] = useState('')
   const [sendInvites, setSendInvites] = useState(true)
@@ -69,8 +68,6 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
   const [view, setView] = useState<View>('all')
   const [busy, setBusy] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<NdDashboardEntry[] | null>(null)
-
-  const linkFor = (token: string) => (publicSlug ? `${appOrigin}/desperation/${publicSlug}/e/${token}` : null)
 
   const parsedCount = useMemo(
     () => new Set(raw.split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter((s) => s.includes('@'))).size,
@@ -218,12 +215,13 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
   }
 
   /**
-   * Copy link, resend invite and the more menu for one player. The same
-   * controls in both layouts: compact in the desktop table, full-size tap
-   * targets in the phone list.
+   * Copy link, resend invite and the more menu for one player. Copy link shows
+   * only where the server sent a link (the viewer's own entry, or every entry
+   * for a super admin). The same controls in both layouts: compact in the
+   * desktop table, full-size tap targets in the phone list.
    */
   const entryActions = (e: NdDashboardEntry, phone: boolean) => {
-    const url = linkFor(e.access_token)
+    const { url } = e
     const button = phone ? 'size-11' : 'size-7'
     const icon = phone ? 'size-4' : 'size-3.5'
     return (
@@ -385,6 +383,11 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, app
                 </tbody>
               </table>
             </div>
+            {publicSlug && entries.some((e) => e.active && !e.url) && (
+              <p className="text-xs text-muted-foreground">
+                Private links go only to the player. If someone loses theirs, the send button emails it to them again.
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
               Disable keeps a player&apos;s history but shuts off their link and hides them from the board. Remove deletes them for good.
             </p>

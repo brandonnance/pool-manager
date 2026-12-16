@@ -6,6 +6,14 @@ import { POOLS, SEASON, espnEvent, espnReply, memoryAdmin, ndEntry, ndGame, ndPi
 
 const NOW = new Date('2026-10-27T05:00:00.000Z') // just after the Monday game
 
+/** The commissioner page reads players and scores with the admin client it makes itself. */
+let pageWorld: ReturnType<typeof memoryAdmin>
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => pageWorld.admin }))
+function commissionerPage(world: ReturnType<typeof memoryAdmin>) {
+  pageWorld = world
+  return getDesperationData(world.admin, 'p1', { email: null, isCommissioner: true, isSuperAdmin: false })
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
 })
@@ -157,7 +165,7 @@ describe('season totals', () => {
   })
 
   it('the commissioner page shows the same totals', async () => {
-    const { ndSeasonTotals } = await getDesperationData(fullSeason().admin, 'p1')
+    const { ndSeasonTotals } = await commissionerPage(fullSeason())
     expect(ndSeasonTotals).toEqual(everyTotal)
   })
 
@@ -176,6 +184,6 @@ describe('season totals', () => {
   it.each(['nd_entries', 'nd_week_scores'])('the commissioner page does not show zeros when %s cannot be read', async (table) => {
     const world = fullSeason()
     world.fail({ table, op: 'select' })
-    await expect(getDesperationData(world.admin, 'p1')).rejects.toThrow(`${table} select failed`)
+    await expect(commissionerPage(world)).rejects.toThrow(`${table} select failed`)
   })
 })

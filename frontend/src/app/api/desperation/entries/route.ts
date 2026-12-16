@@ -1,6 +1,5 @@
 /**
  * @fileoverview Manage entries for an ND pool (commissioner)
- * @route GET    /api/desperation/entries?ndPoolId=   list entries (with links)
  * @route POST   /api/desperation/entries              import emails, resend invites, or add self
  * @route PATCH  /api/desperation/entries              disable / re-enable entries
  * @route DELETE /api/desperation/entries              remove entries for good (picks + scores go too)
@@ -20,36 +19,18 @@
  * @request_body (DELETE)
  * - ndPoolId: string
  * - entryIds: string[]
+ *
+ * No reply carries a private link or token: a commissioner also plays, so a
+ * player's link only ever goes to that player's email.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireCommissioner, getWeeks } from '@/lib/desperation/server'
 import { joinWeekFor } from '@/lib/desperation/schedule'
-import { entryUrl } from '@/lib/desperation/emails'
 import { sendInviteEmails } from '@/lib/desperation/send'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MAX_BATCH = 500
-
-export async function GET(request: NextRequest) {
-  const ndPoolId = request.nextUrl.searchParams.get('ndPoolId')
-  if (!ndPoolId) return NextResponse.json({ error: 'ndPoolId required' }, { status: 400 })
-
-  const admin = createAdminClient()
-  const auth = await requireCommissioner(admin, ndPoolId)
-  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
-
-  const { data: entries } = await admin
-    .from('nd_entries')
-    .select('id, email, display_name, access_token, active, joined_week, invite_sent_at, last_seen_at, created_at')
-    .eq('nd_pool_id', ndPoolId)
-    .order('created_at')
-
-  const slug = auth.ndPool.public_slug
-  return NextResponse.json({
-    entries: (entries ?? []).map((e) => ({ ...e, url: slug ? entryUrl(slug, e.access_token) : null })),
-  })
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -67,8 +48,8 @@ export async function POST(request: NextRequest) {
     const sendInvites = body.sendInvites !== false
     const joinedWeek = async () => joinWeekFor(await getWeeks(admin, auth.ndPool.season_year)) ?? 1
 
-    // Mode 0: the commissioner adds themself as a player. No invite email — they're
-    // looking at the link on the dashboard already.
+    // Mode 0: the commissioner adds themself as a player. No invite email — the
+    // dashboard shows them their own link once the page refreshes.
     if (body.self === true) {
       const email = auth.email
       if (!email || !EMAIL_RE.test(email)) {
@@ -76,25 +57,17 @@ export async function POST(request: NextRequest) {
       }
       const { data: existing } = await admin
         .from('nd_entries')
-        .select('id, email, access_token')
+        .select('id')
         .eq('nd_pool_id', ndPoolId)
         .eq('email', email)
         .maybeSingle()
-      let entry = existing
-      if (!entry) {
-        const { data, error } = await admin
+      if (!existing) {
+        const { error } = await admin
           .from('nd_entries')
           .insert({ nd_pool_id: ndPoolId, email, display_name: auth.displayName, joined_week: await joinedWeek() })
-          .select('id, email, access_token')
-          .single()
-        if (error || !data) return NextResponse.json({ error: error?.message ?? 'Insert failed' }, { status: 500 })
-        entry = data
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 })
       }
-      return NextResponse.json({
-        success: true,
-        created: existing ? 0 : 1,
-        entry: { ...entry, url: entryUrl(slug, entry.access_token) },
-      })
+      return NextResponse.json({ success: true, created: existing ? 0 : 1 })
     }
 
     // Mode 1: resend to existing entries

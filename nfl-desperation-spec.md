@@ -193,6 +193,8 @@ Resend is already installed, keyed (`RESEND_API_KEY`), and sending from
 
 ### Commissioner as a player
 - Dashboard "My Entry" card (commissioner only): matches the signed-in email against the roster.
+  It is the only private link a commissioner's page carries. Every other player's link goes only to
+  that player's email (Entries card → resend, or the public join page); a super admin sees all links.
   "Add me as a player" → `POST /api/desperation/entries {self:true}` creates the entry with the
   account's display name and no invite email; then the card shows Open my picks / Copy link.
   The commissioner makes picks on the normal player page like everyone else. While signed in to the
@@ -236,7 +238,7 @@ known and unknown emails; Resend delivery to brandon@turbovets.com.
 5. Game days: player boards poll every 30s; scores refresh from ESPN lazily (20s server throttle).
    Commissioner can force with **Refresh scores**.
 6. Week finalizes automatically when every game reaches final/canceled; standings update.
-7. Lost link → `/desperation/<slug>` → email → link re-sent. Or Entries card → copy/resend.
+7. Lost link → `/desperation/<slug>` → email → link re-sent. Or Entries card → resend (it goes to the player's email).
 8. Typos / no-shows → Entries card → **Never opened** filter → remove. Kick someone → row menu → Disable.
 
 ## Not yet built

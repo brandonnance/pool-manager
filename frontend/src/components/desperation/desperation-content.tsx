@@ -51,7 +51,7 @@ export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, e
           isCommissioner={isCommissioner}
         />
         {isCommissioner && (
-          <NdEntriesCard ndPoolId={ndPool.id} publicSlug={ndPool.public_slug} entries={entries} seasonTotals={seasonTotals} appOrigin={appOrigin} />
+          <NdEntriesCard ndPoolId={ndPool.id} publicSlug={ndPool.public_slug} entries={entries} seasonTotals={seasonTotals} />
         )}
       </div>
 
@@ -59,11 +59,9 @@ export function DesperationContent({ ndPool, weeks, currentWeek, currentGames, e
         {isCommissioner && (
           <NdMyEntryCard
             ndPoolId={ndPool.id}
-            publicSlug={ndPool.public_slug}
             mine={mine}
             viewerEmail={viewerEmail}
             seasonPoints={mine ? seasonTotals[mine.id] ?? 0 : 0}
-            appOrigin={appOrigin}
           />
         )}
         <Card>

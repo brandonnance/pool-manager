@@ -118,7 +118,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
   const golfResult = pool.type === 'golf'
     ? await getGolfData(supabase, id, pool.status) : null
   const ndResult = pool.type === 'nfl_desperation'
-    ? await getDesperationData(supabase, id) : null
+    ? await getDesperationData(supabase, id, { email: user.email ?? null, isCommissioner, isSuperAdmin }) : null
   // Bowl Buster tables are admin-client only: load them for commissioners and nobody else.
   const bowlData = pool.type === 'bowl_buster' && isCommissioner
     ? await getBowlData(id) : null

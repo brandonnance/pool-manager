@@ -10,12 +10,10 @@ import type { NdDashboardEntry } from '@/lib/data/desperation'
 
 interface Props {
   ndPoolId: string
-  publicSlug: string | null
   /** The signed-in commissioner's entry in this pool, matched by email; null if they haven't joined */
   mine: NdDashboardEntry | null
   viewerEmail: string | null
   seasonPoints: number
-  appOrigin: string
 }
 
 /**
@@ -23,12 +21,12 @@ interface Props {
  * private player link — so this card is just the shortcut: create the entry if
  * missing, otherwise open / copy the link.
  */
-export function NdMyEntryCard({ ndPoolId, publicSlug, mine, viewerEmail, seasonPoints, appOrigin }: Props) {
+export function NdMyEntryCard({ ndPoolId, mine, viewerEmail, seasonPoints }: Props) {
   const router = useRouter()
   const [adding, setAdding] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  const url = mine && publicSlug ? `${appOrigin}/desperation/${publicSlug}/e/${mine.access_token}` : null
+  const url = mine?.url ?? null
 
   const addMe = async () => {
     setAdding(true)
