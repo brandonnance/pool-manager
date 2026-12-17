@@ -12,7 +12,7 @@
  * - Valid token + logged in: Pool info + join button
  *
  * @features
- * - Token validation via RPC (validate_join_link)
+ * - Token validation (loadInvite)
  * - Pool/org name display from validated token
  * - Redirect preservation through login/signup flow
  * - Join request submission (via JoinPoolAction component)
@@ -21,30 +21,20 @@
  * - JoinPoolAction: Client component that calls request_join_pool RPC
  *
  * @data_fetching
- * - validate_join_link RPC: Checks token validity, expiration, max uses
- * - Returns pool_id, pool_name, org_name on success
+ * - loadInvite (lib/data/invite.ts): checks the token and says what the invite is for. In Squares,
+ *   Bowl Buster and Desperation, whose players have no accounts, it is for helping to run the pool
  */
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
-import { createAnonClient } from '@/lib/supabase/anon'
+import { loadInvite } from '@/lib/data/invite'
 import { shareMetadata } from '@/lib/share-metadata'
 import { JoinPoolAction } from './join-action'
 import { Button } from '@/components/ui/button'
 import { BRAND_NAME, Wordmark } from '@/components/brand/wordmark'
 
-/** Result from validate_join_link RPC */
 interface PageProps {
   params: Promise<{ token: string }>
-}
-
-/** Result from validate_join_link RPC */
-interface ValidateResult {
-  valid: boolean
-  error?: string
-  pool_id?: string
-  pool_name?: string
-  org_name?: string
 }
 
 /**
@@ -53,17 +43,15 @@ interface ValidateResult {
  */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { token } = await params
-  const { data } = await createAnonClient().rpc('validate_join_link', { p_token: token })
-  const invite = data as ValidateResult | null
+  const { invite } = await loadInvite(token)
   const robots = { index: false, follow: false }
-  if (!invite?.valid || !invite.pool_name) return { title: `Pool invite · ${BRAND_NAME}`, robots }
+  if (!invite) return { title: `Pool invite · ${BRAND_NAME}`, robots }
+  const open = invite.toRun ? 'Open the link to say yes.' : 'Open the link to join.'
   return {
     ...shareMetadata({
-      title: `You're invited to ${invite.pool_name}`,
-      tabTitle: `Join ${invite.pool_name}`,
-      description: invite.org_name
-        ? `From ${invite.org_name}. Open the link to join.`
-        : 'Open the link to join.',
+      title: `${invite.lead} ${invite.poolName}`,
+      tabTitle: invite.toRun ? `Help run ${invite.poolName}` : `Join ${invite.poolName}`,
+      description: invite.orgName ? `From ${invite.orgName}. ${open}` : open,
     }),
     robots,
   }
@@ -75,19 +63,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  */
 export default async function JoinPage({ params }: PageProps) {
   const { token } = await params
-  const supabase = await createClient()
+  const loaded = await loadInvite(token)
 
-  // Validate the token
-  const { data, error } = await supabase.rpc('validate_join_link', { p_token: token })
-
-  const result = data as ValidateResult | null
-
-  if (error || !result || !result.valid) {
+  if (!loaded.invite) {
     return (
       <JoinSheet>
         <h1 className="font-display text-4xl leading-none">This invite didn&apos;t work</h1>
         <p className="mt-3 text-ink-muted">
-          {result?.error || 'The link may be old or cut off.'} Ask whoever runs the pool for a fresh one.
+          {loaded.error || 'The link may be old or cut off.'} Ask whoever runs the pool for a fresh one.
         </p>
         <Button asChild className="mt-6 w-full">
           <Link href="/login">Go to sign in</Link>
@@ -96,14 +79,17 @@ export default async function JoinPage({ params }: PageProps) {
     )
   }
 
+  const { invite } = loaded
+
   // Check if user is logged in
+  const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  const invite = (
+  const heading = (
     <>
-      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">You&apos;re invited to</p>
-      <h1 className="mt-2 font-display text-[2.6rem] leading-[0.95] text-balance">{result.pool_name}</h1>
-      <p className="mt-1 text-sm text-ink-muted">{result.org_name}</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">{invite.lead}</p>
+      <h1 className="mt-2 font-display text-[2.6rem] leading-[0.95] text-balance">{invite.poolName}</h1>
+      <p className="mt-1 text-sm text-ink-muted">{invite.orgName}</p>
     </>
   )
 
@@ -111,9 +97,9 @@ export default async function JoinPage({ params }: PageProps) {
     // User is logged in - show join action
     return (
       <JoinSheet>
-        {invite}
+        {heading}
         <div className="mt-6">
-          <JoinPoolAction token={token} poolId={result.pool_id!} />
+          <JoinPoolAction token={token} toRun={invite.toRun} />
         </div>
       </JoinSheet>
     )
@@ -124,8 +110,8 @@ export default async function JoinPage({ params }: PageProps) {
 
   return (
     <JoinSheet>
-      {invite}
-      <p className="mt-6 text-ink-muted">Sign in or create an account to join.</p>
+      {heading}
+      <p className="mt-6 text-ink-muted">Sign in or create an account to {invite.toRun ? 'say yes. To play, use the pool\'s own link instead' : 'join'}.</p>
       <div className="mt-4 space-y-3">
         <Button asChild className="w-full">
           <Link href={`/login?next=${encodeURIComponent(callbackUrl)}`}>Sign in</Link>

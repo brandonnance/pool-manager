@@ -6,8 +6,9 @@
  *
  * @description
  * Comprehensive member management for pool commissioners. Handles pending
- * approvals, member roles, invite links. Squares pools use the public-facing
- * model (participant names, no user accounts) so only commissioners are shown.
+ * approvals, member roles, invite links. Only for the types people join with an
+ * account (blind draw, golf): Squares, Bowl Buster and Desperation go to the
+ * "Who runs this pool" card on their Settings tab.
  *
  * @features
  * - View pending membership requests with approve/reject
@@ -16,7 +17,6 @@
  * - Remove members from pool
  * - Generate and manage invite links
  * - Add existing org members directly to pool
- * - Squares pools: shows only commissioners (participants don't need accounts)
  *
  * @components
  * - MemberActions: Approve/reject/remove/promote buttons
@@ -26,7 +26,7 @@
  * - AddOrgMemberButton: Add org member to pool directly
  */
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { LocalTime } from '@/components/local-time'
 import {
@@ -43,6 +43,7 @@ import { CopyLinkButton } from '@/components/members/copy-link-button'
 import { DeleteLinkButton } from '@/components/members/delete-link-button'
 import { AddOrgMemberButton } from '@/components/members/add-org-member-button'
 import { getPoolPermissions } from '@/lib/permissions'
+import { playersNeedNoAccount } from '@/lib/pools/pool-people'
 
 /** Page props with dynamic route parameters */
 interface PageProps {
@@ -57,7 +58,6 @@ interface PageProps {
  *
  * @data_fetching
  * - pools: Pool details with org info
- * - sq_pools: Squares config (for lock status)
  * - pool_memberships: All memberships for this pool
  * - profiles: Display names for all members
  * - join_links: Active invite links
@@ -90,18 +90,7 @@ export default async function PoolMembersPage({ params }: PageProps) {
     notFound()
   }
 
-  // For squares pools (any type), get the lock status
-  const isSquaresPool = pool.type === 'squares'
-  let isSquaresLocked = false
-
-  if (isSquaresPool) {
-    const { data: sqPool } = await supabase
-      .from('sq_pools')
-      .select('id, numbers_locked')
-      .eq('pool_id', id)
-      .single()
-    isSquaresLocked = sqPool?.numbers_locked ?? false
-  }
+  if (playersNeedNoAccount(pool.type)) redirect(`/pools/${id}?tab=settings`)
 
   // Get user permissions for this pool
   const {
@@ -133,15 +122,9 @@ export default async function PoolMembersPage({ params }: PageProps) {
 
   const profileMap = new Map(profiles?.map(p => [p.id, p]) ?? [])
 
-  // Squares pools use public-facing model — only show commissioners
-  const filteredMemberships = isSquaresPool
-    ? memberships?.filter(m => m.role === 'commissioner')
-    : memberships
-
   // Count by status
-  const pendingCount = filteredMemberships?.filter(m => m.status === 'pending').length ?? 0
-  const approvedCount = filteredMemberships?.filter(m => m.status === 'approved').length ?? 0
-  const commissionerCount = memberships?.filter(m => m.role === 'commissioner' && m.status === 'approved').length ?? 0
+  const pendingCount = memberships?.filter(m => m.status === 'pending').length ?? 0
+  const approvedCount = memberships?.filter(m => m.status === 'approved').length ?? 0
 
   // Get join links
   const { data: joinLinks } = await supabase
@@ -213,35 +196,22 @@ export default async function PoolMembersPage({ params }: PageProps) {
       <div className="flex justify-between items-center mb-6">
         <div>
           <h1 className="text-2xl font-bold text-ink">
-            {isSquaresPool ? 'Manage Commissioners' : 'Manage Members'}
+            Manage Members
           </h1>
           <p className="text-ink-muted mt-1">
-            {isSquaresPool ? (
-              <>
-                {commissionerCount} commissioner{commissionerCount !== 1 ? 's' : ''}
-                <span className="text-muted-foreground ml-2">
-                  (Participants don&apos;t need accounts)
-                </span>
-              </>
-            ) : (
-              <>
-                {approvedCount} approved member{approvedCount !== 1 ? 's' : ''}
-                {pendingCount > 0 && (
-                  <span className="ml-2 text-yellow-600">
-                    ({pendingCount} pending)
-                  </span>
-                )}
-              </>
+            {approvedCount} approved member{approvedCount !== 1 ? 's' : ''}
+            {pendingCount > 0 && (
+              <span className="ml-2 text-yellow-600">
+                ({pendingCount} pending)
+              </span>
             )}
           </p>
         </div>
-        {!isSquaresPool && (
-          <AddOrgMemberButton poolId={id} orgMembers={addableOrgMembers} />
-        )}
+        <AddOrgMemberButton poolId={id} orgMembers={addableOrgMembers} />
       </div>
 
-      {/* Pending Requests Section - squares pools use public-facing model */}
-      {!isSquaresPool && pendingCount > 0 && (
+      {/* Pending Requests Section */}
+      {pendingCount > 0 && (
         <div className="mb-8">
           <h2 className="text-lg font-semibold text-ink mb-3 flex items-center gap-2">
             Pending Requests
@@ -275,8 +245,6 @@ export default async function PoolMembersPage({ params }: PageProps) {
                     memberRole={membership.role}
                     isOrgAdmin={isOrgAdmin}
                     memberId={membership.user_id}
-                    poolType={pool.type}
-                    isSquaresLocked={isSquaresLocked}
                     isMemberSuperAdmin={userProfile?.is_super_admin ?? false}
                     isCurrentUserSuperAdmin={isSuperAdmin}
                   />
@@ -326,8 +294,6 @@ export default async function PoolMembersPage({ params }: PageProps) {
                           memberRole={membership.role}
                           isOrgAdmin={isOrgAdmin}
                           memberId={membership.user_id}
-                          poolType={pool.type}
-                          isSquaresLocked={isSquaresLocked}
                           isMemberSuperAdmin={userProfile?.is_super_admin ?? false}
                           isCurrentUserSuperAdmin={isSuperAdmin}
                         />
@@ -341,27 +307,25 @@ export default async function PoolMembersPage({ params }: PageProps) {
         </div>
       )}
 
-      {/* Approved Members Section (Commissioners for squares pools) */}
+      {/* Approved Members Section */}
       <div>
         <h2 className="text-lg font-semibold text-ink mb-3">
-          {isSquaresPool ? 'Commissioners' : 'Approved Members'}
+          Approved Members
         </h2>
         {approvedCount === 0 ? (
           <div className="text-center py-12 bg-paper rounded-lg shadow">
             <h3 className="text-lg font-medium text-ink mb-2">
-              {isSquaresPool ? 'No commissioners yet' : 'No members yet'}
+              No members yet
             </h3>
             <p className="text-ink-muted">
-              {isSquaresPool
-                ? 'Add org members as commissioners to help manage this pool.'
-                : 'Share a join link to invite people to this pool.'}
+              Share a join link to invite people to this pool.
             </p>
           </div>
         ) : (
           <>
             {/* Mobile Card View */}
             <div className="md:hidden space-y-3">
-              {filteredMemberships?.filter(m => m.status === 'approved').map((membership) => {
+              {memberships?.filter(m => m.status === 'approved').map((membership) => {
                 const userProfile = profileMap.get(membership.user_id)
                 const approverProfile = membership.approved_by
                   ? profileMap.get(membership.approved_by)
@@ -402,8 +366,6 @@ export default async function PoolMembersPage({ params }: PageProps) {
                         memberRole={membership.role}
                         isOrgAdmin={isOrgAdmin}
                         memberId={membership.user_id}
-                        poolType={pool.type}
-                        isSquaresLocked={isSquaresLocked}
                         isMemberSuperAdmin={userProfile?.is_super_admin ?? false}
                         isCurrentUserSuperAdmin={isSuperAdmin}
                       />
@@ -436,7 +398,7 @@ export default async function PoolMembersPage({ params }: PageProps) {
                   </tr>
                 </thead>
                 <tbody className="bg-paper divide-y divide-rule">
-                  {filteredMemberships?.filter(m => m.status === 'approved').map((membership) => {
+                  {memberships?.filter(m => m.status === 'approved').map((membership) => {
                     const userProfile = profileMap.get(membership.user_id)
                     const approverProfile = membership.approved_by
                       ? profileMap.get(membership.approved_by)
@@ -477,8 +439,6 @@ export default async function PoolMembersPage({ params }: PageProps) {
                             memberRole={membership.role}
                             isOrgAdmin={isOrgAdmin}
                             memberId={membership.user_id}
-                            poolType={pool.type}
-                            isSquaresLocked={isSquaresLocked}
                             isMemberSuperAdmin={userProfile?.is_super_admin ?? false}
                             isCurrentUserSuperAdmin={isSuperAdmin}
                           />
@@ -493,117 +453,115 @@ export default async function PoolMembersPage({ params }: PageProps) {
         )}
       </div>
 
-      {/* Invite Links Section - not needed for squares pools */}
-      {!isSquaresPool && (
-        <div className="mt-8">
-          <div className="flex justify-between items-center mb-3">
-            <h2 className="text-lg font-semibold text-ink">Invite Links</h2>
-            <GenerateLinkButton poolId={id} />
-          </div>
-
-          {!joinLinks || joinLinks.length === 0 ? (
-            <div className="text-center py-8 bg-paper rounded-lg shadow">
-              <p className="text-ink-muted">No invite links yet. Generate one to share with others.</p>
-            </div>
-          ) : (
-            <>
-              {/* Mobile Card View */}
-              <div className="md:hidden space-y-3">
-                {joinLinks.map((link) => {
-                  const isExpired = link.expires_at && new Date(link.expires_at) < new Date()
-                  const isMaxedOut = link.max_uses && (link.uses ?? 0) >= link.max_uses
-                  const isActive = !isExpired && !isMaxedOut
-
-                  return (
-                    <div key={link.id} className={`bg-paper rounded-lg shadow p-4 space-y-3 ${!isActive ? 'opacity-60' : ''}`}>
-                      <div>
-                        <code className="text-sm text-ink-muted bg-paper-shade px-2 py-1 rounded break-all">
-                          {link.token}
-                        </code>
-                        {!isActive && (
-                          <span className="ml-2 text-xs text-destructive">
-                            {isExpired ? 'Expired' : 'Max uses reached'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        <span>Uses: {link.uses ?? 0}{link.max_uses ? ` / ${link.max_uses}` : ''}</span>
-                        <span>Expires: {link.expires_at ? <LocalTime at={link.expires_at} as="date" /> : 'Never'}</span>
-                      </div>
-                      <div className="flex gap-2 pt-2 border-t">
-                        {isActive && (
-                          <CopyLinkButton token={link.token} />
-                        )}
-                        <DeleteLinkButton linkId={link.id} />
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Desktop Table View */}
-              <div className="hidden md:block bg-paper rounded-lg shadow overflow-x-auto">
-                <table className="min-w-full divide-y divide-rule">
-                  <thead className="bg-paper-shade">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
-                        Link
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
-                        Uses
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
-                        Expires
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-paper divide-y divide-rule">
-                    {joinLinks.map((link) => {
-                      const isExpired = link.expires_at && new Date(link.expires_at) < new Date()
-                      const isMaxedOut = link.max_uses && (link.uses ?? 0) >= link.max_uses
-                      const isActive = !isExpired && !isMaxedOut
-
-                      return (
-                        <tr key={link.id} className={!isActive ? 'bg-paper-shade' : ''}>
-                          <td className="px-6 py-4">
-                            <code className="text-sm text-ink-muted bg-paper-shade px-2 py-1 rounded break-all">
-                              {link.token}
-                            </code>
-                            {!isActive && (
-                              <span className="ml-2 text-xs text-stamp">
-                                {isExpired ? 'Expired' : 'Max uses reached'}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
-                            {link.uses ?? 0}{link.max_uses ? ` / ${link.max_uses}` : ''}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
-                            {link.expires_at
-                              ? <LocalTime at={link.expires_at} as="date" />
-                              : 'Never'}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="flex gap-2">
-                              {isActive && (
-                                <CopyLinkButton token={link.token} />
-                              )}
-                              <DeleteLinkButton linkId={link.id} />
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+      {/* Invite Links Section */}
+      <div className="mt-8">
+        <div className="flex justify-between items-center mb-3">
+          <h2 className="text-lg font-semibold text-ink">Invite Links</h2>
+          <GenerateLinkButton poolId={id} />
         </div>
-      )}
+
+        {!joinLinks || joinLinks.length === 0 ? (
+          <div className="text-center py-8 bg-paper rounded-lg shadow">
+            <p className="text-ink-muted">No invite links yet. Generate one to share with others.</p>
+          </div>
+        ) : (
+          <>
+            {/* Mobile Card View */}
+            <div className="md:hidden space-y-3">
+              {joinLinks.map((link) => {
+                const isExpired = link.expires_at && new Date(link.expires_at) < new Date()
+                const isMaxedOut = link.max_uses && (link.uses ?? 0) >= link.max_uses
+                const isActive = !isExpired && !isMaxedOut
+
+                return (
+                  <div key={link.id} className={`bg-paper rounded-lg shadow p-4 space-y-3 ${!isActive ? 'opacity-60' : ''}`}>
+                    <div>
+                      <code className="text-sm text-ink-muted bg-paper-shade px-2 py-1 rounded break-all">
+                        {link.token}
+                      </code>
+                      {!isActive && (
+                        <span className="ml-2 text-xs text-destructive">
+                          {isExpired ? 'Expired' : 'Max uses reached'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span>Uses: {link.uses ?? 0}{link.max_uses ? ` / ${link.max_uses}` : ''}</span>
+                      <span>Expires: {link.expires_at ? <LocalTime at={link.expires_at} as="date" /> : 'Never'}</span>
+                    </div>
+                    <div className="flex gap-2 pt-2 border-t">
+                      {isActive && (
+                        <CopyLinkButton token={link.token} />
+                      )}
+                      <DeleteLinkButton linkId={link.id} />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden md:block bg-paper rounded-lg shadow overflow-x-auto">
+              <table className="min-w-full divide-y divide-rule">
+                <thead className="bg-paper-shade">
+                  <tr>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
+                      Link
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
+                      Uses
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
+                      Expires
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-ink-muted uppercase tracking-wider">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="bg-paper divide-y divide-rule">
+                  {joinLinks.map((link) => {
+                    const isExpired = link.expires_at && new Date(link.expires_at) < new Date()
+                    const isMaxedOut = link.max_uses && (link.uses ?? 0) >= link.max_uses
+                    const isActive = !isExpired && !isMaxedOut
+
+                    return (
+                      <tr key={link.id} className={!isActive ? 'bg-paper-shade' : ''}>
+                        <td className="px-6 py-4">
+                          <code className="text-sm text-ink-muted bg-paper-shade px-2 py-1 rounded break-all">
+                            {link.token}
+                          </code>
+                          {!isActive && (
+                            <span className="ml-2 text-xs text-stamp">
+                              {isExpired ? 'Expired' : 'Max uses reached'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
+                          {link.uses ?? 0}{link.max_uses ? ` / ${link.max_uses}` : ''}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
+                          {link.expires_at
+                            ? <LocalTime at={link.expires_at} as="date" />
+                            : 'Never'}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex gap-2">
+                            {isActive && (
+                              <CopyLinkButton token={link.token} />
+                            )}
+                            <DeleteLinkButton linkId={link.id} />
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
 
       {/* Back to Pool */}
       <div className="mt-6">

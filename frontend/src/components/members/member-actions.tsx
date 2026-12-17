@@ -15,8 +15,6 @@ interface MemberActionsProps {
   memberRole?: string
   isOrgAdmin?: boolean
   memberId: string
-  poolType?: string
-  isSquaresLocked?: boolean
   isMemberSuperAdmin?: boolean
   isCurrentUserSuperAdmin?: boolean
 }

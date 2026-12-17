@@ -38,7 +38,7 @@ const baseProps = {
   squares: [],
   games: [],
   winners: [],
-  manage: { header: null, step: 'accepting' as const },
+  manage: { header: null, step: 'accepting' as const, whoRuns: null, asked: 0 },
 }
 
 describe('PlayoffContent: bowl-season pool with no games yet', () => {

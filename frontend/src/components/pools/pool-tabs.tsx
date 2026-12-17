@@ -5,8 +5,20 @@ import { useSearchParams } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { EntryFilter, Need, PoolTabKey } from '@/lib/pools/needs-you'
+import type { PoolStep } from '@/lib/pools/pool-step'
 
 const KEYS: readonly string[] = ['overview', 'entries', 'games', 'settings'] satisfies PoolTabKey[]
+
+/** What a commissioner's page has and a member's does not, the same for every pool type. The page builds it. */
+export interface PoolManage {
+  /** The pool's name and status strip, for the tabs to go under */
+  header: ReactNode
+  step: PoolStep
+  /** The "Who runs this pool" card, for the Settings tab */
+  whoRuns: ReactNode
+  /** How many wait for a yes to help run the pool */
+  asked: number
+}
 
 /** What a "See who" button asked a list to show. A new object for each press, so a second press counts too. */
 export interface Show { only: EntryFilter }

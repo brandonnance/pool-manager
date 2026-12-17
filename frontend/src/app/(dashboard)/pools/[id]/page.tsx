@@ -56,6 +56,10 @@ import { GpPublicUrlDisplay } from '@/components/golf/gp-public-url-display'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { PoolStatusStrip } from '@/components/pools/pool-status-strip'
+import type { PoolManage } from '@/components/pools/pool-tabs'
+import { WhoRunsCard } from '@/components/pools/who-runs-card'
+import { getPoolPeople } from '@/lib/data/pool-people'
+import { playersNeedNoAccount } from '@/lib/pools/pool-people'
 import { bowlStep, storedStep } from '@/lib/pools/pool-step'
 import { bowlView, desperationView, drawView, golfView, squaresView, type StatusView } from '@/lib/pools/status-view'
 import { Button } from '@/components/ui/button'
@@ -173,6 +177,9 @@ export default async function PoolDetailPage({ params }: PageProps) {
   const step = view?.step ?? (bowlPublic ? bowlStep(bowlPublic, pool.status, now) : storedStep(pool.status))
   const typeId = sqPoolData?.id ?? bowlData?.bowlPool.id ?? ndPoolData?.id ?? mmPoolData?.id ?? gpPoolData?.id
 
+  // Players of these pools have no account: what they need is the share link, and commissioners are on the Settings tab
+  const noAccounts = playersNeedNoAccount(pool.type)
+
   const header = (
     <div className="flex flex-col gap-5">
       {/* Top section - pool info and role badge */}
@@ -204,7 +211,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
 
         {/* Action buttons - right side on desktop, below on mobile */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isCommissioner && (
+          {isCommissioner && !noAccounts && (
             <Button variant="outline" size="sm" asChild>
               <Link href={`/pools/${id}/members`}>
                 Manage members
@@ -224,14 +231,20 @@ export default async function PoolDetailPage({ params }: PageProps) {
               hasOrgMembership={!!orgMembership}
             />
           )}
-          {/* Regular users can request to join */}
-          {!isSuperAdmin && !isMember && !isPending && !isCommissioner && <JoinPoolButton poolId={id} />}
+          {/* Regular users can request to join, where joining is how a player gets in */}
+          {!noAccounts && !isSuperAdmin && !isMember && !isPending && !isCommissioner && <JoinPoolButton poolId={id} />}
         </div>
       </div>
       <PoolStatusStrip step={step} manage={isCommissioner && view && typeId ? { view, target: { poolId: id, poolType: pool.type, typeId } } : undefined} />
     </div>
   )
-  const manage = isCommissioner && (sqPoolData || bowlData || ndPoolData) ? { header, step } : null
+
+  // The three types with tabs, for a commissioner
+  let manage: PoolManage | null = null
+  if (isCommissioner && (sqPoolData || bowlData || ndPoolData)) {
+    const people = await getPoolPeople(supabase, pool, { id: user.id, isOrgAdmin, isSuperAdmin })
+    manage = { header, step, asked: people?.asked.length ?? 0, whoRuns: <WhoRunsCard key="who-runs" poolId={id} orgId={pool.org_id} viewerId={user.id} people={people} /> }
+  }
 
   return (
     <div>
@@ -519,8 +532,8 @@ export default async function PoolDetailPage({ params }: PageProps) {
           </CardContent>
         </Card>
       ) : pool.type === 'bowl_buster' && isCommissioner ? (
-        bowlData ? (
-          <BowlContent data={bowlData} header={header} view={{ step, blockers: view?.blockers ?? [] }} />
+        bowlData && manage ? (
+          <BowlContent data={bowlData} blockers={view?.blockers ?? []} manage={manage} />
         ) : (
           <Card>
             <CardContent className="py-8 text-center">

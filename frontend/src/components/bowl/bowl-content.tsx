@@ -1,15 +1,14 @@
 'use client'
 
-import type { ReactNode } from 'react'
 import { Figures, NeedsYou, Overview, ShareLink, TopList } from '@/components/pools/overview'
-import { PoolTabs, usePoolTab } from '@/components/pools/pool-tabs'
+import { PoolTabs, usePoolTab, type PoolManage } from '@/components/pools/pool-tabs'
 import { Button } from '@/components/ui/button'
 import type { BowlDashboardData } from '@/lib/data/bowl'
 import { plain } from '@/lib/bowl/board-view'
 import { beforeLock } from '@/lib/bowl/entry-rules'
 import { gameDone } from '@/lib/bowl/scoring'
 import { countedScoreGames } from '@/lib/bowl/sync'
-import { bowlNeeds } from '@/lib/pools/needs-you'
+import { askedNeeds, bowlNeeds } from '@/lib/pools/needs-you'
 import type { StatusView } from '@/lib/pools/status-view'
 import { BowlEntrantsCard } from './bowl-entrants-card'
 import { BowlGamesCard } from './bowl-games-card'
@@ -18,19 +17,19 @@ import { BowlSettingsCard } from './bowl-settings-card'
 
 interface Props {
   data: BowlDashboardData
-  /** The pool's name and status strip, from the page */
-  header: ReactNode
-  view: Pick<StatusView, 'step' | 'blockers'>
+  /** What has to happen before entries can open */
+  blockers: StatusView['blockers']
+  manage: PoolManage
 }
 
 /** A Bowl Buster pool's page for its commissioner. */
-export function BowlContent({ data, header, view }: Props) {
+export function BowlContent({ data, blockers, manage: { header, step, whoRuns, asked } }: Props) {
   const { tab, setTab, goTo, show } = usePoolTab()
   const { bowlPool, poolStatus, games, entryCount, entrants, owed, top } = data
 
   // The same test the notice route refuses on: once it fails, no notice can go.
   const picksLocked = !beforeLock(bowlPool, poolStatus, new Date())
-  const needs = bowlNeeds({ ...view, games, syncError: bowlPool.last_sync_error, entrants, picksLocked })
+  const needs = [...askedNeeds(step, asked), ...bowlNeeds({ step, blockers, games, syncError: bowlPool.last_sync_error, entrants, picksLocked })]
   const entries = entrants.flatMap(e => e.entries)
   const verified = entries.filter(e => e.verified).length
   const path = `/bowls/${bowlPool.public_slug}`
@@ -52,7 +51,7 @@ export function BowlContent({ data, header, view }: Props) {
             main={<>
               <NeedsYou needs={needs} onGo={goTo} />
               <TopList
-                title={view.step === 'finished' ? 'Final standings' : 'Standings'}
+                title={step === 'finished' ? 'Final standings' : 'Standings'}
                 rows={(top ?? []).map(r => ({ key: r.id, place: r.place, name: r.name, value: plain(r.total) }))}
                 empty={top ? 'Standings start with the first game.' : 'The standings could not be read just now. Reload this page.'}
               >
@@ -69,7 +68,7 @@ export function BowlContent({ data, header, view }: Props) {
         ),
       },
       {
-        key: 'entries', label: 'Entries', count: view.step === 'finished' ? 0 : entries.length - verified, content: (
+        key: 'entries', label: 'Entries', count: step === 'finished' ? 0 : entries.length - verified, content: (
           <BowlEntrantsCard bowlPoolId={bowlPool.id} entryCount={entryCount} entrants={entrants} owed={owed} picksLocked={picksLocked} show={show} />
         ),
       },
@@ -81,7 +80,12 @@ export function BowlContent({ data, header, view }: Props) {
           {bowlPool.seeds_confirmed && seeds}
         </>,
       },
-      { key: 'settings', label: 'Settings', content: <BowlSettingsCard bowlPool={bowlPool} poolStatus={poolStatus} /> },
+      {
+        key: 'settings', label: 'Settings', count: step === 'finished' ? 0 : asked, content: <>
+          <BowlSettingsCard bowlPool={bowlPool} poolStatus={poolStatus} />
+          {whoRuns}
+        </>,
+      },
     ]} />
   )
 }

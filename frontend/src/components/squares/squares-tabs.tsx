@@ -2,18 +2,14 @@
 
 import type { ReactNode } from 'react'
 import { Figures, NeedsYou, Overview, ShareLink, TopList } from '@/components/pools/overview'
-import { PoolTabs, usePoolTab } from '@/components/pools/pool-tabs'
+import { PoolTabs, usePoolTab, type PoolManage } from '@/components/pools/pool-tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { squaresNeeds, unverifiedPeople } from '@/lib/pools/needs-you'
-import type { PoolStep } from '@/lib/pools/pool-step'
+import { askedNeeds, squaresNeeds, unverifiedPeople } from '@/lib/pools/needs-you'
 import { gameCounts } from '@/lib/squares/bowl-season'
 import { GridPeopleCard } from './grid-people-card'
 import type { Square } from './squares-grid'
 
-/** What a commissioner's page has and a member's does not: the pool's name and status strip, for the tabs to go under. */
-export interface SquaresManage { header: ReactNode; step: PoolStep }
-
-interface Props extends SquaresManage {
+interface Props extends PoolManage {
   publicSlug: string | null
   numbersLocked: boolean
   finished: boolean
@@ -33,9 +29,9 @@ interface Props extends SquaresManage {
 }
 
 /** The commissioner's tabs of a Squares pool, the same for one game and for many. */
-export function SquaresTabs({ header, step, publicSlug, numbersLocked, finished, squares, onVerified, games, wins, grid, gamesCard, gamesNote, settings, onAdd }: Props) {
+export function SquaresTabs({ header, step, whoRuns, asked, publicSlug, numbersLocked, finished, squares, onVerified, games, wins, grid, gamesCard, gamesNote, settings, onAdd }: Props) {
   const { tab, setTab, goTo, show } = usePoolTab()
-  const needs = squaresNeeds({ step, hasLink: !!publicSlug, numbersLocked, squares, games }, new Date())
+  const needs = [...askedNeeds(step, asked), ...squaresNeeds({ step, hasLink: !!publicSlug, numbersLocked, squares, games }, new Date())]
   const named = squares.filter((s) => s.participant_name)
   const place = (total: number) => `${wins.filter((w) => w.total === total).length > 1 ? 'T' : ''}${1 + wins.filter((w) => w.total > total).length}`
 
@@ -76,7 +72,7 @@ export function SquaresTabs({ header, step, publicSlug, numbersLocked, finished,
           </Card>
         ),
       },
-      { key: 'settings', label: 'Settings', content: settings },
+      { key: 'settings', label: 'Settings', count: step === 'finished' ? 0 : asked, content: <>{settings}{whoRuns}</> },
     ]} />
   )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bowlNeeds, desperationNeeds, squaresNeeds, unverifiedPeople, type BowlNeedsFacts, type SquaresNeedsFacts } from '../needs-you'
+import { askedNeeds, bowlNeeds, desperationNeeds, squaresNeeds, unverifiedPeople, type BowlNeedsFacts, type SquaresNeedsFacts } from '../needs-you'
 
 const NOW = new Date('2026-12-17T18:00:00Z')
 const lines = (needs: Array<{ text: string }>) => needs.map((n) => n.text)
@@ -107,5 +107,14 @@ describe('desperationNeeds', () => {
   })
   it('a finished pool needs nothing', () => {
     expect(desperationNeeds({ step: 'finished', weeksLoaded: 18, players: [player({ last_seen_at: null })] })).toEqual([])
+  })
+})
+
+describe('askedNeeds', () => {
+  it('says how many asked to help run the pool, until it is finished', () => {
+    expect(askedNeeds('playing', 0)).toEqual([])
+    expect(askedNeeds('playing', 1)).toEqual([{ text: '1 person asked to help run this pool.', action: 'See who', tab: 'settings' }])
+    expect(askedNeeds('setup', 2)[0].text).toBe('2 people asked to help run this pool.')
+    expect(askedNeeds('finished', 2)).toEqual([])
   })
 })

@@ -1,9 +1,8 @@
 'use client'
 
-import type { ReactNode } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Figures, NeedsYou, Overview, ShareLink, TopList } from '@/components/pools/overview'
-import { PoolTabs, usePoolTab } from '@/components/pools/pool-tabs'
+import { PoolTabs, usePoolTab, type PoolManage } from '@/components/pools/pool-tabs'
 import type { NdWeek, NdGame } from '@/lib/desperation/types'
 import type { NdDashboardEntry } from '@/lib/data/desperation'
 import type { Database } from '@/types/database'
@@ -14,8 +13,7 @@ import { NdJoinSettings } from './nd-join-settings'
 import { playoffLine } from './playoff-standings'
 import { rankByPoints } from '@/lib/desperation/scoring'
 import type { SeasonFinish } from '@/lib/desperation/playoff'
-import { desperationNeeds } from '@/lib/pools/needs-you'
-import type { PoolStep } from '@/lib/pools/pool-step'
+import { askedNeeds, desperationNeeds } from '@/lib/pools/needs-you'
 
 type NdPoolRow = Database['public']['Tables']['nd_pools']['Row']
 
@@ -31,8 +29,8 @@ interface Props {
   finish: SeasonFinish | null
   /** Signed-in user's email, used to find their own entry in the roster */
   viewerEmail: string | null
-  /** For the commissioner: the pool's name and status strip, which the tabs go under. null for a member. */
-  manage: { header: ReactNode; step: PoolStep } | null
+  /** null for a member */
+  manage: PoolManage | null
 }
 
 /** An NFL Desperation pool's page: tabs for the commissioner, the schedule and the share link for a member. */
@@ -52,10 +50,10 @@ export function DesperationContent({ manage, ...pool }: Props) {
 
 type Pool = Omit<Props, 'manage'>
 
-function Commissioner({ header, step, ...pool }: Pool & NonNullable<Props['manage']>) {
+function Commissioner({ header, step, whoRuns, asked, ...pool }: Pool & PoolManage) {
   const { tab, setTab, goTo, show } = usePoolTab()
   const { ndPool, weeks, entries, seasonTotals, viewerEmail } = pool
-  const needs = desperationNeeds({ step, weeksLoaded: weeks.length, players: entries })
+  const needs = [...askedNeeds(step, asked), ...desperationNeeds({ step, weeksLoaded: weeks.length, players: entries })]
   const active = entries.filter((e) => e.active)
   const mine = viewerEmail ? entries.find((e) => e.email === viewerEmail.toLowerCase()) ?? null : null
 
@@ -83,14 +81,15 @@ function Commissioner({ header, step, ...pool }: Pool & NonNullable<Props['manag
       { key: 'entries', label: 'Entries', content: <NdEntriesCard ndPoolId={ndPool.id} publicSlug={ndPool.public_slug} entries={entries} seasonTotals={seasonTotals} show={show} /> },
       { key: 'games', label: 'Games', count: needs.filter((n) => n.tab === 'games').length, content: <Schedule {...pool} isCommissioner /> },
       {
-        key: 'settings', label: 'Settings', content: (
+        key: 'settings', label: 'Settings', count: step === 'finished' ? 0 : asked, content: <>
           <Card>
             <CardHeader><CardTitle className="text-base">Rules for this pool</CardTitle></CardHeader>
             <CardContent>
               <NdJoinSettings ndPoolId={ndPool.id} selfJoinEnabled={ndPool.self_join_enabled} allowMidseasonJoin={ndPool.allow_midseason_join} />
             </CardContent>
           </Card>
-        ),
+          {whoRuns}
+        </>,
       },
     ]} />
   )

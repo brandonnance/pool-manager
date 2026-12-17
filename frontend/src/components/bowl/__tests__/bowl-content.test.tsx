@@ -20,12 +20,13 @@ const person = (id: string, over: Partial<BowlDashboardData['entrants'][number]>
 const unverified = (id: string) => person(id, { entries: [{ id: `e-${id}`, entryName: `Entry ${id}`, verified: false }] })
 
 const games = rows2025.map((g) => ({ ...g, status: 'scheduled', home_score: null, away_score: null }))
-function show(over: Partial<BowlDashboardData> = {}) {
+function show(over: Partial<BowlDashboardData> = {}, asked = 0) {
   const data: BowlDashboardData = {
     bowlPool: { ...pool25, entries_open: true }, poolStatus: 'open', games, entryCount: 3, entrants: [person('a'), unverified('b'), unverified('c')],
     owed: { people: 0, entries: 0, notEmailed: 0, skipped: 0 }, finish: { over: false, headline: null, detail: null, open: [] }, top: [], ...over,
   }
-  return render(<BowlContent data={data} header={<h1>Office Bowls</h1>} view={bowlView({ status: data.poolStatus, archived: false, ...data }, new Date())} />)
+  const view = bowlView({ status: data.poolStatus, archived: false, ...data }, new Date())
+  return render(<BowlContent data={data} blockers={view.blockers} manage={{ header: <h1>Office Bowls</h1>, step: view.step, whoRuns: <p>The people card</p>, asked }} />)
 }
 const tab = (name: RegExp) => screen.getByRole('tab', { name })
 const panel = () => within(screen.getByRole('tabpanel'))
@@ -49,6 +50,13 @@ describe('BowlContent: the tabs', () => {
     expect(panel().getByText('Playoff seeds')).toBeInTheDocument()
     await userEvent.click(tab(/Settings/))
     expect(panel().getByRole('switch', { name: /change their picks until the lock/i })).toBeEnabled()
+    expect(panel().getByText('The people card')).toBeInTheDocument()
+  })
+
+  it('says when someone asked to help run the pool', () => {
+    show({}, 1)
+    expect(panel().getByText('1 person asked to help run this pool.')).toBeInTheDocument()
+    expect(tab(/Settings/)).toHaveTextContent('Settings1')
   })
 
   it('"See who" opens Entries showing only those people', async () => {

@@ -13,7 +13,8 @@ import { EditGameTeamsButton } from './edit-game-teams-button'
 import { EspnLoadSquaresButton } from './espn-load-squares-button'
 import { LiveScoringControl } from './live-scoring-control'
 import { PlayoffScoreEntry } from './playoff-score-entry'
-import { SquaresTabs, type SquaresManage } from './squares-tabs'
+import { SquaresTabs } from './squares-tabs'
+import type { PoolManage } from '@/components/pools/pool-tabs'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import type { WinningRound } from './square-cell'
@@ -72,7 +73,7 @@ interface PlayoffContentProps {
   games: SqGame[]
   winners: SqWinner[]
   /** null for a member */
-  manage: SquaresManage | null
+  manage: PoolManage | null
   isSuperAdmin?: boolean
 }
 

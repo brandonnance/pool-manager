@@ -16,7 +16,8 @@ import { SimpleGameScoreCard } from './single-game/game-score-card'
 import { ScoreEntry } from './single-game/score-entry'
 import { SimpleScoreChangeLog } from './single-game/score-change-log'
 import type { SqGame, SqWinner, ScoreChange } from './single-game/types'
-import { SquaresTabs, type SquaresManage } from './squares-tabs'
+import { SquaresTabs } from './squares-tabs'
+import type { PoolManage } from '@/components/pools/pool-tabs'
 
 interface SingleGameContentProps {
   sqPoolId: string
@@ -33,7 +34,7 @@ interface SingleGameContentProps {
   winners: SqWinner[]
   scoreChanges: ScoreChange[]
   /** null for a member */
-  manage: SquaresManage | null
+  manage: PoolManage | null
   isSuperAdmin?: boolean
 }
 

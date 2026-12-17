@@ -149,7 +149,7 @@ describe('the commissioner page', () => {
     <DesperationContent
       ndPool={{ id: 'nd', pool_id: 'p', public_slug: 'x', season_year: 2026, self_join_enabled: true, allow_midseason_join: true, grand_prize_week: 17, playoff_week: 18 } as never}
       weeks={[]} currentWeek={null} currentGames={[]} entries={[person('ann', 'Ann'), person('bob', 'Bob'), person('cam', 'Cam')]}
-      seasonTotals={{ ann: 131, bob: 112, cam: 70 }} finish={finish} viewerEmail={null} manage={{ header: null, step: 'playing' }}
+      seasonTotals={{ ann: 131, bob: 112, cam: 70 }} finish={finish} viewerEmail={null} manage={{ header: null, step: 'playing', whoRuns: null, asked: 0 }}
     />
   )
 

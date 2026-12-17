@@ -21,6 +21,14 @@ export interface Need {
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const seeWho = (only: EntryFilter) => ({ action: 'See who', tab: 'entries' as const, only })
 
+// ---- Every type whose players have no accounts ----
+
+/** Someone opened an invite to help run the pool (`asked` in `pool-people.ts`). */
+export function askedNeeds(step: PoolStep, asked: number): Need[] {
+  if (step === 'finished' || asked === 0) return []
+  return [{ text: `${count(asked, 'person', 'people')} asked to help run this pool.`, action: 'See who', tab: 'settings' }]
+}
+
 // ---- Squares ----
 
 interface NamedSquare { participant_name: string | null; verified?: boolean | null }

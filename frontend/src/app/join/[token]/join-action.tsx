@@ -20,7 +20,7 @@
  * 2. RPC creates pool_membership with status='pending'
  * 3. RPC also creates org_membership if user not already in org
  * 4. Success message shown, redirect to dashboard after 2s
- * 5. Commissioner approves request via /pools/[id]/members
+ * 5. Approved on /pools/[id]/members, or on the pool's Settings tab when the invite is to help run it
  */
 'use client'
 
@@ -31,7 +31,8 @@ import { createClient } from '@/lib/supabase/client'
 /** Props for JoinPoolAction component */
 interface JoinPoolActionProps {
   token: string
-  poolId: string
+  /** To help run the pool, not to play in it */
+  toRun: boolean
 }
 
 /** Result from request_join_pool RPC */
@@ -47,7 +48,7 @@ interface JoinResult {
  * Join pool action button - Client Component
  * Handles the RPC call to request pool membership.
  */
-export function JoinPoolAction({ token, poolId }: JoinPoolActionProps) {
+export function JoinPoolAction({ token, toRun }: JoinPoolActionProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -89,7 +90,7 @@ export function JoinPoolAction({ token, poolId }: JoinPoolActionProps) {
       <div className="space-y-4">
         <div className="p-4 bg-ledger-tint text-ledger rounded-md">
           <p className="font-medium">Request submitted!</p>
-          <p className="text-sm mt-1">Your request to join is pending approval by a commissioner.</p>
+          <p className="text-sm mt-1">{toRun ? 'An organization admin decides next. Once they say yes, the pool is on your dashboard.' : 'Your request to join is pending approval by a commissioner.'}</p>
         </div>
         <p className="text-sm text-ink-muted">Redirecting to your dashboard...</p>
       </div>
@@ -109,11 +110,13 @@ export function JoinPoolAction({ token, poolId }: JoinPoolActionProps) {
         disabled={isLoading}
         className="w-full min-h-11 px-6 py-3 text-sm font-semibold text-white bg-ledger hover:bg-ledger-deep rounded-md disabled:opacity-50"
       >
-        {isLoading ? 'Joining...' : 'Request to Join'}
+        {isLoading ? 'Sending...' : toRun ? 'Ask to help run it' : 'Request to Join'}
       </button>
 
       <p className="text-xs text-ink-muted">
-        After joining, a commissioner will need to approve your request.
+        {toRun
+          ? "An organization admin has to say yes. To play, use the pool's own link instead."
+          : 'After joining, a commissioner will need to approve your request.'}
       </p>
     </div>
   )
