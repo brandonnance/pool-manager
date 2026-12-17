@@ -1,23 +1,29 @@
 'use client'
 
+import { useId } from 'react'
 import { useRouter } from 'next/navigation'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { historyHref } from './history-href'
 
 interface Choice { id: string; name: string }
 
+/** The list needs a value for every choice, "every pool" included */
+const ALL = 'all'
+
 function Pick({ label, every, choices, value, onPick }: { label: string; every: string; choices: Choice[]; value?: string; onPick: (id: string) => void }) {
+  const id = useId()
   return (
-    <label className="block min-w-0 flex-1 text-sm font-semibold">
-      {label}
-      <select
-        value={value ?? ''}
-        onChange={(e) => onPick(e.target.value)}
-        className="mt-1 block h-11 w-full rounded-md border border-input bg-background px-3 text-base font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-10 md:text-sm"
-      >
-        <option value="">{every}</option>
-        {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
-    </label>
+    <div className="min-w-0 flex-1 space-y-1">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value || ALL} onValueChange={(v) => onPick(v === ALL ? '' : v)}>
+        <SelectTrigger id={id} className="w-full min-w-0"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>{every}</SelectItem>
+          {choices.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }
 

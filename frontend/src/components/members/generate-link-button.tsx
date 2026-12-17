@@ -10,6 +10,7 @@ import { generateLinkSchema, type GenerateLinkValues } from '@/lib/form-schemas'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Copy } from 'lucide-react'
 import {
@@ -187,17 +188,17 @@ export function GenerateLinkButton({ poolId }: GenerateLinkButtonProps) {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Expires</FormLabel>
-                    <FormControl>
-                      <select
-                        {...field}
-                        className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <option value="never">Never</option>
-                        <option value="1d">In 1 day</option>
-                        <option value="7d">In 7 days</option>
-                        <option value="30d">In 30 days</option>
-                      </select>
-                    </FormControl>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="never">Never</SelectItem>
+                        <SelectItem value="1d">In 1 day</SelectItem>
+                        <SelectItem value="7d">In 7 days</SelectItem>
+                        <SelectItem value="30d">In 30 days</SelectItem>
+                      </SelectContent>
+                    </Select>
                     <FormMessage />
                   </FormItem>
                 )}

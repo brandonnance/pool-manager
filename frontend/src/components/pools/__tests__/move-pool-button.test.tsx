@@ -36,7 +36,10 @@ const open = async () => {
   render(<MovePoolButton poolId="p1" poolName="Bowl Buster 2026" />)
   await userEvent.click(screen.getByRole('button', { name: 'Move Bowl Buster 2026 to another organization' }))
 }
-const pick = async (name: string) => userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Move it to' }), name)
+const pick = async (name: string) => {
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Move it to' }))
+  await userEvent.click(await screen.findByRole('option', { name }))
+}
 const go = () => screen.getByRole('button', { name: 'Move it' })
 
 describe('MovePoolButton', () => {

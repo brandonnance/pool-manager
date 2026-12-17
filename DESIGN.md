@@ -237,6 +237,7 @@ Pending join requests show as a stamp-red count dot.
 - **Focus:** Ledger Green border plus a 2px ledger outline.
 - **Error:** Stamp Red border with a message below naming the fix.
 - Every field has a visible label; placeholders are examples, not labels.
+- **Dropdowns:** always `components/ui/select`, never a plain `<select>`, whose list the browser draws in its own style. The list is a paper sheet that drops under its field, the picked row is Ledger Tint with a check, and rows are 44px tall on phones.
 
 ### Toasts
 Light only. Plain paper slips (Rule border, Lifted shadow); the icon carries the tone, Stamp Red for errors and Ledger for success. No colored fills or side borders.

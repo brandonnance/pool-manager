@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { listOf } from '@/components/site-home/list-of'
 
 const NO_REPLY = 'Could not reach the site. Try again.'
@@ -85,10 +86,12 @@ export function MovePoolButton({ poolId, poolName }: { poolId: string; poolName:
             {move && move.targets.length > 0 && (
               <div className="space-y-2">
                 <Label htmlFor={id}>Move it to</Label>
-                <select id={id} value={toOrgId} onChange={(e) => pick(e.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-10 md:text-sm">
-                  <option value="">Pick an organization</option>
-                  {move.targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
+                <Select value={toOrgId} onValueChange={pick}>
+                  <SelectTrigger id={id} className="w-full"><SelectValue placeholder="Pick an organization" /></SelectTrigger>
+                  <SelectContent>
+                    {move.targets.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
             )}
 

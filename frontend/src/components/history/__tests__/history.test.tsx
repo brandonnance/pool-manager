@@ -47,10 +47,15 @@ describe('narrowing it down', () => {
 
   it('goes to one pool or one person, keeps the other choice, and starts from the first page', async () => {
     render(<HistoryFilters pools={pools} people={people} poolId="s" />)
-    expect(screen.getByRole('combobox', { name: 'Pool' })).toHaveDisplayValue('2026 CFP Squares')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Who' }), 'Drew')
+    const choose = async (list: string, name: string) => {
+      await userEvent.click(screen.getByRole('combobox', { name: list }))
+      await userEvent.click(await screen.findByRole('option', { name }))
+    }
+    expect(screen.getByRole('combobox', { name: 'Pool' })).toHaveTextContent('2026 CFP Squares')
+    expect(screen.getByRole('combobox', { name: 'Who' })).toHaveTextContent('Everyone')
+    await choose('Who', 'Drew')
     expect(push).toHaveBeenLastCalledWith('/admin/history?pool=s&person=drew')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Pool' }), 'Every pool')
+    await choose('Pool', 'Every pool')
     expect(push).toHaveBeenLastCalledWith('/admin/history')
   })
 })
