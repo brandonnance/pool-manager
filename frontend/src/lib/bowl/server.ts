@@ -40,7 +40,7 @@ const CLAIM_TTL_MS = 60_000
 
 /** The commissioner's Sync button waits only this long for another sync's claim. */
 export const MANUAL_SYNC_CLAIM_TTL_MS = 15_000
-export const SYNC_BUSY_ERROR = 'A sync is already running. Try again in a few seconds.'
+export const SYNC_BUSY_ERROR = 'ESPN is already being checked. Try again in a few seconds.'
 
 export type BowlCommissionerCheck =
   | { ok: true; userId: string; bowlPool: BowlPoolRow; pool: { id: string; org_id: string; name: string; status: string } }

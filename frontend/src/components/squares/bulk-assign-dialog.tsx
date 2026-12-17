@@ -301,9 +301,9 @@ export function BulkAssignDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Bulk Assign Squares</DialogTitle>
+          <DialogTitle>Add people</DialogTitle>
           <DialogDescription>
-            Select multiple available squares to assign to one person
+            Type a name, then pick the squares that person gets.
           </DialogDescription>
         </DialogHeader>
 

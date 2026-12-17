@@ -12,14 +12,14 @@ import { BulkAssignDialog } from './bulk-assign-dialog'
 import { EditGameTeamsButton } from './edit-game-teams-button'
 import { EspnLoadSquaresButton } from './espn-load-squares-button'
 import { LiveScoringControl } from './live-scoring-control'
-import { ParticipantSummaryPanel } from './participant-summary-panel'
 import { PlayoffScoreEntry } from './playoff-score-entry'
+import { SquaresTabs, type SquaresManage } from './squares-tabs'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import type { WinningRound } from './square-cell'
 import { winningRoundFor } from '@/lib/squares'
 import { isBowlSeason, linksGamesToEspnById, refreshesFromEspn } from '@/lib/squares/event-types'
-import { gameCounts, isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
+import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import {
   getRoundConfig,
@@ -71,7 +71,8 @@ interface PlayoffContentProps {
   squares: Square[]
   games: SqGame[]
   winners: SqWinner[]
-  isCommissioner: boolean
+  /** null for a member */
+  manage: SquaresManage | null
   isSuperAdmin?: boolean
 }
 
@@ -201,10 +202,11 @@ export function PlayoffContent({
   squares: initialSquares,
   games,
   winners,
-  isCommissioner,
+  manage,
   isSuperAdmin = false,
 }: PlayoffContentProps) {
   const router = useRouter()
+  const isCommissioner = manage !== null
   const bowlSeason = isBowlSeason(eventType)
   // College Football, NFL playoffs and March Madness scores come from ESPN on their own
   const espnScores = refreshesFromEspn(eventType)
@@ -301,9 +303,6 @@ export function PlayoffContent({
   useEffect(() => {
     setSquares(initialSquares)
   }, [initialSquares])
-
-  // A game the commissioner left out is not one of the pool's games
-  const { total: totalGamesCount } = gameCounts(games)
 
   // Dialog states
   const [assignDialogOpen, setAssignDialogOpen] = useState(false)
@@ -455,143 +454,143 @@ export function PlayoffContent({
       ) ?? null
     : null
 
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-4">
-        {/* Main content - Grid */}
-        {/* min-w-0: keep the wide squares grid scrolling inside its column instead of stretching the page */}
-        <div className="lg:col-span-3 space-y-6 min-w-0">
-          {/* Grid */}
-          <Card>
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-lg">Squares Grid</CardTitle>
-                  <CardDescription>
-                    {numbersLocked
-                      ? 'Numbers have been revealed!'
-                      : 'Assign squares before locking numbers'}
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <SquaresGrid
-                sqPoolId={sqPoolId}
-                squares={squares}
-                rowNumbers={rowNumbers}
-                colNumbers={colNumbers}
-                numbersLocked={numbersLocked}
-                isCommissioner={isCommissioner}
-                winningSquareRounds={winningSquareRounds}
-                liveWinningSquareIds={liveWinningSquareIds}
-                homeTeamLabel="Home"
-                awayTeamLabel="Away"
-                legendMode={
-                  eventType === 'march_madness'
-                    ? 'march_madness'
-                    : bowlSeason
-                      ? postseasonKind(games) === 'bowl_season'
-                        ? 'bowl_season'
-                        : 'cfp'
-                      : 'full_playoff'
-                }
-                onSquareClick={handleSquareClick}
-              />
-            </CardContent>
-          </Card>
-
-          {/* Participant Summary - Commissioner only */}
-          {isCommissioner && (
-            <ParticipantSummaryPanel sqPoolId={sqPoolId} />
-          )}
-
-          {/* Bowl season: the full list by date, before and after numbers are locked,
-              including when there are no games yet */}
-          {bowlSeason && (
-            <BowlSeasonGames
-              sqPoolId={sqPoolId}
-              games={games}
-              canManage={isCommissioner && !isCompleted}
-              numbersLocked={numbersLocked}
-              reverseScoring={reverseScoring}
-              squares={squares}
-              rowNumbers={rowNumbers}
-              colNumbers={colNumbers}
-            />
-          )}
-
-          {/* Games List - only show after numbers locked */}
-          {!bowlSeason && numbersLocked && games.length > 0 && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg">Games</CardTitle>
-                <CardDescription>
-                  {games.length} playoff games
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                {/* ESPN load button for March Madness squares with TBD teams */}
-                {isCommissioner && eventType === 'march_madness' && games.some(g => g.round === 'mm_r64' && g.home_team === 'TBD') && (
-                  <EspnLoadSquaresButton sqPoolId={sqPoolId} poolId={poolId} className="w-full" />
-                )}
-                {roundOrder.map((round) => {
-                  const roundGames = gamesByRound[round]
-                  if (!roundGames || roundGames.length === 0) return null
-
-                  return (
-                    <div key={round}>
-                      <div className="text-sm font-medium text-muted-foreground uppercase tracking-wide mb-3">
-                        {getRoundLabelFromConfig(eventType, round)}
-                      </div>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        {roundGames.map((game) => (
-                          <SimplePlayoffGameCard
-                            key={game.id}
-                            game={game}
-                            isCommissioner={isCommissioner && !isCompleted}
-                            reverseScoring={reverseScoring}
-                            squares={squares}
-                            rowNumbers={rowNumbers ?? []}
-                            colNumbers={colNumbers ?? []}
-                            linksToEspn={linksToEspn}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )
-                })}
-
-                {otherGames.length > 0 && (
-                  <div>
-                    <div className="text-sm font-medium text-muted-foreground uppercase tracking-wide mb-3">
-                      Other games
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {otherGames.map((game) => (
-                        <SimplePlayoffGameCard
-                          key={game.id}
-                          game={game}
-                          isCommissioner={isCommissioner && !isCompleted}
-                          reverseScoring={reverseScoring}
-                          squares={squares}
-                          rowNumbers={rowNumbers ?? []}
-                          colNumbers={colNumbers ?? []}
-                          linksToEspn={linksToEspn}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
+  const grid = (
+    <Card>
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle className="text-lg">Squares Grid</CardTitle>
+            <CardDescription>
+              {numbersLocked
+                ? 'Numbers have been revealed!'
+                : 'Assign squares before locking numbers'}
+            </CardDescription>
+          </div>
         </div>
+      </CardHeader>
+      <CardContent>
+        <SquaresGrid
+          sqPoolId={sqPoolId}
+          squares={squares}
+          rowNumbers={rowNumbers}
+          colNumbers={colNumbers}
+          numbersLocked={numbersLocked}
+          isCommissioner={isCommissioner}
+          winningSquareRounds={winningSquareRounds}
+          liveWinningSquareIds={liveWinningSquareIds}
+          homeTeamLabel="Home"
+          awayTeamLabel="Away"
+          legendMode={
+            eventType === 'march_madness'
+              ? 'march_madness'
+              : bowlSeason
+                ? postseasonKind(games) === 'bowl_season'
+                  ? 'bowl_season'
+                  : 'cfp'
+                : 'full_playoff'
+          }
+          onSquareClick={handleSquareClick}
+        />
+      </CardContent>
+    </Card>
+  )
 
-        {/* Sidebar */}
-        <div className="space-y-6">
-          {/* Commissioner Settings */}
-          {isCommissioner && (
+  // College Football: the full list by date, before and after the numbers are locked, including when
+  // there are no games yet. The other types show their games once the numbers are locked.
+  const gamesCard = bowlSeason ? (
+    <BowlSeasonGames
+      sqPoolId={sqPoolId}
+      games={games}
+      canManage={isCommissioner && !isCompleted}
+      numbersLocked={numbersLocked}
+      reverseScoring={reverseScoring}
+      squares={squares}
+      rowNumbers={rowNumbers}
+      colNumbers={colNumbers}
+    />
+  ) : numbersLocked && games.length > 0 ? (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-lg">Games</CardTitle>
+        <CardDescription>
+          {isCommissioner ? `${games.length} ${games.length === 1 ? 'game' : 'games'}. Scores update by themselves.` : `${games.length} playoff games`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {/* ESPN load button for March Madness squares with TBD teams */}
+        {isCommissioner && eventType === 'march_madness' && games.some(g => g.round === 'mm_r64' && g.home_team === 'TBD') && (
+          <EspnLoadSquaresButton sqPoolId={sqPoolId} poolId={poolId} className="w-full" />
+        )}
+        {roundOrder.map((round) => {
+          const roundGames = gamesByRound[round]
+          if (!roundGames || roundGames.length === 0) return null
+
+          return (
+            <div key={round}>
+              <div className="text-sm font-medium text-muted-foreground uppercase tracking-wide mb-3">
+                {getRoundLabelFromConfig(eventType, round)}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {roundGames.map((game) => (
+                  <SimplePlayoffGameCard
+                    key={game.id}
+                    game={game}
+                    isCommissioner={isCommissioner && !isCompleted}
+                    reverseScoring={reverseScoring}
+                    squares={squares}
+                    rowNumbers={rowNumbers ?? []}
+                    colNumbers={colNumbers ?? []}
+                    linksToEspn={linksToEspn}
+                  />
+                ))}
+              </div>
+            </div>
+          )
+        })}
+
+        {otherGames.length > 0 && (
+          <div>
+            <div className="text-sm font-medium text-muted-foreground uppercase tracking-wide mb-3">
+              Other games
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {otherGames.map((game) => (
+                <SimplePlayoffGameCard
+                  key={game.id}
+                  game={game}
+                  isCommissioner={isCommissioner && !isCompleted}
+                  reverseScoring={reverseScoring}
+                  squares={squares}
+                  rowNumbers={rowNumbers ?? []}
+                  colNumbers={colNumbers ?? []}
+                  linksToEspn={linksToEspn}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  ) : null
+
+  if (manage) {
+    const count = games.length === 1 ? '1 game is' : `${games.length} games are`
+    return (
+      <>
+        <SquaresTabs
+          {...manage}
+          publicSlug={publicSlug}
+          numbersLocked={numbersLocked}
+          finished={isCompleted}
+          squares={squares}
+          onVerified={(ids, verified) => setSquares((now) => now.map((sq) => (sq.id && ids.includes(sq.id) ? { ...sq, verified } : sq)))}
+          games={games}
+          wins={leaderboardEntries.map((e) => ({ name: e.name, total: e.total, detail: formatRoundWinsFromConfig(eventType, e.rounds) }))}
+          grid={grid}
+          gamesCard={gamesCard}
+          gamesNote={games.length === 0 ? 'No games are added yet.' : `${count} in this pool. They show here, with their scores, once the numbers are locked.`}
+          onAdd={() => setBulkDialogOpen(true)}
+          settings={
             <PoolSettings
               sqPoolId={sqPoolId}
               publicSlug={publicSlug}
@@ -602,92 +601,97 @@ export function PlayoffContent({
               games={games}
               scoringMode={null}
               poolStatus={poolStatus}
-              onBulkAssignClick={() => setBulkDialogOpen(true)}
               isSuperAdmin={isSuperAdmin}
-              totalGamesCount={totalGamesCount}
+              openSquares={100 - squares.filter((s) => s.participant_name).length}
               anyGameStarted={games.some((g) => g.status === 'in_progress' || g.status === 'final')}
             />
-          )}
+          }
+        />
+        {/* Assign Name Dialog */}
+        {selectedSquare && (
+          <AssignNameDialog
+            open={assignDialogOpen}
+            onOpenChange={handleDialogClose}
+            sqPoolId={sqPoolId}
+            rowIndex={selectedSquare.rowIndex}
+            colIndex={selectedSquare.colIndex}
+            currentName={liveSelectedSquare?.participant_name ?? null}
+            currentVerified={liveSelectedSquare?.verified ?? false}
+            squareId={liveSelectedSquare?.id ?? null}
+            onSaved={() => {}}
+            numbersLocked={numbersLocked}
+          />
+        )}
 
-          {/* Winners List */}
-          {numbersLocked && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Winners</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {leaderboardEntries.length > 0 ? (
-                  <div className="space-y-1">
-                    {leaderboardEntries.map((entry) => (
-                      <div
-                        key={entry.name}
-                        className="flex items-center justify-between text-sm px-2 py-1.5 rounded hover:bg-muted/50"
-                      >
-                        <span className="truncate">{entry.name}</span>
-                        <span className="text-xs text-muted-foreground ml-2 whitespace-nowrap">
-                          {formatRoundWinsFromConfig(eventType, entry.rounds)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground text-center py-4">
-                    No winners yet
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          )}
+        {/* Bulk Assign Dialog */}
+        <BulkAssignDialog
+          open={bulkDialogOpen}
+          onOpenChange={setBulkDialogOpen}
+          sqPoolId={sqPoolId}
+          existingSquares={squares.map((s) => ({
+            row_index: s.row_index,
+            col_index: s.col_index,
+            participant_name: s.participant_name,
+          }))}
+          onComplete={() => {}}
+        />
+      </>
+    )
+  }
 
-          {/* Pool Info for non-commissioners */}
-          {!isCommissioner && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Pool Info</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Reverse Scoring</span>
-                  <span>{reverseScoring ? 'Yes' : 'No'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Numbers</span>
-                  <span>{numbersLocked ? 'Locked' : 'Pending'}</span>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-        </div>
+  return (
+    <div className="grid gap-6 lg:grid-cols-4">
+      {/* min-w-0: keep the wide squares grid scrolling inside its column instead of stretching the page */}
+      <div className="lg:col-span-3 space-y-6 min-w-0">
+        {grid}
+        {gamesCard}
       </div>
 
-      {/* Assign Name Dialog */}
-      {selectedSquare && (
-        <AssignNameDialog
-          open={assignDialogOpen}
-          onOpenChange={handleDialogClose}
-          sqPoolId={sqPoolId}
-          rowIndex={selectedSquare.rowIndex}
-          colIndex={selectedSquare.colIndex}
-          currentName={liveSelectedSquare?.participant_name ?? null}
-          currentVerified={liveSelectedSquare?.verified ?? false}
-          squareId={liveSelectedSquare?.id ?? null}
-          onSaved={() => {}}
-          numbersLocked={numbersLocked}
-        />
-      )}
-
-      {/* Bulk Assign Dialog */}
-      <BulkAssignDialog
-        open={bulkDialogOpen}
-        onOpenChange={setBulkDialogOpen}
-        sqPoolId={sqPoolId}
-        existingSquares={squares.map((s) => ({
-          row_index: s.row_index,
-          col_index: s.col_index,
-          participant_name: s.participant_name,
-        }))}
-        onComplete={() => {}}
-      />
+      <div className="space-y-6">
+        {numbersLocked && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Winners</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {leaderboardEntries.length > 0 ? (
+                <div className="space-y-1">
+                  {leaderboardEntries.map((entry) => (
+                    <div
+                      key={entry.name}
+                      className="flex items-center justify-between text-sm px-2 py-1.5 rounded hover:bg-muted/50"
+                    >
+                      <span className="truncate">{entry.name}</span>
+                      <span className="text-xs text-muted-foreground ml-2 whitespace-nowrap">
+                        {formatRoundWinsFromConfig(eventType, entry.rounds)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground text-center py-4">
+                  No winners yet
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        )}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Pool Info</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Reverse Scoring</span>
+              <span>{reverseScoring ? 'Yes' : 'No'}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Numbers</span>
+              <span>{numbersLocked ? 'Locked' : 'Pending'}</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }

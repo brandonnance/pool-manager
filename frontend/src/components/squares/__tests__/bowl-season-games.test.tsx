@@ -7,6 +7,7 @@ import { PlayoffContent } from '../playoff-content'
 const refresh = vi.fn()
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh }),
+  useSearchParams: () => new URLSearchParams('tab=games'),
 }))
 
 vi.mock('@/lib/supabase/client', () => {
@@ -257,7 +258,7 @@ const contentProps = {
   poolStatus: 'locked',
   squares,
   winners: [],
-  isCommissioner: true,
+  manage: { header: null, step: 'accepting' as const },
   numbersLocked: true,
   rowNumbers: digits,
   colNumbers: digits,

@@ -52,7 +52,6 @@ import { DesperationContent } from '@/components/desperation/desperation-content
 import { getBowlData } from '@/lib/data/bowl'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { BowlContent } from '@/components/bowl/bowl-content'
-import { siteOrigin } from '@/lib/site'
 import { GpPublicUrlDisplay } from '@/components/golf/gp-public-url-display'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -174,6 +173,66 @@ export default async function PoolDetailPage({ params }: PageProps) {
   const step = view?.step ?? (bowlPublic ? bowlStep(bowlPublic, pool.status, now) : storedStep(pool.status))
   const typeId = sqPoolData?.id ?? bowlData?.bowlPool.id ?? ndPoolData?.id ?? mmPoolData?.id ?? gpPoolData?.id
 
+  const header = (
+    <div className="flex flex-col gap-5">
+      {/* Top section - pool info and role badge */}
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+            {pool.type === 'squares' ? 'Squares' : pool.type === 'march_madness' ? 'March Madness blind draw' : pool.type === 'golf' ? 'Golf pool' : pool.type === 'nfl_desperation' ? 'NFL Desperation' : pool.type === 'bowl_buster' ? 'Bowl Buster' : pool.type}
+            {pool.season_label && ` · ${pool.season_label}`}
+          </p>
+          <h1 className="mt-1 font-display text-4xl leading-[0.95] break-words sm:text-5xl">{pool.name}</h1>
+          <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
+            {pool.archived_at && (
+              <Badge variant="outline" className="shrink-0 border-field text-ink-muted">
+                Archived
+              </Badge>
+            )}
+            {isCommissioner && (
+              <Badge variant="secondary" className="shrink-0">
+                Commissioner
+              </Badge>
+            )}
+            {isPending && (
+              <Badge variant="outline" className="shrink-0 border-dashed border-field text-ink-muted">
+                Pending Approval
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        {/* Action buttons - right side on desktop, below on mobile */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isCommissioner && (
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/pools/${id}/members`}>
+                Manage members
+                {(pendingMemberCount ?? 0) > 0 && (
+                  <span className="ml-1.5 inline-flex size-5 items-center justify-center rounded-full bg-ink text-xs font-bold text-paper" aria-label={`${pendingMemberCount} pending`}>
+                    {pendingMemberCount}
+                  </span>
+                )}
+              </Link>
+            </Button>
+          )}
+          {/* Super admin not yet a member - show special join button */}
+          {isSuperAdmin && !poolMembership && (
+            <SuperAdminJoinPoolButton
+              poolId={id}
+              orgId={pool.org_id}
+              hasOrgMembership={!!orgMembership}
+            />
+          )}
+          {/* Regular users can request to join */}
+          {!isSuperAdmin && !isMember && !isPending && !isCommissioner && <JoinPoolButton poolId={id} />}
+        </div>
+      </div>
+      <PoolStatusStrip step={step} manage={isCommissioner && view && typeId ? { view, target: { poolId: id, poolType: pool.type, typeId } } : undefined} />
+    </div>
+  )
+  const manage = isCommissioner && (sqPoolData || bowlData || ndPoolData) ? { header, step } : null
+
   return (
     <div>
       <Breadcrumb className="mb-4">
@@ -196,67 +255,12 @@ export default async function PoolDetailPage({ params }: PageProps) {
         </BreadcrumbList>
       </Breadcrumb>
 
-      {/* Pool Header */}
-      <Card className="mb-6">
-        <CardContent className="p-4 sm:p-6">
-          <div className="flex flex-col gap-5">
-            {/* Top section - pool info and role badge */}
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                  {pool.type === 'squares' ? 'Squares' : pool.type === 'march_madness' ? 'March Madness blind draw' : pool.type === 'golf' ? 'Golf pool' : pool.type === 'nfl_desperation' ? 'NFL Desperation' : pool.type === 'bowl_buster' ? 'Bowl Buster' : pool.type}
-                  {pool.season_label && ` · ${pool.season_label}`}
-                </p>
-                <h1 className="mt-1 font-display text-4xl leading-[0.95] break-words sm:text-5xl">{pool.name}</h1>
-                <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
-                  {pool.archived_at && (
-                    <Badge variant="outline" className="shrink-0 border-field text-ink-muted">
-                      Archived
-                    </Badge>
-                  )}
-                  {isCommissioner && (
-                    <Badge variant="secondary" className="shrink-0">
-                      Commissioner
-                    </Badge>
-                  )}
-                  {isPending && (
-                    <Badge variant="outline" className="shrink-0 border-dashed border-field text-ink-muted">
-                      Pending Approval
-                    </Badge>
-                  )}
-                </div>
-              </div>
-
-              {/* Action buttons - right side on desktop, below on mobile */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {isCommissioner && (
-                  <Button variant="outline" size="sm" asChild>
-                    <Link href={`/pools/${id}/members`}>
-                      Manage members
-                      {(pendingMemberCount ?? 0) > 0 && (
-                        <span className="ml-1.5 inline-flex size-5 items-center justify-center rounded-full bg-ink text-xs font-bold text-paper" aria-label={`${pendingMemberCount} pending`}>
-                          {pendingMemberCount}
-                        </span>
-                      )}
-                    </Link>
-                  </Button>
-                )}
-                {/* Super admin not yet a member - show special join button */}
-                {isSuperAdmin && !poolMembership && (
-                  <SuperAdminJoinPoolButton
-                    poolId={id}
-                    orgId={pool.org_id}
-                    hasOrgMembership={!!orgMembership}
-                  />
-                )}
-                {/* Regular users can request to join */}
-                {!isSuperAdmin && !isMember && !isPending && !isCommissioner && <JoinPoolButton poolId={id} />}
-              </div>
-            </div>
-            <PoolStatusStrip step={step} manage={isCommissioner && view && typeId ? { view, target: { poolId: id, poolType: pool.type, typeId } } : undefined} />
-          </div>
-        </CardContent>
-      </Card>
+      {/* A commissioner's Squares, Bowl Buster or Desperation page draws the header itself, with the tabs under it */}
+      {!manage && (
+        <Card className="mb-6">
+          <CardContent className="p-4 sm:p-6">{header}</CardContent>
+        </Card>
+      )}
 
       {/* Main Content - Conditional based on pool type */}
       {/* Squares - Single Game Mode */}
@@ -275,7 +279,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
           games={sqGamesData}
           winners={sqWinnersData}
           scoreChanges={sqScoreChangesData}
-          isCommissioner={isCommissioner}
+          manage={manage}
           isSuperAdmin={isSuperAdmin}
         />
       ) : pool.type === 'squares' && sqPoolData ? (
@@ -294,7 +298,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
           squares={publicSquares}
           games={sqGamesData}
           winners={sqWinnersData}
-          isCommissioner={isCommissioner}
+          manage={manage}
           isSuperAdmin={isSuperAdmin}
         />
       ) : pool.type === 'squares' && !sqPoolData ? (
@@ -502,9 +506,8 @@ export default async function PoolDetailPage({ params }: PageProps) {
           entries={ndResult.ndEntries}
           seasonTotals={ndResult.ndSeasonTotals}
           finish={ndResult.ndFinish}
-          isCommissioner={isCommissioner}
           viewerEmail={user?.email ?? null}
-          appOrigin={siteOrigin()}
+          manage={manage}
         />
       ) : pool.type === 'nfl_desperation' ? (
         <Card>
@@ -517,7 +520,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
         </Card>
       ) : pool.type === 'bowl_buster' && isCommissioner ? (
         bowlData ? (
-          <BowlContent data={bowlData} poolName={pool.name} />
+          <BowlContent data={bowlData} header={header} view={{ step, blockers: view?.blockers ?? [] }} />
         ) : (
           <Card>
             <CardContent className="py-8 text-center">

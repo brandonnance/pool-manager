@@ -171,7 +171,7 @@ describe('BowlGamesCard: held changes, the Include dialogs and voids', () => {
     const [g, games] = withBowl({ included: false })
     render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={116} />)
     fireEvent.click(screen.getAllByRole('checkbox', { name: `Include ${g.name}` })[0])
-    expect(within(dialog()).getByText(`All 116 entries will owe a pick for ${g.name}. You can email them from the Entries card.`)).toBeInTheDocument()
+    expect(within(dialog()).getByText(`All 116 entries will owe a pick for ${g.name}. You can email them from the Entries tab.`)).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Add game' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
@@ -183,7 +183,7 @@ describe('BowlGamesCard: held changes, the Include dialogs and voids', () => {
     const [g, games] = withBowl({ included: false })
     render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={1} />)
     fireEvent.click(screen.getAllByRole('checkbox', { name: `Include ${g.name}` })[0])
-    expect(within(dialog()).getByText(`The 1 entry will owe a pick for ${g.name}. You can email them from the Entries card.`)).toBeInTheDocument()
+    expect(within(dialog()).getByText(`The 1 entry will owe a pick for ${g.name}. You can email them from the Entries tab.`)).toBeInTheDocument()
   })
 
   it('asks before dropping a bowl when entries are in', async () => {
@@ -336,19 +336,20 @@ describe('BowlSettingsCard: the edit switch', () => {
     expect(screen.queryByText(/Wednesday/)).not.toBeInTheDocument()
   })
 
-  it('leaves opening, closing and finishing to the status strip', () => {
+  it('holds nothing else: the link is on Overview, opening and closing on the status strip', () => {
     render(<BowlSettingsCard bowlPool={{ ...pool25, entries_open: false }} poolStatus="open" />)
-    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Copy link'])
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
-})
 
-describe('BowlSettingsCard: opening the public sheet', () => {
-  it('has a link to the public sheet, in a new tab, before the button that copies it', () => {
+  it('cannot change once picks are locked, and says why', () => {
+    render(<BowlSettingsCard bowlPool={{ ...pool25, lock_at: '2020-01-01T00:00:00.000Z' }} poolStatus="open" />)
+    expect(screen.getByRole('switch')).toBeDisabled()
+    expect(screen.getByText("This can't change now that picks are locked.")).toBeInTheDocument()
+  })
+  it('can change before the lock', () => {
     render(<BowlSettingsCard bowlPool={{ ...pool25, lock_at: '2099-01-01T00:00:00.000Z' }} poolStatus="open" />)
-    const open = screen.getByRole('link', { name: 'Open sheet' })
-    expect(open).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
-    expect(open).toHaveAttribute('target', '_blank')
-    expect(open.compareDocumentPosition(screen.getByRole('button', { name: 'Copy link' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('switch')).toBeEnabled()
   })
 })
 
@@ -727,32 +728,6 @@ describe('BowlEntrantsCard: who owes a pick', () => {
   })
 })
 
-describe('BowlSettingsCard: the public link heading', () => {
-  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
-  afterEach(() => { vi.useRealTimers() })
-
-  it('is the public link before the lock', () => {
-    vi.setSystemTime(new Date('2026-12-08T12:00:00Z'))
-    render(<BowlSettingsCard bowlPool={pool25} poolStatus="open" />)
-    expect(screen.getByText('Public link')).toBeInTheDocument()
-    expect(screen.queryByText('Leaderboard link')).not.toBeInTheDocument()
-    const open = screen.getByRole('link', { name: 'Open sheet' })
-    expect(open).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
-    expect(open).toHaveAttribute('target', '_blank')
-    // The button to open the sheet comes before the one that copies its link.
-    expect(open.compareDocumentPosition(screen.getByRole('button', { name: 'Copy link' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('calls the public link the leaderboard link once picks are locked', () => {
-    vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
-    render(<BowlSettingsCard bowlPool={pool25} poolStatus="open" />)
-    expect(screen.getByText('Leaderboard link')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open leaderboard' })).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
-    expect(screen.queryByText('Public link')).not.toBeInTheDocument()
-    expect(screen.getByText(`/bowls/${pool25.public_slug}`)).toBeInTheDocument()
-  })
-})
-
 describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-08T12:00:00Z')) })
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks() })
@@ -861,7 +836,7 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('says "Matched. Press Sync to fill in the date." when the reply has synced false', async () => {
+  it('says "Matched. Press Check scores now to fill in the date." when the reply has synced false', async () => {
     routeFetch({
       slot_options: { ok: true, body: { options: OPTIONS } },
       match_slot: { ok: true, body: { success: true, synced: false } },
@@ -871,7 +846,7 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     await openDialog()
     fireEvent.click(within(matchDialog()).getAllByRole('radio')[0])
     fireEvent.click(within(matchDialog()).getByRole('button', { name: 'Match' }))
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Matched. Press Sync to fill in the date.'))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Matched. Press Check scores now to fill in the date.'))
   })
 
   it('shows "Could not reach ESPN. Try again." with a Try again button when the options fail to load, and loads them on Try again', async () => {
@@ -1019,11 +994,11 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     })
   })
 
-  it('shows the busy message when Sync answers 409', async () => {
-    routeFetch({ sync: { ok: false, body: { error: 'A sync is already running. Try again in a few seconds.' } } })
+  it('shows the busy message when a check answers 409', async () => {
+    routeFetch({ sync: { ok: false, body: { error: 'ESPN is already being checked. Try again in a few seconds.' } } })
     render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={0} />)
-    fireEvent.click(screen.getByRole('button', { name: /Sync from ESPN/ }))
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('A sync is already running. Try again in a few seconds.'))
+    fireEvent.click(screen.getByRole('button', { name: 'Check scores now' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('ESPN is already being checked. Try again in a few seconds.'))
   })
 })
 

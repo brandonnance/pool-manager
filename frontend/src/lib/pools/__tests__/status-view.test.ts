@@ -122,7 +122,7 @@ describe('nfl desperation', () => {
   })
 
   it('closed before the season: only people the commissioner adds get in', () => {
-    expect(brief(view({ selfJoin: false, players: 1 }))).toMatchObject({ step: 'accepting', now: '1 player is in. The join link takes nobody new, but you can still add people.', alt: 'Open entries again' })
+    expect(brief(view({ selfJoin: false, players: 1 }))).toMatchObject({ step: 'accepting', now: '1 player is in. The share link takes nobody new, but you can still add people.', alt: 'Open entries again' })
   })
 
   it('in progress: the week, its lock, and who can still join', () => {

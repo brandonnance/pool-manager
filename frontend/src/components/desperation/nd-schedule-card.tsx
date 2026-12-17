@@ -79,16 +79,16 @@ export function NdScheduleCard({ seasonYear, weeks, currentWeek, currentGames, i
       <CardContent className="space-y-4">
         {isCommissioner && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" className="max-md:h-11" onClick={loadSchedule} disabled={loadingSchedule}>
-              {loadingSchedule ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-              {weeks.length === 0 ? 'Load schedule from ESPN' : 'Re-sync schedule'}
-            </Button>
             {currentWeek && (
-              <Button size="sm" variant="outline" className="max-md:h-11" onClick={refreshScores} disabled={refreshing}>
+              <Button variant="outline" onClick={refreshScores} disabled={refreshing}>
                 {refreshing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                Refresh scores
+                Check scores now
               </Button>
             )}
+            <Button variant="outline" onClick={loadSchedule} disabled={loadingSchedule}>
+              {loadingSchedule ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+              {weeks.length === 0 ? 'Load the schedule' : 'Reload the schedule'}
+            </Button>
           </div>
         )}
 
@@ -109,7 +109,7 @@ export function NdScheduleCard({ seasonYear, weeks, currentWeek, currentGames, i
                   </span>
                   <span className="shrink-0 tabular-nums text-muted-foreground">
                     {g.status === 'final' ? (
-                      <span className={g.winner === 'tie' ? 'text-amber-600' : ''}>
+                      <span className={g.winner === 'tie' ? 'text-ink-muted' : ''}>
                         {g.away_score}–{g.home_score} F{g.winner === 'tie' ? ' (tie)' : ''}
                       </span>
                     ) : g.status === 'in_progress' ? (

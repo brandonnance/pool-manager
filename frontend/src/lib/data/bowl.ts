@@ -1,7 +1,8 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { countedScoreGames, scoreGameOf, type BowlGameRow, type BowlPoolRow } from '@/lib/bowl/sync'
-import { loadBoard } from '@/lib/bowl/board'
-import { gameDone, outcome, poolOver } from '@/lib/bowl/scoring'
+import { loadBoard, type Board } from '@/lib/bowl/board'
+import { entryState } from '@/lib/bowl/entry-rules'
+import { gameDone, gameResult, outcome, poolOver, standings } from '@/lib/bowl/scoring'
 import { winnerLines } from '@/lib/bowl/board-view'
 import { placeholderSlotLabel, type Slot } from '@/lib/bowl/bracket'
 import { noticeTargets, owedPicks, reopenedGameIds } from '@/lib/bowl/repick'
@@ -33,6 +34,21 @@ export interface BowlDashboardData {
    * championship is voided or final and the pool is not over (why there is no Finish button); else [].
    */
   finish: { over: boolean; headline: string | null; detail: string | null; open: string[] }
+  /** The first five places. Empty before the lock and until a game has a score; null when the board could not be read. */
+  top: Array<{ id: string; name: string; place: string; total: number }> | null
+}
+
+/** How many of the standings the Overview tab shows. */
+const TOP = 5
+
+function topOf(board: Board): BowlDashboardData['top'] {
+  if (!board.games.some(g => gameResult(g))) return []
+  const names = new Map(board.entries.map(e => [e.id, e.name]))
+  const rows = standings(board.games, board.entries)
+  return rows.slice(0, TOP).map(r => ({
+    id: r.entryId, name: names.get(r.entryId) ?? '', total: r.total,
+    place: `${rows.filter(o => o.rank === r.rank).length > 1 ? 'T' : ''}${r.rank}`,
+  }))
 }
 
 /** How the settings card names a game still open: a playoff row ESPN has not filled (no kickoff) by its place in the bracket. */
@@ -58,8 +74,24 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
   if (poolErr) fail('pool', poolErr)
   if (!bowlPool) return null
 
-  const [poolRes, gamesRes, entrantsRes, entriesRes] = await Promise.all([
-    admin.from('pools').select('status').eq('id', poolId).single(),
+  const poolRes = await admin.from('pools').select('status').eq('id', poolId).single()
+  if (poolRes.error) fail('pool status', poolRes.error)
+
+  // Read before the games: a board read while a game is in play brings in ESPN's scores first, so
+  // the standings and the game counts below agree.
+  let board: Board | null = null
+  let boardFailed = false
+  if (entryState(bowlPool, poolRes.data.status, new Date()) === 'locked') {
+    try {
+      const load = await loadBoard(admin, bowlPool.public_slug)
+      if (load?.state === 'locked') board = load.board
+    } catch {
+      boardFailed = true
+      console.error('[bowl/data] the board could not be read')
+    }
+  }
+
+  const [gamesRes, entrantsRes, entriesRes] = await Promise.all([
     admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPool.id).order('kickoff_at', { ascending: true, nullsFirst: false }),
     admin.from('bowl_entrants')
       .select('id, name, email, active, confirmation_sent_at, confirmation_error, repick_notice_sent_at, repick_notice_error, created_at')
@@ -67,7 +99,6 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
       .order('created_at'),
     admin.from('bowl_entries').select('id, entrant_id, entry_name, submitted_at, verified').eq('bowl_pool_id', bowlPool.id).order('submitted_at'),
   ])
-  if (poolRes.error) fail('pool status', poolRes.error)
   if (gamesRes.error) fail('games', gamesRes.error)
   if (entrantsRes.error) fail('entrants', entrantsRes.error)
   if (entriesRes.error) fail('entries', entriesRes.error)
@@ -110,19 +141,8 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
   const owingActive = owed.filter(o => activeIds.has(o.entrantId))
 
   const over = poolOver(countedScoreGames(games))
-  let headline: string | null = null
-  let detail: string | null = null
-  if (over) {
-    try {
-      const load = await loadBoard(admin, bowlPool.public_slug)
-      if (load?.state === 'locked') {
-        const o = outcome(load.board.games, load.board.entries)
-        if (o) ({ headline, detail } = winnerLines(o, load.board.entries))
-      }
-    } catch {
-      console.error('[bowl/data] the winner could not be read')
-    }
-  }
+  const won = over && board ? outcome(board.games, board.entries) : null
+  const { headline, detail } = won ? winnerLines(won, board!.entries) : { headline: null, detail: null }
 
   return {
     bowlPool,
@@ -144,5 +164,6 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
       skipped: targets.skipped.length,
     },
     finish: { over, headline, detail, open: openGames(games, over) },
+    top: boardFailed ? null : board ? topOf(board) : [],
   }
 }

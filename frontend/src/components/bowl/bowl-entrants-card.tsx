@@ -7,6 +7,7 @@ import { Loader2, Send } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
@@ -17,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { confirmationStatus } from '@/lib/bowl/emails'
 import { EntrantManageDialog } from './entrant-manage-dialog'
 import { LocalTime } from '@/components/local-time'
+import { useShow, type Show } from '@/components/pools/pool-tabs'
 import type { BowlDashboardData } from '@/lib/data/bowl'
 
 type Entrant = BowlDashboardData['entrants'][number]
@@ -29,6 +31,8 @@ interface Props {
   owed: BowlDashboardData['owed']
   /** True once picks can no longer change (the notice route refuses every send): the email buttons go. */
   picksLocked?: boolean
+  /** From a "Needs you" line: show only those people */
+  show?: Show | null
 }
 
 type NoticeMode = 'new' | 'all'
@@ -140,7 +144,7 @@ function Entries({ entrant: e, onVerify }: { entrant: Entrant; onVerify: (person
 }
 
 /** Who has entered, which entries are verified, whether their confirmation email went out, Resend, and Manage for repairs. */
-export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants: loaded, owed, picksLocked = false }: Props) {
+export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants: loaded, owed, picksLocked = false, show }: Props) {
   // A Verified box changes at once, and the list, the count and the filter with it. When the save
   // ends the list loaded from the server takes over again, so a failed save puts the box back.
   const [entrants, markVerified] = useOptimistic(loaded, (people, change: { entryId: string; verified: boolean }) =>
@@ -153,6 +157,13 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants: loaded, owe
   const [unsentOnly, setUnsentOnly] = useState(false)
   const [owesOnly, setOwesOnly] = useState(false)
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
+  const [search, setSearch] = useState('')
+  useShow(show, only => {
+    setSearch('')
+    setUnverifiedOnly(only === 'unverified')
+    setUnsentOnly(only === 'unsent')
+    setOwesOnly(only === 'owes')
+  })
   const [managingId, setManagingId] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<NoticeMode | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -161,9 +172,11 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants: loaded, owe
   const managing = entrants.find(e => e.id === managingId) ?? null
 
   const anyOwes = entrants.some(e => e.owes > 0)
-  const shown = entrants.filter(e =>
+  const asked = search.trim().toLowerCase()
+  const matches = (e: Entrant) => [e.name, e.email, ...e.entries.map(en => en.entryName)].some(t => t.toLowerCase().includes(asked))
+  const shown = entrants.filter(e => matches(e) &&
     (!unsentOnly || confirmationStatus(e) !== 'sent') && (!owesOnly || e.owes > 0) && (!unverifiedOnly || e.entries.some(en => !en.verified)))
-  const nobodyLine = [unsentOnly, owesOnly, unverifiedOnly].filter(Boolean).length > 1 ? 'Nobody matches all of these.'
+  const nobodyLine = asked ? 'Nobody matches.' : [unsentOnly, owesOnly, unverifiedOnly].filter(Boolean).length > 1 ? 'Nobody matches all of these.'
     : owesOnly ? 'Nobody owes a pick.' : unverifiedOnly ? 'Every entry is verified.' : 'Every confirmation email has gone out.'
   const verifiedCount = entrants.reduce((n, e) => n + e.entries.filter(en => en.verified).length, 0)
   const reminderCount = owed.people - owed.skipped
@@ -325,6 +338,7 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants: loaded, owe
           <p className="text-ink-muted">No entries yet.</p>
         ) : (
           <>
+            <Input type="search" aria-label="Search names" placeholder="Search names" value={search} onChange={e => setSearch(e.target.value)} />
             <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
               <span>Not verified only</span>
               <Switch checked={unverifiedOnly} onCheckedChange={setUnverifiedOnly} />

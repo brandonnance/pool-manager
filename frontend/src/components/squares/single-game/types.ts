@@ -18,6 +18,7 @@ export interface SqGame {
   espn_game_id: string | null
   current_period: number | null
   current_clock: string | null
+  game_time?: string | null
 }
 
 export interface SqWinner {

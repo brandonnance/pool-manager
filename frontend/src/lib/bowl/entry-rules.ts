@@ -33,7 +33,7 @@ export function openEntriesBlockers(pool: BowlPoolRow, games: BowlGameRow[], now
   const blockers: string[] = []
   const bowls = games.filter(g => g.round === 'bowl' && g.included && !g.voided)
 
-  if (bowls.length === 0) blockers.push('Sync the schedule from ESPN first.')
+  if (bowls.length === 0) blockers.push('Load the schedule from ESPN first.')
   const noTeams = bowls.filter(g => !g.home_team || !g.away_team)
   if (noTeams.length > 3) {
     blockers.push(`${noTeams.length} games don't have both teams yet. Wait for them or drop them.`)

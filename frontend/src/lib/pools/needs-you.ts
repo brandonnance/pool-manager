@@ -1,0 +1,111 @@
+/**
+ * What waits for a pool's commissioner, for the top of the Overview tab. One function per pool type,
+ * worked out from what the page already has and never stored. Pure, client-safe.
+ */
+import { confirmationStatus } from '@/lib/bowl/emails'
+import type { PoolStep } from './pool-step'
+
+export type PoolTabKey = 'overview' | 'entries' | 'games' | 'settings'
+
+/** A filter the list on the Entries tab has, so "See who" shows only those people. */
+export type EntryFilter = 'unverified' | 'unsent' | 'owes' | 'not_sent' | 'never_opened'
+
+export interface Need {
+  text: string
+  /** The button */
+  action: string
+  tab: PoolTabKey
+  only?: EntryFilter
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const seeWho = (only: EntryFilter) => ({ action: 'See who', tab: 'entries' as const, only })
+
+// ---- Squares ----
+
+interface NamedSquare { participant_name: string | null; verified?: boolean | null }
+
+const SQUARES_ON_GRID = 100
+/** A game that kicked off this long ago is over, overtime and delays included. */
+const GAME_LENGTH_MS = 6 * 3_600_000
+
+/** People with a square still to verify. A name is one person however it is typed, as in the list on the Grid tab. */
+export function unverifiedPeople(squares: NamedSquare[]): number {
+  return new Set(squares.filter((s) => s.participant_name && !s.verified).map((s) => s.participant_name!.toLowerCase())).size
+}
+
+export interface SquaresNeedsFacts {
+  step: PoolStep
+  hasLink: boolean
+  numbersLocked: boolean
+  squares: NamedSquare[]
+  games: Array<{ status: string | null; game_time?: string | null; included?: boolean | null }>
+}
+
+export function squaresNeeds({ step, hasLink, numbersLocked, squares, games }: SquaresNeedsFacts, now: Date): Need[] {
+  if (step === 'finished') return []
+  const needs: Need[] = []
+  if (!hasLink) needs.push({ text: 'The pool has no share link yet.', action: 'Set it up', tab: 'settings' })
+
+  const named = squares.filter((s) => s.participant_name).length
+  const open = SQUARES_ON_GRID - named
+  if (named === 0) needs.push({ text: 'The grid is empty.', action: 'Add names', tab: 'entries' })
+  else if (!numbersLocked && open > 0) needs.push({ text: `${count(open, 'square is', 'squares are')} still open.`, action: 'See the grid', tab: 'entries' })
+
+  const late = games.filter((g) => g.included !== false && g.status !== 'final' && g.game_time && now.getTime() - Date.parse(g.game_time) > GAME_LENGTH_MS).length
+  if (late > 0) needs.push({ text: `${count(late, 'game should be over but has', 'games should be over but have')} no final score.`, action: 'See games', tab: 'games' })
+
+  const unverified = unverifiedPeople(squares)
+  if (unverified > 0) needs.push({ text: `${count(unverified, 'person is', 'people are')} not verified.`, ...seeWho('unverified') })
+  return needs
+}
+
+// ---- Bowl Buster ----
+
+export interface BowlNeedsFacts {
+  step: PoolStep
+  /** What has to happen before entries can open (`StatusView.blockers`) */
+  blockers: string[]
+  games: Array<{ round: string; included: boolean; voided: boolean; pending_change: unknown }>
+  syncError: string | null
+  entrants: Array<{ confirmation_sent_at: string | null; confirmation_error: string | null; owes: number; entries: Array<{ verified: boolean }> }>
+  picksLocked: boolean
+}
+
+export function bowlNeeds({ step, blockers, games, syncError, entrants, picksLocked }: BowlNeedsFacts): Need[] {
+  if (step === 'finished') return []
+  const needs: Need[] = blockers.map((text) => ({ text, action: 'See games', tab: 'games' }))
+
+  // The rows the schedule card shows a held change on: a dropped bowl and a voided game have none
+  const changed = games.filter((g) => g.pending_change && !g.voided && (g.round !== 'bowl' || g.included)).length
+  if (changed > 0) needs.push({ text: `ESPN changed ${count(changed, 'game')}.`, action: 'Review', tab: 'games' })
+  if (syncError) needs.push({ text: 'The last check with ESPN failed.', action: 'See games', tab: 'games' })
+
+  const unsent = entrants.filter((e) => confirmationStatus(e) !== 'sent').length
+  if (unsent > 0) needs.push({ text: `${count(unsent, 'confirmation email')} did not go out.`, ...seeWho('unsent') })
+  const owing = picksLocked ? 0 : entrants.filter((e) => e.owes > 0).length
+  if (owing > 0) needs.push({ text: `${count(owing, 'person owes', 'people owe')} a pick.`, ...seeWho('owes') })
+  const unverified = entrants.flatMap((e) => e.entries).filter((e) => !e.verified).length
+  if (unverified > 0) needs.push({ text: `${count(unverified, 'entry is', 'entries are')} not verified.`, ...seeWho('unverified') })
+  return needs
+}
+
+// ---- NFL Desperation ----
+
+export interface DesperationNeedsFacts {
+  step: PoolStep
+  weeksLoaded: number
+  players: Array<{ active: boolean; invite_sent_at: string | null; last_seen_at: string | null }>
+}
+
+export function desperationNeeds({ step, weeksLoaded, players }: DesperationNeedsFacts): Need[] {
+  if (step === 'finished') return []
+  const needs: Need[] = []
+  if (weeksLoaded === 0) needs.push({ text: 'Load the season schedule.', action: 'See games', tab: 'games' })
+  const unseen = players.filter((p) => p.active && !p.last_seen_at)
+  const notSent = unseen.filter((p) => !p.invite_sent_at).length
+  const neverOpened = unseen.length - notSent
+  if (notSent > 0) needs.push({ text: `${count(notSent, 'player was', 'players were')} never emailed their link.`, ...seeWho('not_sent') })
+  if (neverOpened > 0) needs.push({ text: `${count(neverOpened, 'player')} never opened their link.`, ...seeWho('never_opened') })
+  return needs
+}

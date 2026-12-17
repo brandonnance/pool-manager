@@ -3,9 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Copy, ExternalLink } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { entryState } from '@/lib/bowl/entry-rules'
 import type { BowlPoolRow } from '@/lib/bowl/sync'
@@ -15,29 +13,22 @@ interface Props {
   poolStatus: string
 }
 
-async function postJson(body: unknown): Promise<{ ok: boolean; data: { error?: string; blockers?: string[] } }> {
-  const res = await fetch('/api/bowl/settings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  const data = await res.json().catch(() => ({}))
-  return { ok: res.ok, data }
-}
-
-/** The public link and the allow-edits switch. Opening, closing and finishing are on the status strip. */
+/** The Settings tab: what the commissioner decides once. Opening, closing and finishing are on the status strip. */
 export function BowlSettingsCard({ bowlPool, poolStatus }: Props) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-
   const locked = entryState(bowlPool, poolStatus, new Date()) === 'locked'
-  const path = `/bowls/${bowlPool.public_slug}`
 
-  const act = async (body: Record<string, unknown>) => {
+  const setAllowEdits = async (value: boolean) => {
     setBusy(true)
     try {
-      const { ok, data } = await postJson({ bowlPoolId: bowlPool.id, ...body })
-      if (!ok) throw new Error(data.error ?? 'Could not update settings')
+      const res = await fetch('/api/bowl/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bowlPoolId: bowlPool.id, action: 'set_allow_edits', value }),
+      })
+      const data: { error?: string } = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error ?? 'Could not update settings')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not update settings')
     } finally {
@@ -46,43 +37,12 @@ export function BowlSettingsCard({ bowlPool, poolStatus }: Props) {
     }
   }
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.origin + path)
-      toast.success('Link copied')
-    } catch {
-      toast.error('Could not copy. Select the link and copy it by hand.')
-    }
-  }
-
   return (
     <Card>
       <CardHeader className="space-y-0">
-        <CardTitle className="text-base">Settings</CardTitle>
+        <CardTitle className="text-base">Rules for this pool</CardTitle>
       </CardHeader>
-      <CardContent className="divide-y divide-rule text-sm [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">{locked ? 'Leaderboard link' : 'Public link'}</p>
-          {/* On a phone the link has its own line and the two buttons share the next one, equal width;
-              from sm up all three sit on one line. */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <span className="min-w-0 break-all font-semibold">{path}</span>
-            <div className="flex gap-2">
-              {/* A new tab, so the commissioner's page stays open behind it. */}
-              <Button asChild variant="outline" className="flex-1 sm:flex-none">
-                <a href={path} target="_blank" rel="noopener">
-                  <ExternalLink className="size-4" />
-                  {locked ? 'Open leaderboard' : 'Open sheet'}
-                </a>
-              </Button>
-              <Button variant="outline" className="flex-1 sm:flex-none" onClick={copy}>
-                <Copy className="size-4" />
-                Copy link
-              </Button>
-            </div>
-          </div>
-        </div>
-
+      <CardContent className="space-y-2 text-sm">
         <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
           <span>
             Let people change their picks until the lock
@@ -90,12 +50,9 @@ export function BowlSettingsCard({ bowlPool, poolStatus }: Props) {
               Off: an entry is final once submitted. A game whose teams change can always be re-picked.
             </span>
           </span>
-          <Switch
-            checked={bowlPool.allow_edits}
-            disabled={busy}
-            onCheckedChange={v => act({ action: 'set_allow_edits', value: v })}
-          />
+          <Switch checked={bowlPool.allow_edits} disabled={busy || locked} onCheckedChange={v => void setAllowEdits(v)} />
         </label>
+        {locked && <p className="text-ink-muted">This can&apos;t change now that picks are locked.</p>}
       </CardContent>
     </Card>
   )

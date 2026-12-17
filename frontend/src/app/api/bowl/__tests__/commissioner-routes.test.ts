@@ -148,7 +148,7 @@ describe('POST /api/bowl/sync', () => {
     const busy = await runSync(claimedAgo(5))
     expect(busy.status).toBe(409)
     expect(await busy.json()).toEqual({ error: SYNC_BUSY_ERROR })
-    expect(SYNC_BUSY_ERROR).toBe('A sync is already running. Try again in a few seconds.')
+    expect(SYNC_BUSY_ERROR).toBe('ESPN is already being checked. Try again in a few seconds.')
     expect(sync).not.toHaveBeenCalled()
 
     // Older than the button's 15 seconds, though a page load would still wait for its 60.
@@ -307,7 +307,7 @@ describe('POST /api/bowl/settings set_seeds re-matches the playoff games', () =>
     const fake = settingsAdmin({ games: rows2025, entryCount: 0, failGames: true })
     const res = await run(fake)
     expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: 'Seeds saved, but the playoff games could not be reset. Press Sync.' })
+    expect(await res.json()).toEqual({ error: 'Seeds saved, but the playoff games could not be reset. Press Check scores now.' })
     expect(sync).not.toHaveBeenCalled()
   })
 })

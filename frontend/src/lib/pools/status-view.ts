@@ -135,7 +135,7 @@ export function bowlView({ status, archived, bowlPool, games, entryCount, finish
 
   if (step === 'setup') {
     if (bowlPool.entries_open) {
-      return view(step, 'Entries are open, but no game has a kickoff time yet, so nobody can enter.', 'Sync the schedule from ESPN to bring in the kickoff times.', { alt: close })
+      return view(step, 'Entries are open, but no game has a kickoff time yet, so nobody can enter.', 'Press Check scores now, on the Games tab, to bring in the kickoff times.', { alt: close })
     }
     const blockers = openEntriesBlockers(bowlPool, games, now)
     return view(step, entryCount > 0 ? `Entries are closed for now. ${inSoFar}` : 'Nobody can enter yet.', 'You open it when the schedule and seeds are ready.', {
@@ -188,11 +188,11 @@ export function desperationView(pool: DesperationFacts, now: Date): StatusView {
     // Stored 'open' with no schedule: the link starts working the moment the schedule is in
     if (status === 'open') return view(step, 'Nobody can join yet.', 'It opens by itself once the season schedule is loaded.', { blockers: ['Load the season schedule.'] })
     const noSchedule = weeks.length === 0
-    return view(step, 'Nobody can join yet.', noSchedule ? 'You open it once the season schedule is loaded.' : 'You open it when you are ready to share the join link.', {
+    return view(step, 'Nobody can join yet.', noSchedule ? 'You open it once the season schedule is loaded.' : 'You open it when you are ready to share the link.', {
       blockers: noSchedule ? ['Load the season schedule.'] : [],
       main: {
         kind: 'open', label: 'Open entries', disabled: noSchedule,
-        confirm: selfJoin ? 'Anyone with the link can join.' : 'Only people you add yourself get in, because the join link is turned off.',
+        confirm: selfJoin ? 'Anyone with the link can join.' : 'Only people you add yourself get in, because the share link is turned off.',
       },
     })
   }
@@ -201,12 +201,12 @@ export function desperationView(pool: DesperationFacts, now: Date): StatusView {
     const inSoFar = `${count(players, 'player')} ${isAre(players)} in.`
     const lock = { at: weeks.find((w) => w.week_number === 1)!.lock_at }
     if (!selfJoin) {
-      return view(step, `${inSoFar} The join link takes nobody new, but you can still add people.`, ['Week 1 locks ', lock, '.'], {
+      return view(step, `${inSoFar} The share link takes nobody new, but you can still add people.`, ['Week 1 locks ', lock, '.'], {
         alt: { kind: 'reopen', label: 'Open entries again', confirm: 'Anyone with the link can join.' },
       })
     }
     return view(step, inSoFar, lateJoin ? ['Week 1 locks ', lock, '. Late players can still join after that.'] : ['Joining closes by itself when Week 1 locks: ', lock, '.'], {
-      alt: { kind: 'close', label: 'Close entries', confirm: 'The join link takes nobody new. Everyone already in keeps playing, and you can still add people yourself.' },
+      alt: { kind: 'close', label: 'Close entries', confirm: 'The share link takes nobody new. Everyone already in keeps playing, and you can still add people yourself.' },
     })
   }
 

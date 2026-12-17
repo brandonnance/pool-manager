@@ -54,7 +54,7 @@ export function NdJoinSettings({ ndPoolId, selfJoinEnabled, allowMidseasonJoin }
   }
 
   return (
-    <div className="space-y-3 border-t pt-3">
+    <div className="space-y-3">
       <Row
         id="nd-self-join"
         label="Anyone with the link can join"

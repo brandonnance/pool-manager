@@ -23,7 +23,7 @@ describe('entry rules', () => {
   it('openEntriesBlockers', () => {
     const ok = pool({ playoff_seeds: seeds25 as never, seeds_confirmed: true, lock_at: lock })
     expect(openEntriesBlockers(ok, rows2025, T)).toEqual([])
-    expect(openEntriesBlockers(ok, [], T)).toEqual(['Sync the schedule from ESPN first.'])
+    expect(openEntriesBlockers(ok, [], T)).toEqual(['Load the schedule from ESPN first.'])
     const tbd = rows2025.map(r => (r.name === 'Pop-Tarts Bowl' ? { ...r, away_team: null } : r))
     expect(openEntriesBlockers(ok, tbd, T)).toEqual(["Pop-Tarts Bowl doesn't have both teams yet. Wait for it or drop it."])
     expect(openEntriesBlockers(ok, tbd.map(r => (r.name === 'Pop-Tarts Bowl' ? { ...r, included: false } : r)), T)).toEqual([])
@@ -57,7 +57,7 @@ describe('entry rules', () => {
       for (const l of lines) expect(l).toMatch(/ doesn't have both teams yet\. Wait for it or drop it\.$/)
     })
     it('lock_at null with no bowls: only the sync line', () => {
-      expect(openEntriesBlockers({ ...ok, lock_at: null }, [], T)).toEqual(['Sync the schedule from ESPN first.'])
+      expect(openEntriesBlockers({ ...ok, lock_at: null }, [], T)).toEqual(['Load the schedule from ESPN first.'])
     })
     it('lock_at null with included bowls: says no kickoff time, not kicked off', () => {
       expect(openEntriesBlockers({ ...ok, lock_at: null }, rows2025, T)).toEqual(['No included game has a kickoff time yet.'])

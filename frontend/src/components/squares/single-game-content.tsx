@@ -9,7 +9,6 @@ import { PoolSettings } from './pool-settings'
 import { AssignNameDialog } from './assign-name-dialog'
 import { BulkAssignDialog } from './bulk-assign-dialog'
 import { EditGameTeamsButton } from './edit-game-teams-button'
-import { ParticipantSummaryPanel } from './participant-summary-panel'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { WinningRound } from './square-cell'
 import { deleteScoreChangesFrom } from '@/lib/squares/winners'
@@ -17,6 +16,7 @@ import { SimpleGameScoreCard } from './single-game/game-score-card'
 import { ScoreEntry } from './single-game/score-entry'
 import { SimpleScoreChangeLog } from './single-game/score-change-log'
 import type { SqGame, SqWinner, ScoreChange } from './single-game/types'
+import { SquaresTabs, type SquaresManage } from './squares-tabs'
 
 interface SingleGameContentProps {
   sqPoolId: string
@@ -32,7 +32,8 @@ interface SingleGameContentProps {
   games: SqGame[]
   winners: SqWinner[]
   scoreChanges: ScoreChange[]
-  isCommissioner: boolean
+  /** null for a member */
+  manage: SquaresManage | null
   isSuperAdmin?: boolean
 }
 
@@ -50,10 +51,11 @@ export function SingleGameContent({
   games,
   winners: initialWinners,
   scoreChanges: initialScoreChanges,
-  isCommissioner,
+  manage,
   isSuperAdmin = false,
 }: SingleGameContentProps) {
   const router = useRouter()
+  const isCommissioner = manage !== null
 
   // Local state for squares with realtime updates
   const [squares, setSquares] = useState<Square[]>(initialSquares)
@@ -465,147 +467,148 @@ export function SingleGameContent({
       ) ?? null
     : null
 
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-4">
-        {/* Main content - Grid and Games */}
-        {/* min-w-0: keep the wide squares grid scrolling inside its column instead of stretching the page */}
-        <div className="lg:col-span-3 space-y-6 min-w-0">
-          {/* Grid */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-lg">Squares Grid</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <SquaresGrid
-                sqPoolId={sqPoolId}
-                squares={squares}
-                rowNumbers={rowNumbers}
-                colNumbers={colNumbers}
-                numbersLocked={numbersLocked}
-                isCommissioner={isCommissioner}
-                winningSquareRounds={winningSquareRounds}
-                liveWinningSquareIds={liveWinningSquareIds}
-                homeTeamLabel={homeTeamLabel}
-                awayTeamLabel={awayTeamLabel}
-                legendMode={legendMode}
-                onSquareClick={handleSquareClick}
-              />
-            </CardContent>
-          </Card>
+  const grid = (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-lg">Squares Grid</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <SquaresGrid
+          sqPoolId={sqPoolId}
+          squares={squares}
+          rowNumbers={rowNumbers}
+          colNumbers={colNumbers}
+          numbersLocked={numbersLocked}
+          isCommissioner={isCommissioner}
+          winningSquareRounds={winningSquareRounds}
+          liveWinningSquareIds={liveWinningSquareIds}
+          homeTeamLabel={homeTeamLabel}
+          awayTeamLabel={awayTeamLabel}
+          legendMode={legendMode}
+          onSquareClick={handleSquareClick}
+        />
+      </CardContent>
+    </Card>
+  )
 
-          {/* Participant Summary - Commissioner only */}
-          {isCommissioner && (
-            <ParticipantSummaryPanel sqPoolId={sqPoolId} />
-          )}
-
-          {/* Game - only show after numbers locked */}
-          {numbersLocked && firstGame && (
-            <Card>
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg">Game</CardTitle>
-                  {isCommissioner && !isCompleted && (
-                    <EditGameTeamsButton
-                      gameId={firstGame.id}
-                      gameName={firstGame.game_name}
-                      homeTeam={firstGame.home_team}
-                      awayTeam={firstGame.away_team}
-                      espnGameId={firstGame.espn_game_id}
-                    />
-                  )}
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <SimpleGameScoreCard
-                  game={firstGame}
-                  scoringMode={scoringMode ?? 'quarter'}
-                />
-
-                {/* Final Winner Display */}
-                {firstGame.status === 'final' && (() => {
-                  // Check for both score_change_final types and hybrid_final types
-                  const finalWinner = winners.find(w => w.win_type === 'score_change_final' || w.win_type === 'hybrid_final')
-                  const finalReverseWinner = winners.find(w => w.win_type === 'score_change_final_reverse' || w.win_type === 'hybrid_final_reverse')
-
-                  if (!finalWinner && !finalReverseWinner) return null
-
-                  return (
-                    <div className="rounded-lg border-2 border-hl-violet bg-hl-violet/20 p-4">
-                      <div className="text-center space-y-2">
-                        <div className="text-xs font-medium text-ink-muted uppercase tracking-wide">
-                          Final Winner{reverseScoring ? 's' : ''}
-                        </div>
-                        <div className="flex items-center justify-center gap-6">
-                          {finalWinner && (
-                            <div className="text-center">
-                              {reverseScoring && (
-                                <div className="text-xs text-muted-foreground mb-1">Forward</div>
-                              )}
-                              <div className="text-xl font-bold text-ink">
-                                {finalWinner.winner_name || 'Unclaimed'}
-                              </div>
-                            </div>
-                          )}
-                          {reverseScoring && finalReverseWinner && (
-                            <div className="text-center">
-                              <div className="text-xs text-muted-foreground mb-1">Reverse</div>
-                              <div className="text-xl font-bold text-ink">
-                                {finalReverseWinner.winner_name || 'Unclaimed'}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })()}
-
-                {/* Commissioner score entry */}
-                {isCommissioner && !isCompleted && (
-                  <ScoreEntry
-                    game={firstGame}
-                    sqPoolId={sqPoolId}
-                    scoringMode={scoringMode ?? 'quarter'}
-                    reverseScoring={reverseScoring}
-                    squares={squares}
-                    rowNumbers={rowNumbers ?? []}
-                    colNumbers={colNumbers ?? []}
-                    scoreChanges={scoreChanges}
-                    onWinnersCreated={handleWinnersCreated}
-                    onWinnersReplaced={handleWinnersReplaced}
-                    onGameScoreUpdated={handleGameScoreUpdated}
-                    onScoreChangeCreated={handleScoreChangeCreated}
-                    onScoreChangeUpdated={handleScoreChangeUpdated}
-                  />
-                )}
-
-                {/* Score change log for score_change and hybrid modes */}
-                {(scoringMode === 'score_change' || scoringMode === 'hybrid') && scoreChanges.length > 0 && (
-                  <div className="pt-4 border-t">
-                    <h3 className="font-medium mb-2">Score Changes</h3>
-                    <SimpleScoreChangeLog
-                      scoreChanges={scoreChanges}
-                      squares={squares}
-                      rowNumbers={rowNumbers ?? []}
-                      colNumbers={colNumbers ?? []}
-                      reverseScoring={reverseScoring}
-                      winners={winners}
-                      isCommissioner={isCommissioner && !isCompleted}
-                      isFinal={currentGame?.status === 'final'}
-                      onDeleteScoreChange={handleDeleteScoreChange}
-                    />
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+  const gamesCard = numbersLocked && firstGame ? (
+    <Card>
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-lg">Game</CardTitle>
+          {isCommissioner && !isCompleted && (
+            <EditGameTeamsButton
+              gameId={firstGame.id}
+              gameName={firstGame.game_name}
+              homeTeam={firstGame.home_team}
+              awayTeam={firstGame.away_team}
+              espnGameId={firstGame.espn_game_id}
+            />
           )}
         </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <SimpleGameScoreCard
+          game={firstGame}
+          scoringMode={scoringMode ?? 'quarter'}
+        />
 
-        {/* Sidebar */}
-        <div className="space-y-6">
-          {/* Commissioner Settings */}
-          {isCommissioner && (
+        {/* Final Winner Display */}
+        {firstGame.status === 'final' && (() => {
+          // Check for both score_change_final types and hybrid_final types
+          const finalWinner = winners.find(w => w.win_type === 'score_change_final' || w.win_type === 'hybrid_final')
+          const finalReverseWinner = winners.find(w => w.win_type === 'score_change_final_reverse' || w.win_type === 'hybrid_final_reverse')
+
+          if (!finalWinner && !finalReverseWinner) return null
+
+          return (
+            <div className="rounded-lg border-2 border-hl-violet bg-hl-violet/20 p-4">
+              <div className="text-center space-y-2">
+                <div className="text-xs font-medium text-ink-muted uppercase tracking-wide">
+                  Final Winner{reverseScoring ? 's' : ''}
+                </div>
+                <div className="flex items-center justify-center gap-6">
+                  {finalWinner && (
+                    <div className="text-center">
+                      {reverseScoring && (
+                        <div className="text-xs text-muted-foreground mb-1">Forward</div>
+                      )}
+                      <div className="text-xl font-bold text-ink">
+                        {finalWinner.winner_name || 'Unclaimed'}
+                      </div>
+                    </div>
+                  )}
+                  {reverseScoring && finalReverseWinner && (
+                    <div className="text-center">
+                      <div className="text-xs text-muted-foreground mb-1">Reverse</div>
+                      <div className="text-xl font-bold text-ink">
+                        {finalReverseWinner.winner_name || 'Unclaimed'}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )
+        })()}
+
+        {/* Commissioner score entry */}
+        {isCommissioner && !isCompleted && (
+          <ScoreEntry
+            game={firstGame}
+            sqPoolId={sqPoolId}
+            scoringMode={scoringMode ?? 'quarter'}
+            reverseScoring={reverseScoring}
+            squares={squares}
+            rowNumbers={rowNumbers ?? []}
+            colNumbers={colNumbers ?? []}
+            scoreChanges={scoreChanges}
+            onWinnersCreated={handleWinnersCreated}
+            onWinnersReplaced={handleWinnersReplaced}
+            onGameScoreUpdated={handleGameScoreUpdated}
+            onScoreChangeCreated={handleScoreChangeCreated}
+            onScoreChangeUpdated={handleScoreChangeUpdated}
+          />
+        )}
+
+        {/* Score change log for score_change and hybrid modes */}
+        {(scoringMode === 'score_change' || scoringMode === 'hybrid') && scoreChanges.length > 0 && (
+          <div className="pt-4 border-t">
+            <h3 className="font-medium mb-2">Score Changes</h3>
+            <SimpleScoreChangeLog
+              scoreChanges={scoreChanges}
+              squares={squares}
+              rowNumbers={rowNumbers ?? []}
+              colNumbers={colNumbers ?? []}
+              reverseScoring={reverseScoring}
+              winners={winners}
+              isCommissioner={isCommissioner && !isCompleted}
+              isFinal={currentGame?.status === 'final'}
+              onDeleteScoreChange={handleDeleteScoreChange}
+            />
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  ) : null
+
+  if (manage) {
+    return (
+      <>
+        <SquaresTabs
+          {...manage}
+          publicSlug={publicSlug}
+          numbersLocked={numbersLocked}
+          finished={isCompleted}
+          squares={squares}
+          onVerified={(ids, verified) => setSquares((now) => now.map((sq) => (sq.id && ids.includes(sq.id) ? { ...sq, verified } : sq)))}
+          games={firstGame ? [firstGame] : []}
+          wins={leaderboardEntries.map((e) => ({ name: e.name, total: e.total, detail: reverseScoring ? `${e.forward} forward, ${e.reverse} reverse` : null }))}
+          grid={grid}
+          gamesCard={gamesCard}
+          gamesNote={firstGame ? `${awayTeamLabel} at ${homeTeamLabel}. The score sheet opens here once the numbers are locked.` : 'No game is added yet.'}
+          onAdd={() => setBulkDialogOpen(true)}
+          settings={
             <PoolSettings
               sqPoolId={sqPoolId}
               publicSlug={publicSlug}
@@ -614,83 +617,92 @@ export function SingleGameContent({
               mode={mode}
               scoringMode={scoringMode}
               poolStatus={poolStatus}
-              onBulkAssignClick={() => setBulkDialogOpen(true)}
               isSuperAdmin={isSuperAdmin}
-              totalGamesCount={games.length}
+              openSquares={100 - squares.filter((s) => s.participant_name).length}
               anyGameStarted={games.some((g) => g.status === 'in_progress' || g.status === 'final') || winners.length > 0}
             />
-          )}
+          }
+        />
+        {/* Assign Name Dialog */}
+        {selectedSquare && (
+          <AssignNameDialog
+            open={assignDialogOpen}
+            onOpenChange={handleDialogClose}
+            sqPoolId={sqPoolId}
+            rowIndex={selectedSquare.rowIndex}
+            colIndex={selectedSquare.colIndex}
+            currentName={liveSelectedSquare?.participant_name ?? null}
+            currentVerified={liveSelectedSquare?.verified ?? false}
+            squareId={liveSelectedSquare?.id ?? null}
+            onSaved={() => {}}
+            numbersLocked={numbersLocked}
+          />
+        )}
 
-          {/* Payouts/Wins */}
-          {numbersLocked && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Wins</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {leaderboardEntries.length > 0 ? (
-                  <div className="space-y-1">
-                    {leaderboardEntries.map((entry, index) => (
-                      <div
-                        key={entry.name}
-                        className="flex items-center justify-between text-sm px-2 py-1.5 rounded hover:bg-muted/50"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="w-6 font-medium">
-                            {index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `${index + 1}.`}
-                          </span>
-                          <span className="truncate">{entry.name}</span>
-                        </div>
-                        <div className="text-right">
-                          <span className="font-bold tabular-nums">{entry.total}</span>
-                          {reverseScoring && (
-                            <span className="text-xs text-muted-foreground ml-1">
-                              ({entry.forward}F, {entry.reverse}R)
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground text-center py-4">
-                    No winners yet
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          )}
-        </div>
+        {/* Bulk Assign Dialog */}
+        <BulkAssignDialog
+          open={bulkDialogOpen}
+          onOpenChange={setBulkDialogOpen}
+          sqPoolId={sqPoolId}
+          existingSquares={squares.map((s) => ({
+            row_index: s.row_index,
+            col_index: s.col_index,
+            participant_name: s.participant_name,
+          }))}
+          onComplete={() => {}}
+        />
+      </>
+    )
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-4">
+      {/* min-w-0: keep the wide squares grid scrolling inside its column instead of stretching the page */}
+      <div className="lg:col-span-3 space-y-6 min-w-0">
+        {grid}
+        {gamesCard}
       </div>
 
-      {/* Assign Name Dialog */}
-      {selectedSquare && (
-        <AssignNameDialog
-          open={assignDialogOpen}
-          onOpenChange={handleDialogClose}
-          sqPoolId={sqPoolId}
-          rowIndex={selectedSquare.rowIndex}
-          colIndex={selectedSquare.colIndex}
-          currentName={liveSelectedSquare?.participant_name ?? null}
-          currentVerified={liveSelectedSquare?.verified ?? false}
-          squareId={liveSelectedSquare?.id ?? null}
-          onSaved={() => {}}
-          numbersLocked={numbersLocked}
-        />
-      )}
-
-      {/* Bulk Assign Dialog */}
-      <BulkAssignDialog
-        open={bulkDialogOpen}
-        onOpenChange={setBulkDialogOpen}
-        sqPoolId={sqPoolId}
-        existingSquares={squares.map((s) => ({
-          row_index: s.row_index,
-          col_index: s.col_index,
-          participant_name: s.participant_name,
-        }))}
-        onComplete={() => {}}
-      />
+      <div className="space-y-6">
+        {numbersLocked && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Wins</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {leaderboardEntries.length > 0 ? (
+                <div className="space-y-1">
+                  {leaderboardEntries.map((entry, index) => (
+                    <div
+                      key={entry.name}
+                      className="flex items-center justify-between text-sm px-2 py-1.5 rounded hover:bg-muted/50"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="w-6 font-medium">
+                          {index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `${index + 1}.`}
+                        </span>
+                        <span className="truncate">{entry.name}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-bold tabular-nums">{entry.total}</span>
+                        {reverseScoring && (
+                          <span className="text-xs text-muted-foreground ml-1">
+                            ({entry.forward}F, {entry.reverse}R)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground text-center py-4">
+                  No winners yet
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
     </div>
   )
 }

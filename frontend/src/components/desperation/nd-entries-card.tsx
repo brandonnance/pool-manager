@@ -29,6 +29,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { LocalTime } from '@/components/local-time'
+import { useShow, type Show } from '@/components/pools/pool-tabs'
 import { cn } from '@/lib/utils'
 import type { NdDashboardEntry } from '@/lib/data/desperation'
 
@@ -37,9 +38,11 @@ interface Props {
   publicSlug: string | null
   entries: NdDashboardEntry[]
   seasonTotals: Record<string, number>
+  /** From a "Needs you" line: show only those people */
+  show?: Show | null
 }
 
-type View = 'all' | 'never_opened' | 'disabled'
+type View = 'all' | 'not_sent' | 'never_opened' | 'disabled'
 type EntryStatus = 'disabled' | 'not_sent' | 'never_opened' | 'opened'
 
 /** Where a player stands with their invite. "Opened" means they've loaded their private link at least once. */
@@ -54,7 +57,7 @@ function nameOf(e: NdDashboardEntry): string {
   return e.display_name ?? e.email.split('@')[0]
 }
 
-export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: Props) {
+export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, show }: Props) {
   const router = useRouter()
   const [raw, setRaw] = useState('')
   const [sendInvites, setSendInvites] = useState(true)
@@ -63,6 +66,11 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: P
   const [copied, setCopied] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
   const [view, setView] = useState<View>('all')
+  useShow(show, (only) => {
+    if (only !== 'not_sent' && only !== 'never_opened') return
+    setFilter('')
+    setView(only)
+  })
   const [busy, setBusy] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<NdDashboardEntry[] | null>(null)
 
@@ -72,13 +80,14 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: P
   )
 
   const counts = useMemo(() => {
-    const c = { active: 0, disabled: 0, neverOpened: 0 }
+    const c = { active: 0, disabled: 0, notSent: 0, neverOpened: 0 }
     for (const e of entries) {
       const s = statusOf(e)
       if (s === 'disabled') c.disabled++
       else {
         c.active++
         if (s === 'never_opened') c.neverOpened++
+        if (s === 'not_sent') c.notSent++
       }
     }
     return c
@@ -88,8 +97,7 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: P
     const q = filter.trim().toLowerCase()
     return entries.filter((e) => {
       const s = statusOf(e)
-      if (view === 'never_opened' && s !== 'never_opened') return false
-      if (view === 'disabled' && s !== 'disabled') return false
+      if (view !== 'all' && s !== view) return false
       if (q && !(e.email.includes(q) || (e.display_name ?? '').toLowerCase().includes(q))) return false
       return true
     })
@@ -203,12 +211,12 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: P
     if (status === 'opened') return <span className="text-ledger">Opened</span>
     if (status === 'never_opened') {
       return (
-        <span className="text-amber-700">
+        <span className="text-stamp">
           Never opened{e.invite_sent_at && <span className="text-muted-foreground"> · sent <LocalTime at={e.invite_sent_at} as="day" /></span>}
         </span>
       )
     }
-    return <span className="text-muted-foreground">{status === 'not_sent' ? 'Not invited' : 'Disabled'}</span>
+    return <span className="text-muted-foreground">{status === 'not_sent' ? 'Not emailed' : 'Disabled'}</span>
   }
 
   /**
@@ -272,13 +280,14 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: P
       </CardHeader>
       <CardContent className="space-y-4">
         {!publicSlug && (
-          <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800">
+          <p className="rounded-md border border-field bg-paper-shade p-2 text-sm text-ink">
             Set a pool URL slug before inviting — links are built from it.
           </p>
         )}
 
         <div className="space-y-2">
-          <Label htmlFor="nd-emails" className="text-sm">Add players by email</Label>
+          <Label htmlFor="nd-emails" className="text-sm">Add people</Label>
+          <p className="text-sm text-ink-muted">One email on each line. Each person gets their own private link.</p>
           <Textarea
             id="nd-emails"
             value={raw}
@@ -294,7 +303,7 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: P
             </label>
             <Button size="sm" className="max-md:h-11 max-md:w-full" onClick={importEmails} disabled={importing || parsedCount === 0 || !publicSlug}>
               {importing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-              Add {parsedCount > 0 ? parsedCount : ''} {parsedCount === 1 ? 'player' : 'players'}
+              Add {parsedCount > 0 ? parsedCount : ''} {parsedCount === 1 ? 'person' : 'people'}
             </Button>
           </div>
         </div>
@@ -309,6 +318,7 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: P
               <div className="flex flex-wrap items-center gap-1">
                 <ViewChip v="all" label="All" n={entries.length} />
                 <ViewChip v="never_opened" label="Never opened" n={counts.neverOpened} />
+                {(counts.notSent > 0 || view === 'not_sent') && <ViewChip v="not_sent" label="Not emailed" n={counts.notSent} />}
                 {counts.disabled > 0 && <ViewChip v="disabled" label="Disabled" n={counts.disabled} />}
               </div>
             </div>

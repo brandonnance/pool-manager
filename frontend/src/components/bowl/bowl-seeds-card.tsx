@@ -51,7 +51,7 @@ export function BowlSeedsCard({ bowlPool, games, entryCount }: Props) {
     try {
       const { ok, data } = await postJson({ bowlPoolId: bowlPool.id, ...body })
       if (!ok) throw new Error(data.error ?? 'Could not update the seeds')
-      toast.success(kind === 'save' && data.synced === false ? 'Seeds saved. Press Sync to match the playoff games again.' : success)
+      toast.success(kind === 'save' && data.synced === false ? 'Seeds saved. Press Check scores now to match the playoff games again.' : success)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not update the seeds')
     } finally {
@@ -83,7 +83,7 @@ export function BowlSeedsCard({ bowlPool, games, entryCount }: Props) {
               </p>
             )}
             {savedComplete && !bowlPool.seeds_confirmed && (
-              <p className="text-sm text-ink-muted">Until you confirm, the next sync replaces these with ESPN&apos;s seeds.</p>
+              <p className="text-sm text-ink-muted">Until you confirm, the next check replaces these with ESPN&apos;s seeds.</p>
             )}
             <ul className="border-t border-rule">
               {NUMBERS.map(n => (

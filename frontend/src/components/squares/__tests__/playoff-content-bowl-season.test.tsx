@@ -4,6 +4,7 @@ import { PlayoffContent } from '../playoff-content'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 
 // Realtime channel + the queries child panels make on mount
@@ -37,7 +38,7 @@ const baseProps = {
   squares: [],
   games: [],
   winners: [],
-  isCommissioner: true,
+  manage: { header: null, step: 'accepting' as const },
 }
 
 describe('PlayoffContent: bowl-season pool with no games yet', () => {
@@ -127,10 +128,12 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
   })
 
   it('shows all 100 squares open for assigning', () => {
+    window.history.replaceState(null, '', '/?tab=entries')
     render(
       <PlayoffContent {...baseProps} eventType="custom" numbersLocked={false} rowNumbers={null} colNumbers={null} />
     )
     expect(screen.getAllByRole('button', { name: /click to assign/i })).toHaveLength(100)
+    window.history.replaceState(null, '', '/')
   })
 })
 

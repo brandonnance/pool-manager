@@ -8,7 +8,7 @@ import { rankByPoints } from '@/lib/desperation/scoring'
 import type { BoardEntry, BoardPayload, NdWeek, WeekCell, WeekResult } from '@/lib/desperation/types'
 import type { SeasonFinish } from '@/lib/desperation/playoff'
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }), useSearchParams: () => new URLSearchParams() }))
 
 const week = (n: number, status: NdWeek['status']): NdWeek => ({
   id: `w${n}`, season_year: 2026, week_number: n, lock_at: n === 18 ? '2027-01-10T18:00:00Z' : '2027-01-03T18:00:00Z',
@@ -149,7 +149,7 @@ describe('the commissioner page', () => {
     <DesperationContent
       ndPool={{ id: 'nd', pool_id: 'p', public_slug: 'x', season_year: 2026, self_join_enabled: true, allow_midseason_join: true, grand_prize_week: 17, playoff_week: 18 } as never}
       weeks={[]} currentWeek={null} currentGames={[]} entries={[person('ann', 'Ann'), person('bob', 'Bob'), person('cam', 'Cam')]}
-      seasonTotals={{ ann: 131, bob: 112, cam: 70 }} finish={finish} isCommissioner viewerEmail={null} appOrigin="https://example.com"
+      seasonTotals={{ ann: 131, bob: 112, cam: 70 }} finish={finish} viewerEmail={null} manage={{ header: null, step: 'playing' }}
     />
   )
 

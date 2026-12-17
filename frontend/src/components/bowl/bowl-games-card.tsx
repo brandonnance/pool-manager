@@ -166,11 +166,11 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
     setSyncing(true)
     try {
       const { ok, data } = await postJson('/api/bowl/sync', { bowlPoolId: bowlPool.id })
-      if (!ok) throw new Error(data.error ?? 'Sync failed')
-      toast.success('Schedule updated from ESPN')
+      if (!ok) throw new Error(data.error ?? 'Could not check with ESPN')
+      toast.success('Up to date with ESPN')
       refresh()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Sync failed')
+      toast.error(e instanceof Error ? e.message : 'Could not check with ESPN')
       refresh()
     } finally {
       setSyncing(false)
@@ -375,7 +375,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         <CardTitle className="text-base">Schedule</CardTitle>
         <Button variant="outline" onClick={sync} disabled={syncing}>
           {syncing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-          Sync from ESPN
+          {games.length === 0 ? 'Load the schedule' : 'Check scores now'}
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -383,10 +383,10 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
           <p>
             {bowlPool.lock_at
               ? <>Entries lock <span className="font-semibold"><LocalTime at={bowlPool.lock_at} /></span>{!bowlPool.lock_at_override && ' (first included kickoff)'}.</>
-              : <span className="text-ink-muted">Entries lock at the first included kickoff once the schedule is synced.</span>}
+              : <span className="text-ink-muted">Entries lock at the first included kickoff once the schedule is loaded.</span>}
           </p>
           <p className="text-ink-muted">
-            {bowlPool.last_synced_at ? <>Last synced <LocalTime at={bowlPool.last_synced_at} />.</> : 'Not synced yet.'}
+            {bowlPool.last_synced_at ? <>Teams, times and scores update by themselves. Last checked <LocalTime at={bowlPool.last_synced_at} />.</> : 'Not loaded yet.'}
           </p>
           {bowlPool.last_sync_error && (
             <p className="font-semibold text-stamp" role="alert">{bowlPool.last_sync_error}</p>
@@ -395,7 +395,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         </div>
 
         {games.length === 0 ? (
-          <p className="text-sm text-ink-muted">No games yet. Press Sync from ESPN to load the postseason.</p>
+          <p className="text-sm text-ink-muted">No games yet. Press Load the schedule to bring in the postseason from ESPN.</p>
         ) : (
           <>
             <div className="hidden overflow-x-auto lg:block">
@@ -424,7 +424,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
             onClose={() => setDialog(null)}
             onMatched={synced => {
               setDialog(null)
-              toast.success(synced ? "Matched to ESPN's game." : 'Matched. Press Sync to fill in the date.')
+              toast.success(synced ? "Matched to ESPN's game." : 'Matched. Press Check scores now to fill in the date.')
               refresh()
             }}
           />
@@ -438,7 +438,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
                 ? { title: confirmLabel(g, dialog.pending, dialog.locked) ?? '', body: confirmBody(g, dialog.pending, dialog.locked, entryCount), action: confirmLabel(g, dialog.pending, dialog.locked) ?? '' }
                 : dialog.kind === 'include'
                   ? dialog.included
-                    ? { title: `Add ${g.name}?`, body: `${entryCount === 1 ? 'The 1 entry' : `All ${entryCount} entries`} will owe a pick for ${g.name}. You can email them from the Entries card.`, action: 'Add game' }
+                    ? { title: `Add ${g.name}?`, body: `${entryCount === 1 ? 'The 1 entry' : `All ${entryCount} entries`} will owe a pick for ${g.name}. You can email them from the Entries tab.`, action: 'Add game' }
                     : { title: `Drop ${g.name}?`, body: `Everyone's pick for ${g.name} is deleted. This can't be undone.`, action: 'Drop game' }
                   : { title: `Void ${g.name}?`, body: 'The game is voided: it scores 0 for everyone.', action: 'Void game' }
             return (

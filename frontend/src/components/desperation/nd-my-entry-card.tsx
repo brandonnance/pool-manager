@@ -50,7 +50,7 @@ export function NdMyEntryCard({ ndPoolId, mine, viewerEmail, seasonPoints }: Pro
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base"><UserRound className="size-4" /> My Entry</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-base"><UserRound className="size-4" /> Your own entry</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         {mine ? (

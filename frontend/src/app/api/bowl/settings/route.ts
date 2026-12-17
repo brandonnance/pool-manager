@@ -184,7 +184,7 @@ export async function POST(request: NextRequest) {
             .eq('round', round)
           if (detachErr) {
             console.error('[bowl/settings] playoff games not reset', errorMessage(detachErr))
-            return NextResponse.json({ error: 'Seeds saved, but the playoff games could not be reset. Press Sync.' }, { status: 500 })
+            return NextResponse.json({ error: 'Seeds saved, but the playoff games could not be reset. Press Check scores now.' }, { status: 500 })
           }
         }
         let synced = false

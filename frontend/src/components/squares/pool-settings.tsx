@@ -1,17 +1,19 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { formatSlugInput, validateSlugFormat } from '@/lib/slug'
 import { squaresEventName } from '@/lib/squares/labels'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Copy, ExternalLink, Edit2, Check, X } from 'lucide-react'
+import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 
 interface PoolSettingsProps {
   sqPoolId: string
@@ -25,14 +27,14 @@ interface PoolSettingsProps {
   games?: Array<{ round: string; included?: boolean | null }>
   scoringMode: string | null
   poolStatus: string
-  onBulkAssignClick: () => void
   isSuperAdmin?: boolean
-  totalGamesCount?: number
-  /** A game is being played or finished: reverse scoring can no longer change */
+  /** Squares with no name on them */
+  openSquares: number
+  /** A game is being played or finished: reversed digits can no longer change */
   anyGameStarted?: boolean
 }
 
-// Random first names for auto-fill
+// Random first names for the test fill
 const RANDOM_NAMES = [
   'Alice', 'Bob', 'Charlie', 'Diana', 'Eve', 'Frank', 'Grace', 'Henry',
   'Ivy', 'Jack', 'Kate', 'Leo', 'Maya', 'Noah', 'Olivia', 'Paul',
@@ -41,427 +43,165 @@ const RANDOM_NAMES = [
   'Gina', 'Hugo', 'Iris', 'Jake', 'Kim', 'Liam', 'Mia', 'Nick'
 ]
 
+const SCORING: Record<string, string> = { score_change: 'every score', hybrid: 'every score and quarter' }
+
+type Asking = { kind: 'reverse'; on: boolean } | { kind: 'fill' }
+
+/** The Settings tab of a Squares pool. Locking and finishing are on the status strip. */
 export function PoolSettings({
-  sqPoolId,
-  publicSlug,
-  numbersLocked,
-  reverseScoring,
-  mode,
-  eventType = null,
-  games,
-  scoringMode,
-  poolStatus,
-  onBulkAssignClick,
-  isSuperAdmin = false,
-  totalGamesCount = 0,
-  anyGameStarted = false,
+  sqPoolId, publicSlug, numbersLocked, reverseScoring, mode, eventType = null, games, scoringMode, poolStatus,
+  isSuperAdmin = false, openSquares, anyGameStarted = false,
 }: PoolSettingsProps) {
   const router = useRouter()
-  const [isUpdatingSlug, setIsUpdatingSlug] = useState(false)
-  const [isUpdatingReverse, setIsUpdatingReverse] = useState(false)
-  const [isAutoFilling, setIsAutoFilling] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const finished = poolStatus === 'completed'
+  const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState<Asking | null>(null)
 
-  // Slug editing
-  const [isEditingSlug, setIsEditingSlug] = useState(false)
-  const [slugInput, setSlugInput] = useState(publicSlug ?? '')
-
-  // Use state for publicUrl to avoid hydration mismatch
-  const [publicUrl, setPublicUrl] = useState<string | null>(
-    publicSlug ? `/view/${publicSlug}` : null
-  )
-
-  // Update publicUrl with full origin after mount (client-side only)
-  useEffect(() => {
-    if (publicSlug) {
-      setPublicUrl(`${window.location.origin}/view/${publicSlug}`)
-    }
-  }, [publicSlug])
-
-  const copyToClipboard = async () => {
-    if (!publicUrl) return
-    try {
-      await navigator.clipboard.writeText(publicUrl)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setError('Failed to copy to clipboard')
-    }
-  }
-
-  const handleUpdateSlug = async () => {
-    const trimmedSlug = slugInput.trim().toLowerCase()
-    const slugValidation = validateSlugFormat(trimmedSlug)
-    if (slugValidation) {
-      setError(slugValidation)
-      return
-    }
-
-    setIsUpdatingSlug(true)
-    setError(null)
-
-    const supabase = createClient()
-
-    const { error: updateError } = await supabase
-      .from('sq_pools')
-      .update({ public_slug: trimmedSlug })
-      .eq('id', sqPoolId)
-
-    if (updateError) {
-      if (updateError.code === '23505') {
-        setError('This slug is already in use. Please choose a different one.')
-      } else {
-        setError(updateError.message)
-      }
-      setIsUpdatingSlug(false)
-      return
-    }
-
-    setIsUpdatingSlug(false)
-    setIsEditingSlug(false)
+  const setReverse = async (on: boolean) => {
+    setBusy(true)
+    const { error } = await createClient().from('sq_pools').update({ reverse_scoring: on }).eq('id', sqPoolId)
+    if (error) toast.error(error.message)
+    setBusy(false)
     router.refresh()
   }
 
-  const handleToggleReverse = async (checked: boolean) => {
-    // Once the numbers are out, this changes what every square is worth
-    if (
-      numbersLocked &&
-      !confirm(
-        checked
-          ? 'The numbers are already drawn. Turn reverse scoring ON for every game in this pool?'
-          : 'The numbers are already drawn. Turn reverse scoring OFF for every game in this pool?'
-      )
-    ) {
-      return
-    }
-    setIsUpdatingReverse(true)
-    setError(null)
-
+  /** A made-up name on every open square, to try a pool out. */
+  const fill = async () => {
+    setBusy(true)
     const supabase = createClient()
-
-    const { error: updateError } = await supabase
-      .from('sq_pools')
-      .update({ reverse_scoring: checked })
-      .eq('id', sqPoolId)
-
-    if (updateError) {
-      setError(updateError.message)
-      setIsUpdatingReverse(false)
-      return
-    }
-
-    setIsUpdatingReverse(false)
+    const { data: existing } = await supabase.from('sq_squares').select('row_index, col_index').eq('sq_pool_id', sqPoolId)
+    const taken = new Set((existing ?? []).map((sq) => `${sq.row_index}-${sq.col_index}`))
+    const inserts = Array.from({ length: 100 }, (_, i) => ({ row: Math.floor(i / 10), col: i % 10 }))
+      .filter(({ row, col }) => !taken.has(`${row}-${col}`))
+      .map(({ row, col }) => ({
+        sq_pool_id: sqPoolId, row_index: row, col_index: col, verified: true,
+        participant_name: RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)],
+      }))
+    const { error } = inserts.length > 0 ? await supabase.from('sq_squares').insert(inserts) : { error: null }
+    if (error) toast.error(error.message)
+    setBusy(false)
     router.refresh()
   }
 
-  // Auto-fill all empty squares with random names (super admin only)
-  const handleAutoFill = async () => {
-    setIsAutoFilling(true)
-    setError(null)
-
-    const supabase = createClient()
-
-    // Get existing squares
-    const { data: existingSquares } = await supabase
-      .from('sq_squares')
-      .select('row_index, col_index')
-      .eq('sq_pool_id', sqPoolId)
-
-    const existingSet = new Set(
-      (existingSquares ?? []).map((sq) => `${sq.row_index}-${sq.col_index}`)
-    )
-
-    // Build inserts for all empty squares
-    const inserts: Array<{
-      sq_pool_id: string
-      row_index: number
-      col_index: number
-      participant_name: string
-      verified: boolean
-    }> = []
-
-    for (let row = 0; row < 10; row++) {
-      for (let col = 0; col < 10; col++) {
-        const key = `${row}-${col}`
-        if (!existingSet.has(key)) {
-          const randomName = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)]
-          inserts.push({
-            sq_pool_id: sqPoolId,
-            row_index: row,
-            col_index: col,
-            participant_name: randomName,
-            verified: true,
-          })
-        }
-      }
-    }
-
-    if (inserts.length === 0) {
-      setError('All squares are already assigned')
-      setIsAutoFilling(false)
-      return
-    }
-
-    const { error: insertError } = await supabase
-      .from('sq_squares')
-      .insert(inserts)
-
-    if (insertError) {
-      setError(insertError.message)
-      setIsAutoFilling(false)
-      return
-    }
-
-    setIsAutoFilling(false)
-    router.refresh()
+  const confirmed = () => {
+    if (asking?.kind === 'reverse') void setReverse(asking.on)
+    if (asking?.kind === 'fill') void fill()
+    setAsking(null)
   }
 
-  const isCompleted = poolStatus === 'completed'
-
-  // Completed pools show a read-only archive view
-  if (isCompleted) {
-    return (
+  return (
+    <>
       <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Pool Settings</CardTitle>
+        <CardHeader>
+          <CardTitle className="text-base">Rules for this pool</CardTitle>
           <CardDescription>
-            The pool is finished. Nothing here can change any more.
+            {squaresEventName({ mode, event_type: eventType }, games)}
+            {mode === 'single_game' && `, ${SCORING[scoringMode ?? ''] ?? 'quarter'} scoring`}
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Public URL (read-only) */}
-          {publicUrl && (
-            <div className="space-y-2">
-              <Label>Public View URL</Label>
-              <div className="p-3 bg-muted rounded-md border">
-                <p className="text-sm font-mono break-all text-foreground">
-                  {publicUrl}
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={copyToClipboard}
-                  className="w-full"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="size-4 mr-1.5" />
-                      Copied!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="size-4 mr-1.5" />
-                      Copy Link
-                    </>
-                  )}
-                </Button>
-                <Button size="sm" variant="outline" className="w-full" asChild>
-                  <a href={publicUrl} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink className="size-4 mr-1.5" />
-                    Open
-                  </a>
-                </Button>
-              </div>
-            </div>
+        <CardContent className="space-y-2 text-sm">
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
+            <span>
+              Count reversed digits too
+              <span className="mt-0.5 block text-ink-muted">Reverse scoring: each score also picks the square with the two digits swapped.</span>
+            </span>
+            <Switch
+              checked={reverseScoring}
+              disabled={busy || anyGameStarted || finished}
+              // Once the numbers are out, this changes what every square is worth
+              onCheckedChange={(on) => (numbersLocked ? setAsking({ kind: 'reverse', on }) : void setReverse(on))}
+            />
+          </label>
+          {(anyGameStarted || finished) && (
+            <p className="text-ink-muted">{finished ? "This can't change now that the pool is finished." : "This can't change now that a game has started."}</p>
           )}
-
-          {/* Pool info summary */}
-          <div className="space-y-1 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Games</span>
-              <span>{totalGamesCount} final</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Reverse Scoring</span>
-              <span>{reverseScoring ? 'Yes' : 'No'}</span>
-            </div>
-          </div>
         </CardContent>
       </Card>
-    )
+
+      <LinkAddress key={publicSlug ?? ''} sqPoolId={sqPoolId} slug={publicSlug} fixed={finished ? 'Fixed now that the pool is finished.' : numbersLocked && publicSlug ? 'Fixed now that the numbers are locked.' : null} />
+
+      {isSuperAdmin && !finished && openSquares > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Testing</CardTitle>
+            <CardDescription>Only super admins see this.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="outline" disabled={busy} onClick={() => setAsking({ kind: 'fill' })}>Fill with made-up names</Button>
+          </CardContent>
+        </Card>
+      )}
+
+      <AlertDialog open={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null) }}>
+        {asking && (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {asking.kind === 'fill' ? 'Fill with made-up names?' : asking.on ? 'Count reversed digits too?' : 'Stop counting reversed digits?'}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {asking.kind === 'fill'
+                  ? `This puts a made-up name on ${openSquares === 1 ? 'the 1 open square' : `all ${openSquares} open squares`}, marked verified. Each one has to be cleared by hand afterwards, so never do it in a real pool.`
+                  : 'The numbers are already drawn, so this changes who wins every game in this pool.'}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={confirmed}>{asking.kind === 'fill' ? 'Fill them' : asking.on ? 'Count them' : 'Stop counting them'}</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
+    </>
+  )
+}
+
+function LinkAddress({ sqPoolId, slug, fixed }: { sqPoolId: string; slug: string | null; fixed: string | null }) {
+  const router = useRouter()
+  const [value, setValue] = useState(slug ?? '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    const next = value.trim().toLowerCase()
+    const invalid = validateSlugFormat(next)
+    if (invalid) { setError(invalid); return }
+    setSaving(true)
+    setError(null)
+    const { error: failed } = await createClient().from('sq_pools').update({ public_slug: next }).eq('id', sqPoolId)
+    setSaving(false)
+    if (failed) {
+      setError(failed.code === '23505' ? 'Another pool already uses that address. Try a different one.' : failed.message)
+      return
+    }
+    toast.success('The share link address is saved')
+    router.refresh()
   }
 
   return (
     <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Pool Settings</CardTitle>
-        <CardDescription>
-          {squaresEventName({ mode, event_type: eventType }, games)}
-          {mode === 'single_game' && (
-            <>
-              {' - '}
-              {scoringMode === 'score_change' ? 'Every Score' : scoringMode === 'hybrid' ? 'Every Score + Quarter' : 'Quarter'} Scoring
-            </>
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* Public URL */}
-        <div className="space-y-3">
-          <Label>Public View URL</Label>
-          {isEditingSlug ? (
-            <div className="space-y-2">
-              <div className="flex gap-2">
-                <Input
-                  value={slugInput}
-                  onChange={(e) => setSlugInput(formatSlugInput(e.target.value))}
-                  placeholder="your-pool-name"
-                  disabled={isUpdatingSlug}
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={handleUpdateSlug}
-                  disabled={isUpdatingSlug}
-                  className="flex-1"
-                >
-                  <Check className="size-4 mr-1" />
-                  {isUpdatingSlug ? 'Saving...' : 'Save'}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setIsEditingSlug(false)
-                    setSlugInput(publicSlug ?? '')
-                  }}
-                  disabled={isUpdatingSlug}
-                  className="flex-1"
-                >
-                  <X className="size-4 mr-1" />
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          ) : publicUrl ? (
-            <div className="space-y-2">
-              {/* URL Display - full width, wrapped */}
-              <div className="p-3 bg-muted rounded-md border">
-                <p className="text-sm font-mono break-all text-foreground">
-                  {publicUrl}
-                </p>
-              </div>
-              {/* Action buttons - full width row */}
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={copyToClipboard}
-                  className="w-full"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="size-4 mr-1.5" />
-                      Copied!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="size-4 mr-1.5" />
-                      Copy Link
-                    </>
-                  )}
-                </Button>
-                <Button size="sm" variant="outline" className="w-full" asChild>
-                  <a href={publicUrl} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink className="size-4 mr-1.5" />
-                    Open
-                  </a>
-                </Button>
-              </div>
-              {!numbersLocked && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setIsEditingSlug(true)}
-                  className="w-full text-muted-foreground"
-                >
-                  <Edit2 className="size-4 mr-1.5" />
-                  Edit URL Slug
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <Input
-                value={slugInput}
-                onChange={(e) => setSlugInput(formatSlugInput(e.target.value))}
-                placeholder="your-pool-name"
-                disabled={isUpdatingSlug}
-              />
-              <p className="text-xs text-muted-foreground">
-                Your URL will be: {typeof window !== 'undefined' ? window.location.origin : ''}/view/<span className="font-medium">{slugInput || 'your-pool-name'}</span>
-              </p>
-              <Button
-                onClick={handleUpdateSlug}
-                disabled={isUpdatingSlug || !slugInput.trim()}
-                className="w-full"
-              >
-                {isUpdatingSlug ? 'Saving...' : 'Set Public URL'}
-              </Button>
-            </div>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Share this URL with participants to view the grid
+      <CardHeader><CardTitle className="text-base">Share link address</CardTitle></CardHeader>
+      <CardContent className="text-sm">
+        <form onSubmit={save} className="space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 font-semibold">/view/</span>
+            <Input
+              aria-label="Share link address"
+              aria-invalid={error !== null}
+              aria-describedby="link-address-note"
+              value={value}
+              disabled={fixed !== null || saving}
+              placeholder="your-pool-name"
+              onChange={(e) => { setValue(formatSlugInput(e.target.value)); setError(null) }}
+              className="min-w-0 flex-1"
+            />
+            {fixed === null && <Button type="submit" variant="outline" disabled={saving || !value.trim() || value === slug}>{saving ? 'Saving…' : 'Save'}</Button>}
+          </div>
+          <p id="link-address-note" className={error ? 'font-semibold text-stamp' : 'text-ink-muted'} role={error ? 'alert' : undefined}>
+            {error ?? fixed ?? (slug ? 'You can change this until the numbers are locked. The old link stops working.' : 'Choose the address people open to see the grid.')}
           </p>
-        </div>
-
-        {/* Reverse Scoring */}
-        <div className="flex items-center justify-between">
-          <div>
-            <Label>Reverse Scoring</Label>
-            <p className="text-xs text-muted-foreground">
-              {anyGameStarted
-                ? 'Set for the whole pool. It cannot change now that a game has started.'
-                : 'Award winners for both forward and reverse digit matches'}
-            </p>
-          </div>
-          <Switch
-            checked={reverseScoring}
-            onCheckedChange={handleToggleReverse}
-            disabled={isUpdatingReverse || anyGameStarted}
-            aria-label="Reverse scoring"
-          />
-        </div>
-
-        {/* Bulk Assign */}
-        <div className="pt-2 border-t">
-          <Button
-            variant="outline"
-            className="w-full"
-            onClick={onBulkAssignClick}
-          >
-            Bulk Assign Squares
-          </Button>
-        </div>
-
-        {/* Super Admin Auto-Fill (testing) */}
-        {isSuperAdmin && (
-          <div className="pt-2 border-t border-dashed">
-            <Button
-              variant="destructive"
-              size="sm"
-              className="w-full"
-              onClick={handleAutoFill}
-              disabled={isAutoFilling}
-            >
-              {isAutoFilling ? 'Filling...' : '🧪 Auto-Fill (Super Admin)'}
-            </Button>
-            <p className="text-xs text-muted-foreground mt-1 text-center">
-              Fills empty squares with random names
-            </p>
-          </div>
-        )}
-
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
+        </form>
       </CardContent>
     </Card>
   )
