@@ -9,6 +9,8 @@
  * organizations and pools, grouped by organization. Shows quick stats
  * and allows navigation to specific pools or orgs.
  *
+ * A super admin gets the home page for the whole site instead (components/site-home).
+ *
  * @features
  * - Quick stats: org count, active pools, total pools
  * - Pools grouped by organization with role badges
@@ -34,7 +36,9 @@ import { Badge } from '@/components/ui/badge'
 import { PoolStatusTag } from '@/components/pools/pool-status-tag'
 import { Button } from '@/components/ui/button'
 import { NoOrganization } from '@/components/pools/no-organization'
+import { SiteHome } from '@/components/site-home/site-home'
 import { getPlayerPools } from '@/lib/data/player-pools'
+import { getSiteHome } from '@/lib/data/site-home'
 import { isArchived } from '@/lib/pools/archive'
 import { loadPoolSteps } from '@/lib/pools/load-steps'
 import { storedStep, type PoolStep } from '@/lib/pools/pool-step'
@@ -55,6 +59,13 @@ export default async function DashboardPage() {
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
+
+  // Checked before anything is read: getSiteHome reads every pool on the site
+  const { data: profile } = await supabase.from('profiles').select('is_super_admin').eq('id', user!.id).maybeSingle()
+  if (profile?.is_super_admin === true) {
+    const now = new Date()
+    return <SiteHome home={await getSiteHome(user!.id, now)} now={now.toISOString()} />
+  }
 
   // Get user's organizations (via org_memberships)
   const { data: orgMemberships } = await supabase

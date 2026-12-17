@@ -35,6 +35,9 @@ import {
 
 interface CreatePoolButtonProps {
   orgId: string
+  /** The button's text; "Create Pool" when left out */
+  label?: string
+  variant?: 'outline'
 }
 
 type PoolType = CreatePoolValues['poolType']
@@ -53,7 +56,7 @@ const DEFAULTS: CreatePoolValues = {
   publicSlug: '',
 }
 
-export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
+export function CreatePoolButton({ orgId, label = 'Create Pool', variant }: CreatePoolButtonProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [enabledPoolTypes, setEnabledPoolTypes] = useState<PoolTypes | null>(null)
@@ -359,7 +362,7 @@ export function CreatePoolButton({ orgId }: CreatePoolButtonProps) {
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button>Create Pool</Button>
+        <Button variant={variant}>{label}</Button>
       </DialogTrigger>
       <DialogContent className="max-w-md">
         <DialogHeader>

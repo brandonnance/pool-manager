@@ -68,36 +68,19 @@ function fail(what: string, error: { message?: string }): never {
   throw new Error(`Bowl Buster ${what}: ${error.message ?? 'database error'}`)
 }
 
-export async function getBowlData(poolId: string): Promise<BowlDashboardData | null> {
-  const admin = createAdminClient()
-  const { data: bowlPool, error: poolErr } = await admin.from('bowl_pools').select('*').eq('pool_id', poolId).maybeSingle()
-  if (poolErr) fail('pool', poolErr)
-  if (!bowlPool) return null
-
-  const poolRes = await admin.from('pools').select('status').eq('id', poolId).single()
-  if (poolRes.error) fail('pool status', poolRes.error)
-
-  // Read before the games: a board read while a game is in play brings in ESPN's scores first, so
-  // the standings and the game counts below agree.
-  let board: Board | null = null
-  let boardFailed = false
-  if (entryState(bowlPool, poolRes.data.status, new Date()) === 'locked') {
-    try {
-      const load = await loadBoard(admin, bowlPool.public_slug)
-      if (load?.state === 'locked') board = load.board
-    } catch {
-      boardFailed = true
-      console.error('[bowl/data] the board could not be read')
-    }
-  }
-
+/**
+ * A pool's games, people and entries, and who owes a pick. No board, no pick that is still hidden,
+ * and no ESPN call, so the home page can read every pool with it.
+ */
+export async function readBowlPool(admin: ReturnType<typeof createAdminClient>, bowlPoolId: string):
+  Promise<Pick<BowlDashboardData, 'games' | 'entryCount' | 'entrants' | 'owed'>> {
   const [gamesRes, entrantsRes, entriesRes] = await Promise.all([
-    admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPool.id).order('kickoff_at', { ascending: true, nullsFirst: false }),
+    admin.from('bowl_games').select('*').eq('bowl_pool_id', bowlPoolId).order('kickoff_at', { ascending: true, nullsFirst: false }),
     admin.from('bowl_entrants')
       .select('id, name, email, active, confirmation_sent_at, confirmation_error, repick_notice_sent_at, repick_notice_error, created_at')
-      .eq('bowl_pool_id', bowlPool.id)
+      .eq('bowl_pool_id', bowlPoolId)
       .order('created_at'),
-    admin.from('bowl_entries').select('id, entrant_id, entry_name, submitted_at, verified').eq('bowl_pool_id', bowlPool.id).order('submitted_at'),
+    admin.from('bowl_entries').select('id, entrant_id, entry_name, submitted_at, verified').eq('bowl_pool_id', bowlPoolId).order('submitted_at'),
   ])
   if (gamesRes.error) fail('games', gamesRes.error)
   if (entrantsRes.error) fail('entrants', entrantsRes.error)
@@ -140,13 +123,7 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
   const activeIds = new Set(entrants.filter(e => e.active).map(e => e.id))
   const owingActive = owed.filter(o => activeIds.has(o.entrantId))
 
-  const over = poolOver(countedScoreGames(games))
-  const won = over && board ? outcome(board.games, board.entries) : null
-  const { headline, detail } = won ? winnerLines(won, board!.entries) : { headline: null, detail: null }
-
   return {
-    bowlPool,
-    poolStatus: poolRes.data.status,
     games,
     entryCount: entries.length,
     entrants: entrants.map(e => {
@@ -163,6 +140,43 @@ export async function getBowlData(poolId: string): Promise<BowlDashboardData | n
       notEmailed: targets.send.length,
       skipped: targets.skipped.length,
     },
+  }
+}
+
+export async function getBowlData(poolId: string): Promise<BowlDashboardData | null> {
+  const admin = createAdminClient()
+  const { data: bowlPool, error: poolErr } = await admin.from('bowl_pools').select('*').eq('pool_id', poolId).maybeSingle()
+  if (poolErr) fail('pool', poolErr)
+  if (!bowlPool) return null
+
+  const poolRes = await admin.from('pools').select('status').eq('id', poolId).single()
+  if (poolRes.error) fail('pool status', poolRes.error)
+
+  // Read before the games: a board read while a game is in play brings in ESPN's scores first, so
+  // the standings and the game counts below agree.
+  let board: Board | null = null
+  let boardFailed = false
+  if (entryState(bowlPool, poolRes.data.status, new Date()) === 'locked') {
+    try {
+      const load = await loadBoard(admin, bowlPool.public_slug)
+      if (load?.state === 'locked') board = load.board
+    } catch {
+      boardFailed = true
+      console.error('[bowl/data] the board could not be read')
+    }
+  }
+
+  const read = await readBowlPool(admin, bowlPool.id)
+  const { games } = read
+
+  const over = poolOver(countedScoreGames(games))
+  const won = over && board ? outcome(board.games, board.entries) : null
+  const { headline, detail } = won ? winnerLines(won, board!.entries) : { headline: null, detail: null }
+
+  return {
+    bowlPool,
+    poolStatus: poolRes.data.status,
+    ...read,
     finish: { over, headline, detail, open: openGames(games, over) },
     top: boardFailed ? null : board ? topOf(board) : [],
   }

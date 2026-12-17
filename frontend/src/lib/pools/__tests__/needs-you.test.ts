@@ -65,16 +65,16 @@ describe('bowlNeeds', () => {
   it('counts the games ESPN changed, not a dropped or a voided one', () => {
     const changed = { pending_change: { kind: 'canceled' } }
     expect(bowlNeeds(facts({ games: [game(changed), game({ ...changed, included: false }), game({ ...changed, voided: true }), game({ ...changed, round: 'qf', included: false })] })))
-      .toEqual([{ text: 'ESPN changed 2 games.', action: 'Review', tab: 'games' }])
+      .toEqual([{ text: 'ESPN changed 2 games.', action: 'Review', tab: 'games', urgent: true }])
   })
   it('says when the last check with ESPN failed', () => {
-    expect(bowlNeeds(facts({ syncError: 'ESPN answered 500' }))).toEqual([{ text: 'The last check with ESPN failed.', action: 'See games', tab: 'games' }])
+    expect(bowlNeeds(facts({ syncError: 'ESPN answered 500' }))).toEqual([{ text: 'The last check with ESPN failed.', action: 'See games', tab: 'games', urgent: true }])
   })
   it('counts emails that did not go out and people who owe, each with its filter', () => {
     const unsent = { ...sent, confirmation_sent_at: null, confirmation_error: 'bounced' }
     const owing = { ...sent, owes: 2 }
     expect(bowlNeeds(facts({ entrants: [sent, unsent, unsent, owing] }))).toEqual([
-      { text: '2 confirmation emails did not go out.', action: 'See who', tab: 'entries', only: 'unsent' },
+      { text: '2 confirmation emails did not go out.', action: 'See who', tab: 'entries', only: 'unsent', urgent: true },
       { text: '1 person owes a pick.', action: 'See who', tab: 'entries', only: 'owes' },
     ])
   })
@@ -91,22 +91,30 @@ describe('bowlNeeds', () => {
 })
 
 describe('desperationNeeds', () => {
+  const week = (n: number, over = {}) => ({ week_number: n, last_kickoff_at: '2026-12-15T01:15:00Z', status: 'final', ...over })
+  const weeks = (n: number) => Array.from({ length: n }, (_, i) => week(i + 1))
   const player = (over = {}) => ({ active: true, invite_sent_at: '2026-09-01T00:00:00Z', last_seen_at: '2026-09-02T00:00:00Z', ...over })
 
   it('asks for the schedule first', () => {
-    expect(desperationNeeds({ step: 'setup', weeksLoaded: 0, players: [] })).toEqual([{ text: 'Load the season schedule.', action: 'See games', tab: 'games' }])
+    expect(desperationNeeds({ step: 'setup', weeks: [], players: [] }, NOW)).toEqual([{ text: 'Load the season schedule.', action: 'See games', tab: 'games' }])
   })
   it('tells a player never emailed from one who never opened the link, and skips a turned-off one', () => {
     expect(desperationNeeds({
-      step: 'playing', weeksLoaded: 18,
+      step: 'playing', weeks: weeks(18),
       players: [player(), player({ last_seen_at: null }), player({ last_seen_at: null }), player({ invite_sent_at: null, last_seen_at: null }), player({ active: false, last_seen_at: null })],
-    })).toEqual([
+    }, NOW)).toEqual([
       { text: '1 player was never emailed their link.', action: 'See who', tab: 'entries', only: 'not_sent' },
       { text: '2 players never opened their link.', action: 'See who', tab: 'entries', only: 'never_opened' },
     ])
   })
+  it('says which week is over with a score missing, a day after its last kickoff', () => {
+    const late = (over: object) => desperationNeeds({ step: 'playing', weeks: [week(13), week(14, over)], players: [] }, NOW)
+    expect(late({ status: 'in_progress' })).toEqual([{ text: 'Week 14 is over but has no final scores yet.', action: 'See games', tab: 'games', urgent: true }])
+    expect(late({ status: 'in_progress', last_kickoff_at: '2026-12-17T01:15:00Z' })).toEqual([])
+    expect(late({ status: 'open', last_kickoff_at: null })).toEqual([])
+  })
   it('a finished pool needs nothing', () => {
-    expect(desperationNeeds({ step: 'finished', weeksLoaded: 18, players: [player({ last_seen_at: null })] })).toEqual([])
+    expect(desperationNeeds({ step: 'finished', weeks: weeks(18), players: [player({ last_seen_at: null })] }, NOW)).toEqual([])
   })
 })
 

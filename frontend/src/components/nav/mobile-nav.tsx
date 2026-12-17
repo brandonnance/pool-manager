@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Menu } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Wordmark } from '@/components/brand/wordmark'
+import { navLinks } from './main-nav'
 import {
   Sheet,
   SheetContent,
@@ -44,20 +45,16 @@ export function MobileNav({ isSuperAdmin }: MobileNavProps) {
           </SheetTitle>
         </SheetHeader>
         <nav className="flex flex-col gap-1 mt-6">
-          <Link
-            href="/dashboard"
-            onClick={handleLinkClick}
-            className="flex min-h-11 items-center rounded-md px-4 text-base font-semibold text-ink transition-colors hover:bg-paper-shade"
-          >
-            Dashboard
-          </Link>
-          <Link
-            href="/orgs"
-            onClick={handleLinkClick}
-            className="flex min-h-11 items-center rounded-md px-4 text-base font-semibold text-ink transition-colors hover:bg-paper-shade"
-          >
-            Organizations
-          </Link>
+          {navLinks(isSuperAdmin).map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              onClick={handleLinkClick}
+              className="flex min-h-11 items-center rounded-md px-4 text-base font-semibold text-ink transition-colors hover:bg-paper-shade"
+            >
+              {link.label}
+            </Link>
+          ))}
           {isSuperAdmin && (
             <>
               <div className="mt-4 mb-2 px-4 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">

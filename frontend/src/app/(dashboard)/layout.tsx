@@ -44,7 +44,7 @@ export default async function DashboardLayout({
               <Link href="/dashboard" aria-label="Dashboard" className="flex items-center">
                 <Wordmark />
               </Link>
-              <MainNav>{profile?.is_super_admin && <AdminDropdown />}</MainNav>
+              <MainNav isSuperAdmin={profile?.is_super_admin || false}>{profile?.is_super_admin && <AdminDropdown />}</MainNav>
             </div>
             <div className="flex min-w-0 items-center">
               <UserDropdown

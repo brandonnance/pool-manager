@@ -21,6 +21,8 @@ interface DeletePoolButtonProps {
   poolName: string
   poolType: string
   orgId: string
+  /** A button with this text in place of the X */
+  label?: string
 }
 
 // Names the step that failed; the pool itself is never reported as deleted.
@@ -30,7 +32,7 @@ function stepFailed(what: string) {
   )
 }
 
-export function DeletePoolButton({ poolId, poolName, poolType, orgId }: DeletePoolButtonProps) {
+export function DeletePoolButton({ poolId, poolName, poolType, orgId, label }: DeletePoolButtonProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [confirmText, setConfirmText] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
@@ -236,29 +238,33 @@ export function DeletePoolButton({ poolId, poolName, poolType, orgId }: DeletePo
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            setIsOpen(true)
-          }}
-          className="p-1 rounded hover:bg-stamp/10 text-stamp hover:text-stamp transition-colors"
-          title="Delete pool (Org Admin only)"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-5 w-5"
-            viewBox="0 0 20 20"
-            fill="currentColor"
+        {label ? (
+          <Button variant="outline" className="text-stamp">{label}</Button>
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setIsOpen(true)
+            }}
+            className="p-1 rounded hover:bg-stamp/10 text-stamp hover:text-stamp transition-colors"
+            title="Delete pool (Org Admin only)"
           >
-            <path
-              fillRule="evenodd"
-              d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-              clipRule="evenodd"
-            />
-          </svg>
-        </button>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-5 w-5"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+            >
+              <path
+                fillRule="evenodd"
+                d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
+                clipRule="evenodd"
+              />
+            </svg>
+          </button>
+        )}
       </DialogTrigger>
       <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>
         <DialogHeader>

@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { PoolTabs, usePoolTab } from '../pool-tabs'
+import { PoolTabs, usePoolTab, useShow } from '../pool-tabs'
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }))
 
@@ -76,5 +77,26 @@ describe('PoolTabs', () => {
     render(<Page />)
     await userEvent.click(screen.getByRole('button', { name: 'See games' }))
     expect(screen.getByRole('tabpanel', { name: /Games/ })).toHaveFocus()
+  })
+})
+
+describe('a link that asks for a filter (`show`)', () => {
+  function List() {
+    const { setTab, show } = usePoolTab()
+    const [only, setOnly] = useState('everyone')
+    useShow(show, setOnly)
+    return <><p>Showing {only}</p><button onClick={() => setTab('games')}>Games</button></>
+  }
+  it('turns the filter on once, and drops it from the address with the next change of tab', async () => {
+    window.history.replaceState(null, '', '/pools/p1?tab=entries&show=unverified')
+    render(<List />)
+    expect(screen.getByText('Showing unverified')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Games' }))
+    expect(window.location.search).toBe('?tab=games')
+  })
+  it('ignores a filter it does not know', () => {
+    window.history.replaceState(null, '', '/pools/p1?tab=entries&show=nonsense')
+    render(<List />)
+    expect(screen.getByText('Showing everyone')).toBeInTheDocument()
   })
 })

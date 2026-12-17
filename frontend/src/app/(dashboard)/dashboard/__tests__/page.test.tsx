@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import DashboardPage from '../page'
+import { getSiteHome } from '@/lib/data/site-home'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
+
+vi.mock('@/lib/data/site-home', () => ({ getSiteHome: vi.fn(async () => ({ needs: [], moments: [], orgs: [], scores: [], unsentEmails: 0 })) }))
 
 const ORG = { id: 'o1', name: 'Nance Pools' }
 const pool = (id: string, name: string, type: string, status: string, over: Record<string, unknown> = {}) => ({
@@ -28,6 +31,7 @@ const client = () => ({
     b.eq = (column: string, value: unknown) => { found = found.filter((r) => !(column in r) || r[column] === value); return b }
     b.is = b.eq
     b.in = (column: string, values: unknown[]) => { found = found.filter((r) => !(column in r) || values.includes(r[column])); return b }
+    b.maybeSingle = () => Promise.resolve(broken.includes(table) ? { data: null, error: { message: 'down' } } : { data: found[0] ?? null, error: null })
     b.then = (resolve: (v: unknown) => unknown) =>
       Promise.resolve(broken.includes(table) ? { data: null, error: { message: 'down' } } : { data: found, error: null }).then(resolve)
     return b
@@ -147,5 +151,25 @@ describe('dashboard', () => {
       render(await DashboardPage())
       expect(screen.getByText(/link your commissioner shared/)).toBeInTheDocument()
     })
+  })
+})
+
+describe('the super admin', () => {
+  beforeEach(() => { vi.mocked(getSiteHome).mockClear() })
+  it('gets the home page for the whole site', async () => {
+    rows.profiles = [{ id: 'u1', is_super_admin: true }]
+    render(await DashboardPage())
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument()
+    expect(getSiteHome).toHaveBeenCalledWith('u1', expect.any(Date))
+  })
+  it('nobody else does, and nothing is read for them, even when the profile cannot be read', async () => {
+    rows.profiles = [{ id: 'u1', is_super_admin: false }]
+    const { unmount } = render(await DashboardPage())
+    expect(screen.getByRole('heading', { name: 'Your pools' })).toBeInTheDocument()
+    unmount()
+    broken = ['profiles']
+    render(await DashboardPage())
+    expect(screen.getByRole('heading', { name: 'Your pools' })).toBeInTheDocument()
+    expect(getSiteHome).not.toHaveBeenCalled()
   })
 })

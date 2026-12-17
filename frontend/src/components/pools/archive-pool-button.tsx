@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/client'
 
 interface ArchivePoolButtonProps {
@@ -10,6 +11,8 @@ interface ArchivePoolButtonProps {
   poolName: string
   /** Current archive state; the button toggles it. */
   archived: boolean
+  /** A button with the word on it in place of the icon */
+  withText?: boolean
 }
 
 /**
@@ -19,7 +22,7 @@ interface ArchivePoolButtonProps {
  * RLS enforces the same rule server-side. Safe inside a card <Link>: it stops
  * the click from navigating.
  */
-export function ArchivePoolButton({ poolId, poolName, archived }: ArchivePoolButtonProps) {
+export function ArchivePoolButton({ poolId, poolName, archived, withText }: ArchivePoolButtonProps) {
   const [isSaving, setIsSaving] = useState(false)
   const router = useRouter()
 
@@ -45,6 +48,9 @@ export function ArchivePoolButton({ poolId, poolName, archived }: ArchivePoolBut
     router.refresh()
   }
 
+  if (withText) {
+    return <Button variant="outline" onClick={handleClick} disabled={isSaving} aria-label={label}>{archived ? 'Unarchive' : 'Archive'}</Button>
+  }
   return (
     <button
       type="button"

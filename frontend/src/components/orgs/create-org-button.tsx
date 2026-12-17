@@ -17,7 +17,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 
-export function CreateOrgButton() {
+export function CreateOrgButton({ label = 'Create Organization', variant }: { label?: string; variant?: 'outline' } = {}) {
   const [isOpen, setIsOpen] = useState(false)
   const [name, setName] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -70,7 +70,7 @@ export function CreateOrgButton() {
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button>Create Organization</Button>
+        <Button variant={variant}>{label}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>

@@ -53,7 +53,7 @@ type Pool = Omit<Props, 'manage'>
 function Commissioner({ header, step, whoRuns, asked, ...pool }: Pool & PoolManage) {
   const { tab, setTab, goTo, show } = usePoolTab()
   const { ndPool, weeks, entries, seasonTotals, viewerEmail } = pool
-  const needs = [...askedNeeds(step, asked), ...desperationNeeds({ step, weeksLoaded: weeks.length, players: entries })]
+  const needs = [...askedNeeds(step, asked), ...desperationNeeds({ step, weeks, players: entries }, new Date())]
   const active = entries.filter((e) => e.active)
   const mine = viewerEmail ? entries.find((e) => e.email === viewerEmail.toLowerCase()) ?? null : null
 

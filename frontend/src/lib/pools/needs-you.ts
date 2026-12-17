@@ -8,7 +8,8 @@ import type { PoolStep } from './pool-step'
 export type PoolTabKey = 'overview' | 'entries' | 'games' | 'settings'
 
 /** A filter the list on the Entries tab has, so "See who" shows only those people. */
-export type EntryFilter = 'unverified' | 'unsent' | 'owes' | 'not_sent' | 'never_opened'
+export const ENTRY_FILTERS = ['unverified', 'unsent', 'owes', 'not_sent', 'never_opened'] as const
+export type EntryFilter = (typeof ENTRY_FILTERS)[number]
 
 export interface Need {
   text: string
@@ -16,6 +17,8 @@ export interface Need {
   action: string
   tab: PoolTabKey
   only?: EntryFilter
+  /** Something is broken or about to be too late: first on the home page */
+  urgent?: boolean
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -61,7 +64,7 @@ export function squaresNeeds({ step, hasLink, numbersLocked, squares, games }: S
   else if (!numbersLocked && open > 0) needs.push({ text: `${count(open, 'square is', 'squares are')} still open.`, action: 'See the grid', tab: 'entries' })
 
   const late = games.filter((g) => g.included !== false && g.status !== 'final' && g.game_time && now.getTime() - Date.parse(g.game_time) > GAME_LENGTH_MS).length
-  if (late > 0) needs.push({ text: `${count(late, 'game should be over but has', 'games should be over but have')} no final score.`, action: 'See games', tab: 'games' })
+  if (late > 0) needs.push({ text: `${count(late, 'game should be over but has', 'games should be over but have')} no final score.`, action: 'See games', tab: 'games', urgent: true })
 
   const unverified = unverifiedPeople(squares)
   if (unverified > 0) needs.push({ text: `${count(unverified, 'person is', 'people are')} not verified.`, ...seeWho('unverified') })
@@ -86,11 +89,11 @@ export function bowlNeeds({ step, blockers, games, syncError, entrants, picksLoc
 
   // The rows the schedule card shows a held change on: a dropped bowl and a voided game have none
   const changed = games.filter((g) => g.pending_change && !g.voided && (g.round !== 'bowl' || g.included)).length
-  if (changed > 0) needs.push({ text: `ESPN changed ${count(changed, 'game')}.`, action: 'Review', tab: 'games' })
-  if (syncError) needs.push({ text: 'The last check with ESPN failed.', action: 'See games', tab: 'games' })
+  if (changed > 0) needs.push({ text: `ESPN changed ${count(changed, 'game')}.`, action: 'Review', tab: 'games', urgent: true })
+  if (syncError) needs.push({ text: 'The last check with ESPN failed.', action: 'See games', tab: 'games', urgent: true })
 
   const unsent = entrants.filter((e) => confirmationStatus(e) !== 'sent').length
-  if (unsent > 0) needs.push({ text: `${count(unsent, 'confirmation email')} did not go out.`, ...seeWho('unsent') })
+  if (unsent > 0) needs.push({ text: `${count(unsent, 'confirmation email')} did not go out.`, ...seeWho('unsent'), urgent: true })
   const owing = picksLocked ? 0 : entrants.filter((e) => e.owes > 0).length
   if (owing > 0) needs.push({ text: `${count(owing, 'person owes', 'people owe')} a pick.`, ...seeWho('owes') })
   const unverified = entrants.flatMap((e) => e.entries).filter((e) => !e.verified).length
@@ -100,16 +103,23 @@ export function bowlNeeds({ step, blockers, games, syncError, entrants, picksLoc
 
 // ---- NFL Desperation ----
 
+/** A week is scored by the first visit after it ends, so a day is long enough to call it late. */
+const WEEK_LATE_MS = 24 * 3_600_000
+
 export interface DesperationNeedsFacts {
   step: PoolStep
-  weeksLoaded: number
+  weeks: Array<{ week_number: number; last_kickoff_at: string | null; status: string }>
   players: Array<{ active: boolean; invite_sent_at: string | null; last_seen_at: string | null }>
 }
 
-export function desperationNeeds({ step, weeksLoaded, players }: DesperationNeedsFacts): Need[] {
+export function desperationNeeds({ step, weeks, players }: DesperationNeedsFacts, now: Date): Need[] {
   if (step === 'finished') return []
   const needs: Need[] = []
-  if (weeksLoaded === 0) needs.push({ text: 'Load the season schedule.', action: 'See games', tab: 'games' })
+  if (weeks.length === 0) needs.push({ text: 'Load the season schedule.', action: 'See games', tab: 'games' })
+  for (const w of weeks) {
+    if (w.status === 'final' || !w.last_kickoff_at || now.getTime() - Date.parse(w.last_kickoff_at) < WEEK_LATE_MS) continue
+    needs.push({ text: `Week ${w.week_number} is over but has no final scores yet.`, action: 'See games', tab: 'games', urgent: true })
+  }
   const unseen = players.filter((p) => p.active && !p.last_seen_at)
   const notSent = unseen.filter((p) => !p.invite_sent_at).length
   const neverOpened = unseen.length - notSent

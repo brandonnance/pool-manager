@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import type { EntryFilter, Need, PoolTabKey } from '@/lib/pools/needs-you'
+import { ENTRY_FILTERS, type EntryFilter, type Need, type PoolTabKey } from '@/lib/pools/needs-you'
 import type { PoolStep } from '@/lib/pools/pool-step'
 
 const KEYS: readonly string[] = ['overview', 'entries', 'games', 'settings'] satisfies PoolTabKey[]
@@ -25,15 +25,21 @@ export interface Show { only: EntryFilter }
 
 /**
  * The open tab, kept in the address (`?tab=games`) so a reload stays where it was. Changing it loads
- * nothing. `goTo` follows a "Needs you" line: its tab, and its filter through `show`.
+ * nothing. `goTo` follows a "Needs you" line: its tab, and its filter through `show`. A link from the
+ * home page brings the filter in the address (`&show=unverified`), for the first look only.
  */
 export function usePoolTab() {
-  const asked = useSearchParams().get('tab')
+  const params = useSearchParams()
+  const asked = params.get('tab')
   const [tab, setOpen] = useState<PoolTabKey>(asked && KEYS.includes(asked) ? (asked as PoolTabKey) : 'overview')
-  const [show, setShow] = useState<Show | null>(null)
+  const [show, setShow] = useState<Show | null>(() => {
+    const only = ENTRY_FILTERS.find((f) => f === params.get('show'))
+    return only ? { only } : null
+  })
   const setTab = (next: PoolTabKey) => {
     setOpen(next)
     const url = new URL(window.location.href)
+    url.searchParams.delete('show')
     if (next === 'overview') url.searchParams.delete('tab')
     else url.searchParams.set('tab', next)
     window.history.replaceState(null, '', url)
