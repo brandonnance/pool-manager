@@ -120,7 +120,8 @@ const SAY: Record<string, (c: Context) => Said | null> = {
 
   join_links: ({ row }) => ({ text: row.action === 'insert' ? 'made an invite link' : 'turned off an invite link' }),
 
-  profiles({ pairs: [p] }) {
+  profiles({ row, pairs: [p] }) {
+    if (row.action === 'delete') return { text: playerName(p.b) ? `deleted ${playerName(p.b)}'s account` : 'deleted an account with no name' }
     const name = playerName(p.a) ?? 'someone'
     if (differs(p, 'deactivated_at')) return { text: p.a.deactivated_at ? `deactivated ${name}'s account` : `turned ${name}'s account back on` }
     return { text: p.a.is_super_admin ? `made ${name} a super admin` : `took ${name} off the super admins` }

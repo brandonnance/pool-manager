@@ -2454,6 +2454,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      account_holds: {
+        Args: { p_user_id?: string }
+        Returns: {
+          kind: string
+          name: string
+          user_id: string
+        }[]
+      }
       bowl_save_entry_picks: {
         Args: {
           p_entrant_id: string
@@ -2491,6 +2499,7 @@ export type Database = {
         Returns: number
       }
       can_view_profile: { Args: { p_user_id: string }; Returns: boolean }
+      delete_account: { Args: { p_user_id: string }; Returns: string }
       delete_sq_score_changes_from: {
         Args: {
           p_from_change_order: number

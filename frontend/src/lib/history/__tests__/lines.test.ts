@@ -38,6 +38,8 @@ describe('what each change is called', () => {
 
     ['an account off', changed('profiles', { display_name: 'Pat Jones', deactivated_at: null }, { deactivated_at: '2026-12-17' }), 'deactivated Pat Jones\'s account'],
     ['an account on', changed('profiles', { display_name: 'Pat Jones', deactivated_at: '2026-12-17' }, { deactivated_at: null }), 'turned Pat Jones\'s account back on'],
+    ['an account deleted', row('profiles', 'delete', [{ display_name: 'Pat Jones', deactivated_at: null, is_super_admin: false }], null), 'deleted Pat Jones\'s account'],
+    ['an account with no name deleted', row('profiles', 'delete', [{ display_name: null, deactivated_at: null }], null), 'deleted an account with no name'],
     ['a pool type', changed('site_settings', { key: 'enabled_pool_types', value: { golf: false, squares: true } }, { value: { golf: true, squares: true } }), 'turned on Golf for new pools'],
 
     ['numbers', changed('sq_pools', { numbers_locked: false }, { numbers_locked: true }), 'locked the numbers'],

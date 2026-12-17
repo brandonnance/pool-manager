@@ -1,13 +1,16 @@
 /**
- * @fileoverview Deactivate or reactivate a user
+ * @fileoverview Deactivate, reactivate or delete a user
  * @route POST /api/admin/users
  * @auth Super admin
  *
  * @request_body
  * - userId: string
- * - action: 'deactivate' | 'reactivate'
+ * - action: 'deactivate' | 'reactivate' | 'delete'
  *
- * Two things change together. `profiles.deactivated_at` is what the pages check, so every page
+ * Deleting is the database's `delete_account()`: it looks for anything attached to the account and
+ * deletes the profile and the sign-in in one step, or does nothing (docs/migrations/2026-12-17-delete-account.sql).
+ *
+ * Deactivating: two things change together. `profiles.deactivated_at` is what the pages check, so every page
  * closes at once. The block on the sign-in itself (a Supabase Auth ban) is what stops a session
  * kept in a browser from being renewed and used against the database directly: a session already
  * open there lasts at most its access token, an hour.
@@ -34,7 +37,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null)
     const userId = typeof body?.userId === 'string' ? body.userId : ''
     const action = body?.action
-    if (!userId || (action !== 'deactivate' && action !== 'reactivate')) return fail(400, 'Unknown request')
+    if (!userId || !['deactivate', 'reactivate', 'delete'].includes(action)) return fail(400, 'Unknown request')
 
     const admin = createAdminClient()
     const { data: person, error: readError } = await admin
@@ -42,10 +45,19 @@ export async function POST(request: NextRequest) {
     if (readError) throw new Error(`profiles read: ${readError.message}`)
     if (!person) return fail(404, 'That user no longer exists.')
 
-    const deactivate = action === 'deactivate'
-    if (deactivate && (person.id === user.id || person.is_super_admin)) {
-      return fail(409, 'A super admin cannot be deactivated.')
+    const isProtected = person.id === user.id || !!person.is_super_admin
+    if (action === 'delete') {
+      if (isProtected) return fail(409, 'A super admin cannot be deleted.')
+      const { data: answer, error } = await createAdminClient({ actor: user.id }).rpc('delete_account', { p_user_id: userId })
+      if (answer === 'deleted') return NextResponse.json({ success: true })
+      if (answer === 'gone') return fail(404, 'That user no longer exists.')
+      if (answer === 'holds') return fail(409, 'Nothing was deleted: this account runs something or has an entry. Reload the page to see what.')
+      console.error('[admin/users] delete:', error?.message ?? 'no answer')
+      return fail(500, 'That did not go through. Reload the page, and try again if they are still listed.')
     }
+
+    const deactivate = action === 'deactivate'
+    if (deactivate && isProtected) return fail(409, 'A super admin cannot be deactivated.')
 
     const { error: signInError } = await admin.auth.admin.updateUserById(userId, { ban_duration: deactivate ? BLOCKED : ALLOWED })
     if (signInError) {

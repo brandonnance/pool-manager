@@ -18,10 +18,13 @@ interface UserRow {
 interface UsersTableProps {
   users: UserRow[]
   orgCountMap: Record<string, number>
+  /** Why each account that has to stay does, by user id; null when that could not be read */
+  kept: Record<string, string> | null
   currentUserId: string
 }
 
-export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProps) {
+export function UsersTable({ users, orgCountMap, kept, currentUserId }: UsersTableProps) {
+  const keptFor = (id: string) => (kept ? kept[id] ?? null : undefined)
   const columns: ColumnDef<UserRow>[] = [
     {
       id: 'person',
@@ -89,7 +92,9 @@ export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProp
         <div className="text-right">
           <UserActions
             userId={row.original.id}
-            userName={row.original.display_name || 'User'}
+            userName={row.original.display_name || 'No name'}
+            email={row.original.email}
+            kept={keptFor(row.original.id)}
             isDeactivated={!!row.original.deactivated_at}
             isSuperAdmin={!!row.original.is_super_admin}
             isCurrentUser={row.original.id === currentUserId}
@@ -106,14 +111,15 @@ export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProp
       searchPlaceholder="Search by name or email"
       searchColumn="person"
       emptyMessage="No users found"
+      tableFrom="lg"
       mobileCard={(user) => (
         <div className="border rounded-lg p-4 space-y-3">
-          <div className="flex justify-between items-start">
-            <div>
-              <div className="font-medium">{user.display_name || 'No name'}</div>
-              <div className="text-sm text-muted-foreground">{user.email || '-'}</div>
+          <div className="flex justify-between items-start gap-3">
+            <div className="min-w-0">
+              <div className="break-words font-medium">{user.display_name || 'No name'}</div>
+              <div className="break-words text-sm text-muted-foreground">{user.email || '-'}</div>
             </div>
-            <div className="flex flex-col gap-1 items-end">
+            <div className="flex shrink-0 flex-col gap-1 items-end">
               {user.deactivated_at ? (
                 <Badge variant="destructive">Deactivated</Badge>
               ) : (
@@ -125,13 +131,15 @@ export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProp
             </div>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span>{orgCountMap[user.id] || 0} orgs</span>
+            <span>{orgCountMap[user.id] || 0} {orgCountMap[user.id] === 1 ? 'org' : 'orgs'}</span>
             <span>Joined {user.created_at ? <LocalTime at={user.created_at} as="date" /> : '-'}</span>
           </div>
           <div className="pt-2 border-t">
             <UserActions
               userId={user.id}
-              userName={user.display_name || 'User'}
+              userName={user.display_name || 'No name'}
+              email={user.email}
+              kept={keptFor(user.id)}
               isDeactivated={!!user.deactivated_at}
               isSuperAdmin={!!user.is_super_admin}
               isCurrentUser={user.id === currentUserId}

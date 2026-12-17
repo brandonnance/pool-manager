@@ -40,6 +40,8 @@ interface DataTableProps<TData, TValue> {
   emptyMessage?: string
   /** Render function for mobile card view. When provided, cards show on small screens. */
   mobileCard?: (row: TData) => React.ReactNode
+  /** The width the table starts at, below which the cards show. `lg` for one too wide for a tablet. */
+  tableFrom?: 'md' | 'lg'
   /** Callback when a table row is clicked */
   onRowClick?: (row: TData) => void
   /** Custom class name for a row based on data */
@@ -55,6 +57,7 @@ export function DataTable<TData, TValue>({
   defaultPageSize = 10,
   emptyMessage = 'No results found.',
   mobileCard,
+  tableFrom = 'md',
   onRowClick,
   getRowClassName,
 }: DataTableProps<TData, TValue>) {
@@ -113,7 +116,7 @@ export function DataTable<TData, TValue>({
 
       {/* Mobile Card View */}
       {mobileCard && (
-        <div className="md:hidden space-y-3">
+        <div className={cn('space-y-3', tableFrom === 'lg' ? 'lg:hidden' : 'md:hidden')}>
           {table.getRowModel().rows.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               {emptyMessage}
@@ -136,7 +139,7 @@ export function DataTable<TData, TValue>({
       )}
 
       {/* Desktop Table View */}
-      <div className={cn(mobileCard && 'hidden md:block')}>
+      <div className={cn(mobileCard && (tableFrom === 'lg' ? 'hidden lg:block' : 'hidden md:block'))}>
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { DeleteUserButton } from '@/components/admin/delete-user-button'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
@@ -16,6 +17,9 @@ import {
 interface UserActionsProps {
   userId: string
   userName: string
+  email: string | null
+  /** Why the account has to stay, null when it can be deleted; undefined when that could not be read */
+  kept: string | null | undefined
   isDeactivated: boolean
   isSuperAdmin: boolean
   isCurrentUser: boolean
@@ -24,6 +28,8 @@ interface UserActionsProps {
 export function UserActions({
   userId,
   userName,
+  email,
+  kept,
   isDeactivated,
   isSuperAdmin,
   isCurrentUser,
@@ -68,17 +74,20 @@ export function UserActions({
 
   return (
     <>
-      <Button
-        variant={isDeactivated ? 'default' : 'destructive'}
-        size="sm"
-        className="min-h-11 md:min-h-8"
-        onClick={() => setIsDialogOpen(true)}
-      >
-        {isDeactivated ? 'Reactivate' : 'Deactivate'}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+        <Button variant="outline" size="sm" className="min-h-11 lg:min-h-8" onClick={() => setIsDialogOpen(true)}>
+          {isDeactivated ? 'Reactivate' : 'Deactivate'}
+        </Button>
+        {kept === null && <DeleteUserButton userId={userId} userName={userName} email={email} />}
+      </div>
+      {kept !== null && (
+        <p className="mt-1.5 text-xs text-ink-muted lg:ml-auto lg:max-w-56 lg:whitespace-normal lg:text-right">
+          {kept === undefined ? 'Could not check whether this account can be deleted. Reload the page.' : `Can’t be deleted. ${kept}`}
+        </p>
+      )}
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className={isDeactivated ? 'text-ledger' : 'text-stamp'}>
               {isDeactivated ? 'Reactivate user' : 'Deactivate user'}
