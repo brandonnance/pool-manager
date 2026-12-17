@@ -13,7 +13,7 @@ export default function NotFound() {
           </div>
           <h1 className="mt-6 font-display text-4xl leading-none">That page isn&apos;t on the sheet</h1>
           <p className="mt-3 text-ink-muted">
-            If you tapped a link from a text or email, it may have been cut off. Ask whoever runs your pool to send it again.
+            If you tapped a link from a text or email, it may have been cut off. The front page can email your links again, or ask whoever runs your pool.
           </p>
           <Button asChild className="mt-6 w-full">
             <Link href="/">Go to {BRAND_NAME}</Link>

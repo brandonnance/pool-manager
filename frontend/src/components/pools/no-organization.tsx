@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Card, CardContent } from '@/components/ui/card'
+import { MyLinksForm } from '@/components/links/my-links-form'
 import { CreateOrgButton } from '@/components/orgs/create-org-button'
 import type { PlayerPool } from '@/lib/data/player-pools'
 
@@ -32,13 +33,17 @@ export function NoOrganization({ pools, email }: { pools: PlayerPool[]; email: s
                   </li>
                 ))}
               </ul>
-              <p className="text-sm text-ink-muted">Can’t find that email? Ask your commissioner to send it again.</p>
+              <p className="text-sm text-ink-muted">Can’t find that email? We’ll send the links again.</p>
+              <MyLinksForm email={email} />
             </>
           ) : (
-            <p className="text-sm text-ink-muted">
-              For Squares, Bowl Buster and NFL Desperation, use the link your commissioner shared. If you have already
-              entered Bowl Buster or Desperation, your picks are at the private link in your email.
-            </p>
+            <>
+              <p className="text-sm text-ink-muted">
+                For Squares, Bowl Buster and NFL Desperation, use the link your commissioner shared. Already entered
+                Bowl Buster or Desperation with another email? Enter that one and we’ll send the links to your picks.
+              </p>
+              <div className="max-w-sm"><MyLinksForm /></div>
+            </>
           )}
         </CardContent>
       </Card>

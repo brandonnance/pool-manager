@@ -25,6 +25,7 @@ import { Stamp } from '@/components/brand/stamp'
 import { BRAND_NAME } from '@/components/brand/wordmark'
 import { EntrySheet } from '@/components/bowl/entry-sheet'
 import { BowlBoard } from '@/components/bowl/board/bowl-board'
+import { LostLink } from '@/components/links/lost-link'
 
 export const dynamic = 'force-dynamic'
 /** After the lock the page waits on loadBoard, which may run one live ESPN refresh first (as the board route). */
@@ -84,6 +85,7 @@ export default async function BowlBusterPage({ params }: PageProps) {
         kicker={kicker}
         title={poolName}
         width="xl"
+        aside={<LostLink />}
         subtitle={
           <>
             Entries close at the first kickoff: <b className="font-semibold text-ink"><LocalTime at={sheet.lockAt} /></b>. Pick every game to
@@ -109,7 +111,7 @@ export default async function BowlBusterPage({ params }: PageProps) {
     }
     if (loaded?.state === 'locked') {
       return (
-        <PublicShell kicker={kicker} title={poolName} width="fluid" aside={<Stamp>{poolOver(loaded.board.games) ? 'Final' : 'Locked'}</Stamp>}>
+        <PublicShell kicker={kicker} title={poolName} width="fluid" aside={<><LostLink /><Stamp>{poolOver(loaded.board.games) ? 'Final' : 'Locked'}</Stamp></>}>
           <BowlBoard initial={loaded.board} />
         </PublicShell>
       )
@@ -117,7 +119,7 @@ export default async function BowlBusterPage({ params }: PageProps) {
   }
 
   return (
-    <PublicShell kicker={kicker} title={poolName} width="xl">
+    <PublicShell kicker={kicker} title={poolName} width="xl" aside={entryCount > 0 && <LostLink />}>
       {state === 'locked' ? (
         <section className={noticeClass}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

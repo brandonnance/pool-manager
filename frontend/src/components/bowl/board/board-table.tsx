@@ -84,7 +84,7 @@ export function BoardTable({
     // The columns fit a 375px screen (past two games the chips stack under the name there); only
     // an unusual pile of games at once on a wider screen could need more, and then the table
     // scrolls inside this box, never the page.
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full table-fixed border-collapse">
         <thead>
           <tr>

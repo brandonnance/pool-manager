@@ -44,7 +44,7 @@ export function GameStrip({
   onFocus: (gameId: string | null) => void
 }) {
   return (
-    <div className="flex snap-x snap-proximity gap-2 overflow-x-auto border-b border-rule px-4 pb-3.5 pt-3">
+    <div className="relative flex snap-x snap-proximity gap-2 overflow-x-auto border-b border-rule px-4 pb-3.5 pt-3">
       <button
         type="button"
         aria-pressed={focusId === null}

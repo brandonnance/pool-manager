@@ -105,6 +105,15 @@ export function LoginForm() {
           </Link>
         </div>
       </div>
+
+      {redirectTo === '/dashboard' && (
+        <p className="border-t border-rule pt-5 text-center text-sm text-ink-muted">
+          Just here to play? You don’t need an account.{' '}
+          <Link href="/" className="inline-block font-medium text-primary hover:text-primary/80">
+            Email me my links
+          </Link>
+        </p>
+      )}
     </form>
   )
 }

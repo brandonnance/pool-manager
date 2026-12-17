@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
+import { PlayersStartHere } from '@/components/links/players-start-here'
 import { createClient } from '@/lib/supabase/client'
 import { safeNextPath } from '@/lib/safe-redirect'
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,8 @@ export function SignupForm() {
   const [success, setSuccess] = useState(false)
 
   const redirectTo = safeNextPath(searchParams.get('next'))
+  // An invite link brings people here who do need an account; anyone else may only want their picks
+  const maybePlayer = redirectTo === '/dashboard'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -70,8 +73,8 @@ export function SignupForm() {
     )
   }
 
-  return (
-    <form onSubmit={handleSubmit} className="mt-8 space-y-6">
+  const form = (
+    <form onSubmit={handleSubmit} className={maybePlayer ? 'space-y-6' : 'mt-8 space-y-6'}>
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -137,5 +140,19 @@ export function SignupForm() {
         </Link>
       </div>
     </form>
+  )
+  if (!maybePlayer) return form
+
+  return (
+    <div className="mt-8 space-y-8">
+      <PlayersStartHere />
+      <section className="space-y-5 border-t border-rule pt-6">
+        <div>
+          <h2 className="text-lg font-bold">Running a pool?</h2>
+          <p className="mt-1 text-sm text-ink-muted">Create an account to set one up.</p>
+        </div>
+        {form}
+      </section>
+    </div>
   )
 }
