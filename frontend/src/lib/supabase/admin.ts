@@ -8,6 +8,12 @@
  * serve token-authenticated (non-auth-user) participants and must apply
  * visibility rules in code rather than via RLS.
  *
+ * @history
+ * The service key is nobody in particular, so the change history (audit_log) records nothing it
+ * writes unless the caller names the signed-in person it acts for: `createAdminClient({ actor })`,
+ * only after that person's own check. Never name one for a player on a private link, an ESPN sync
+ * or any other write nobody asked for by hand.
+ *
  * @security
  * - Uses SUPABASE_SERVICE_ROLE_KEY. Every caller is responsible for its own
  *   authorization check before reading or writing.
@@ -28,7 +34,7 @@ export function liveFetch(input: RequestInfo | URL, init?: RequestInit): Promise
   return fetch(input, { ...init, signal: init?.signal ?? new AbortController().signal })
 }
 
-export function createAdminClient() {
+export function createAdminClient({ actor }: { actor?: string } = {}) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
   // Fail with a message that names the variable: the generic supabase-js error
@@ -37,6 +43,7 @@ export function createAdminClient() {
   if (!key) throw new Error('createAdminClient: SUPABASE_SERVICE_ROLE_KEY is not set in this environment')
   return createClient<Database>(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: liveFetch },
+    // Read by the database's record_change(), which believes it only from the service key
+    global: { fetch: liveFetch, ...(actor ? { headers: { 'x-acting-user': actor } } : {}) },
   })
 }

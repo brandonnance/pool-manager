@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { ChevronDown, Users, Settings } from 'lucide-react'
+import { ChevronDown, History, Users, Settings } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,6 +21,12 @@ export function AdminDropdown() {
           <Link href="/admin/users" className="cursor-pointer flex items-center">
             <Users className="mr-2 h-4 w-4" />
             Users
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/admin/history" className="cursor-pointer flex items-center">
+            <History className="mr-2 h-4 w-4" />
+            Change history
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>

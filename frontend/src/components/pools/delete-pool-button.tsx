@@ -196,12 +196,6 @@ export function DeletePoolButton({ poolId, poolName, poolType, orgId, label }: D
         .delete()
         .eq('pool_id', poolId)
 
-      // Delete audit log entries (if any)
-      await supabase
-        .from('audit_log')
-        .delete()
-        .eq('pool_id', poolId)
-
       // Finally delete the pool itself
       const { data: deletedPools, error: poolError } = await supabase
         .from('pools')

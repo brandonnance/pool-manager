@@ -168,6 +168,8 @@ export async function POST(request: NextRequest) {
     const admin = createAdminClient()
     const auth = await requireBowlCommissioner(admin, bowlPoolId)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
+    // The commissioner's own changes: the change history records them under their name
+    const acting = createAdminClient({ actor: auth.userId })
 
     const entrantId = typeof rawEntrant === 'string' ? rawEntrant : ''
 
@@ -187,14 +189,14 @@ export async function POST(request: NextRequest) {
       if (!entry) return fail(404, 'Entry not found.')
 
       // The picks go with the entry by cascade.
-      const { error: delErr } = await admin.from('bowl_entries').delete().eq('id', entry.id).eq('bowl_pool_id', bowlPoolId)
+      const { error: delErr } = await acting.from('bowl_entries').delete().eq('id', entry.id).eq('bowl_pool_id', bowlPoolId)
       if (delErr) return fail(500, errorMessage(delErr))
 
       const { count, error: countErr } = await admin
         .from('bowl_entries').select('id', { count: 'exact', head: true }).eq('entrant_id', entry.entrant_id).eq('bowl_pool_id', bowlPoolId)
       // Only a count of exactly 0 removes the person; an unknown count keeps them.
       if (countErr || count !== 0) return NextResponse.json({ success: true, removedPerson: false })
-      const { error: personErr } = await admin.from('bowl_entrants').delete().eq('id', entry.entrant_id).eq('bowl_pool_id', bowlPoolId)
+      const { error: personErr } = await acting.from('bowl_entrants').delete().eq('id', entry.entrant_id).eq('bowl_pool_id', bowlPoolId)
       if (personErr) return fail(500, errorMessage(personErr))
       return NextResponse.json({ success: true, removedPerson: true })
     }
@@ -208,7 +210,7 @@ export async function POST(request: NextRequest) {
         .from('bowl_entries').select('id').eq('id', entryId).eq('bowl_pool_id', bowlPoolId).maybeSingle()
       if (findErr) return fail(500, errorMessage(findErr))
       if (!entry) return fail(404, 'Entry not found.')
-      const { error } = await admin.from('bowl_entries').update({ verified }).eq('id', entryId).eq('bowl_pool_id', bowlPoolId)
+      const { error } = await acting.from('bowl_entries').update({ verified }).eq('id', entryId).eq('bowl_pool_id', bowlPoolId)
       if (error) return fail(500, errorMessage(error))
       return NextResponse.json({ success: true })
     }
@@ -230,7 +232,7 @@ export async function POST(request: NextRequest) {
     if (!entrant) return fail(404, 'Entrant not found.')
 
     if (action === 'set_active' && active !== null) {
-      const { error } = await admin.from('bowl_entrants').update({ active }).eq('id', entrantId).eq('bowl_pool_id', bowlPoolId)
+      const { error } = await acting.from('bowl_entrants').update({ active }).eq('id', entrantId).eq('bowl_pool_id', bowlPoolId)
       if (error) return fail(500, errorMessage(error))
       return NextResponse.json({ success: true })
     }
@@ -241,7 +243,7 @@ export async function POST(request: NextRequest) {
       if (!plan.ok) return fail(plan.status, plan.error)
       if (Object.keys(plan.patch).length === 0) return NextResponse.json({ success: true, emailed: null })
 
-      const { error } = await admin
+      const { error } = await acting
         .from('bowl_entrants')
         .update(plan.emailChanged
           ? { ...plan.patch, access_token: newAccessToken(), confirmation_sent_at: null, confirmation_error: null }
@@ -268,7 +270,7 @@ export async function POST(request: NextRequest) {
     if (!canResendNow(entrant.confirmation_sent_at, new Date())) {
       return fail(429, 'Just sent. Wait a minute before sending again.')
     }
-    const sent = await sendLatestConfirmation(admin, auth, bowlPoolId, entrantId)
+    const sent = await sendLatestConfirmation(acting, auth, bowlPoolId, entrantId)
     if (!sent.ok) return fail(sent.status, sent.error)
     return NextResponse.json({ success: true, emailed: sent.emailed })
   } catch (error) {

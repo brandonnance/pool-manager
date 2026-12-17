@@ -5,7 +5,7 @@ import { getSiteHome } from '@/lib/data/site-home'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
 
-vi.mock('@/lib/data/site-home', () => ({ getSiteHome: vi.fn(async () => ({ needs: [], moments: [], orgs: [], scores: [], unsentEmails: 0 })) }))
+vi.mock('@/lib/data/site-home', () => ({ getSiteHome: vi.fn(async () => ({ needs: [], moments: [], orgs: [], scores: [], unsentEmails: 0, changes: [] })) }))
 
 const ORG = { id: 'o1', name: 'Nance Pools' }
 const pool = (id: string, name: string, type: string, status: string, over: Record<string, unknown> = {}) => ({

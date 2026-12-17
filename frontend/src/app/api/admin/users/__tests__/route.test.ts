@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { whoWrites } from '@/lib/supabase/__tests__/who-writes'
 
 const ME = '11111111-1111-4111-8111-111111111111'
 const PERSON = '22222222-2222-4222-8222-222222222222'
@@ -12,6 +13,7 @@ let profiles: Profile[]
 let blocked: Record<string, string>
 let failBlock: boolean
 let failStamp: boolean
+let spy: ReturnType<typeof whoWrites>
 
 const profileTable = () => ({
   from: () => {
@@ -37,8 +39,8 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) }, ...profileTable() }),
 }))
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({
-    ...profileTable(),
+  createAdminClient: (options?: { actor: string }) => ({
+    ...spy.clientFor(options),
     auth: {
       admin: {
         updateUserById: async (id: string, { ban_duration }: { ban_duration: string }) => {
@@ -68,6 +70,7 @@ beforeEach(() => {
   blocked = {}
   failBlock = false
   failStamp = false
+  spy = whoWrites(profileTable)
 })
 
 describe('POST /api/admin/users', () => {
@@ -76,6 +79,8 @@ describe('POST /api/admin/users', () => {
     expect(res.status).toBe(200)
     expect(blocked[PERSON]).toBe('876000h')
     expect(person().deactivated_at).toEqual(expect.any(String))
+    // The change history names who did it
+    expect(spy.writes).toEqual([`${ME}: update profiles`])
   })
 
   it('reactivating lets them sign in again', async () => {

@@ -155,12 +155,6 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
           .from('join_links')
           .delete()
           .eq('pool_id', pool.id)
-
-        // Delete audit log entries for this pool
-        await supabase
-          .from('audit_log')
-          .delete()
-          .eq('pool_id', pool.id)
       }
 
       // Delete all pools in the org
@@ -181,12 +175,6 @@ export function DeleteOrgButton({ orgId, orgName }: DeleteOrgButtonProps) {
       // Delete org memberships
       await supabase
         .from('org_memberships')
-        .delete()
-        .eq('org_id', orgId)
-
-      // Delete audit log entries for this org
-      await supabase
-        .from('audit_log')
         .delete()
         .eq('org_id', orgId)
 

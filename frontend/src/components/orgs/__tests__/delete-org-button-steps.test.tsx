@@ -107,10 +107,8 @@ describe('DeleteOrgButton delete steps', () => {
       'pools:select("id, name, type").eq("org_id","org-1")',
       'pool_memberships:delete.eq("pool_id","pool-1")',
       'join_links:delete.eq("pool_id","pool-1")',
-      'audit_log:delete.eq("pool_id","pool-1")',
       'pools:delete.eq("org_id","org-1")',
       'org_memberships:delete.eq("org_id","org-1")',
-      'audit_log:delete.eq("org_id","org-1")',
       'organizations:delete.eq("id","org-1")',
     ])
   })

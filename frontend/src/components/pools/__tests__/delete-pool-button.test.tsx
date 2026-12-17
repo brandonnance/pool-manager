@@ -67,7 +67,6 @@ describe('DeletePoolButton', () => {
       'sq_pools:delete',
       'join_links:delete',
       'pool_memberships:delete',
-      'audit_log:delete',
       'pools:delete',
     ])
   })
@@ -82,7 +81,6 @@ describe('DeletePoolButton', () => {
       'org_memberships:select("role").eq("org_id","org-1").eq("user_id","user-1").single',
       'join_links:delete.eq("pool_id","pool-1")',
       'pool_memberships:delete.eq("pool_id","pool-1")',
-      'audit_log:delete.eq("pool_id","pool-1")',
       'pools:delete.eq("id","pool-1")',
     ])
   })

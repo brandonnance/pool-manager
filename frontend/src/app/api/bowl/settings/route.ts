@@ -56,9 +56,12 @@ export async function POST(request: NextRequest) {
     const admin = createAdminClient()
     const auth = await requireBowlCommissioner(admin, bowlPoolId)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
+    // What the commissioner does goes through `acting`, which the change history records under their
+    // name. What follows from it (cleared picks, the lock time, a sync) stays on `admin`, which it doesn't.
+    const acting = createAdminClient({ actor: auth.userId })
 
     const writePool = async (patch: PoolPatch) => {
-      const { error } = await admin.from('bowl_pools').update(patch).eq('id', bowlPoolId)
+      const { error } = await acting.from('bowl_pools').update(patch).eq('id', bowlPoolId)
       if (error) return NextResponse.json({ error: errorMessage(error) }, { status: 500 })
       return NextResponse.json({ success: true })
     }
@@ -89,7 +92,7 @@ export async function POST(request: NextRequest) {
         const delErr = await deletePicks(gameId, plan.clearPicks)
         if (delErr) return fail(delErr)
       }
-      const { error: gameErr } = await admin.from('bowl_games').update(plan.patch).eq('id', gameId).eq('bowl_pool_id', bowlPoolId)
+      const { error: gameErr } = await acting.from('bowl_games').update(plan.patch).eq('id', gameId).eq('bowl_pool_id', bowlPoolId)
       if (gameErr) return fail(gameErr)
       if (!plan.clearFirst) {
         const delErr = await deletePicks(gameId, plan.clearPicks)
@@ -172,7 +175,7 @@ export async function POST(request: NextRequest) {
           pool: auth.bowlPool, games: gamesRes.data ?? [], entryCount: entryCountOrSome(entriesRes.count), seeds: body.seeds,
         })
         if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
-        const { error: seedsErr } = await admin.from('bowl_pools').update(plan.patch).eq('id', bowlPoolId)
+        const { error: seedsErr } = await acting.from('bowl_pools').update(plan.patch).eq('id', bowlPoolId)
         if (seedsErr) return fail(seedsErr)
         // Rows matched to ESPN events under the old seeds let go, one update per round (the placeholder
         // name differs by round), then a sync matches them again under the new ones.
@@ -201,7 +204,7 @@ export async function POST(request: NextRequest) {
         if (!plan.patch) return NextResponse.json({ success: true })
         // The write rides on the pool still being unconfirmed and carries the checked seeds, so a
         // sync landing since the read can't leave seeds the commissioner never saw marked confirmed.
-        const { data: confirmed, error: confirmErr } = await admin
+        const { data: confirmed, error: confirmErr } = await acting
           .from('bowl_pools')
           .update(plan.patch)
           .eq('id', bowlPoolId)
@@ -249,7 +252,7 @@ export async function POST(request: NextRequest) {
         // The write rides on the row still being unmatched, so a match made since the read is never
         // overwritten. (bowl_pool_id, espn_event_id) is unique: the same game matched to another row
         // since the read fails here, and nothing is written.
-        const { data: matched, error: matchErr } = await admin
+        const { data: matched, error: matchErr } = await acting
           .from('bowl_games')
           .update({ espn_event_id: plan.espnEventId })
           .eq('id', gameId)
@@ -278,7 +281,7 @@ export async function POST(request: NextRequest) {
         const plan = planUnmatch({ games: gamesRes.data ?? [], gameId })
         if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: plan.status })
         // The write rides on the row still naming no team: a team ESPN named since the read backs the match.
-        const { data: unmatched, error: unmatchErr } = await admin
+        const { data: unmatched, error: unmatchErr } = await acting
           .from('bowl_games')
           .update(plan.patch)
           .eq('id', gameId)
@@ -296,7 +299,7 @@ export async function POST(request: NextRequest) {
         const gamesRes = await loadGames()
         if (gamesRes.error) return fail(gamesRes.error)
         if (!poolOver(countedScoreGames(gamesRes.data ?? []))) return NextResponse.json({ error: NOT_OVER_ERROR }, { status: 409 })
-        const { error: finishErr } = await admin.from('pools').update({ status: 'completed' }).eq('id', auth.pool.id)
+        const { error: finishErr } = await acting.from('pools').update({ status: 'completed' }).eq('id', auth.pool.id)
         if (finishErr) return fail(finishErr)
         return NextResponse.json({ success: true })
       }

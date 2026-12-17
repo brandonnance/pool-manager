@@ -70,6 +70,18 @@ const load = () => getSiteHome('me', NOW)
 const onlyPool = async (id: string) => (await load()).orgs.flatMap((o) => o.pools).find((p) => p.id === id)!
 
 describe('getSiteHome', () => {
+  it('brings the latest changes, and the rest of the page when they cannot be read', async () => {
+    rows.audit_log = [{
+      id: 'h1', created_at: '2026-12-17T14:14:00Z', actor_user_id: 'drew', actor_name: 'Drew', action: 'update', entity_table: 'sq_pools',
+      org_id: 'o1', org_name: 'Drewsbracket', pool_id: 's', pool_name: 'CFP Squares', before: [{ numbers_locked: false }], after: [{ numbers_locked: true }], row_count: 1,
+    }]
+    expect((await load()).changes?.map((c) => [c.who, c.text, c.poolId])).toEqual([['Drew', 'locked the numbers', 's']])
+    broken = ['audit_log']
+    const home = await load()
+    expect(home.changes).toBeNull()
+    expect(home.orgs).toHaveLength(2)
+  })
+
   it('puts what needs the admin from every pool in one list', async () => {
     expect((await load()).needs.map((n) => [n.poolName, n.text, n.urgent])).toEqual([
       ['CFP Squares', 'The numbers are not locked. First game:', true],

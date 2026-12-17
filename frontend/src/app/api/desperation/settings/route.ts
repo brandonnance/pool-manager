@@ -31,6 +31,8 @@ export async function POST(request: NextRequest) {
     const admin = createAdminClient()
     const auth = await requireCommissioner(admin, ndPoolId)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
+    // The commissioner's own changes: the change history records them under their name
+    const acting = createAdminClient({ actor: auth.userId })
 
     const patch: Database['public']['Tables']['nd_pools']['Update'] = {}
     for (const key of EDITABLE) {
@@ -55,14 +57,14 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: `The season is not over yet. Week ${playoffWeek} has to be final first.` }, { status: 409 })
           }
         }
-        const { error: statusError } = await admin.from('pools').update({ status: target }).eq('id', auth.pool.id)
+        const { error: statusError } = await acting.from('pools').update({ status: target }).eq('id', auth.pool.id)
         if (statusError) return NextResponse.json({ error: statusError.message }, { status: 500 })
       }
     }
 
     let settings = { self_join_enabled: auth.ndPool.self_join_enabled, allow_midseason_join: auth.ndPool.allow_midseason_join }
     if (Object.keys(patch).length > 0) {
-      const { data, error } = await admin
+      const { data, error } = await acting
         .from('nd_pools')
         .update({ ...patch, updated_at: new Date().toISOString() })
         .eq('id', ndPoolId)

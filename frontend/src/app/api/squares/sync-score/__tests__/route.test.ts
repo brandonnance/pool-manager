@@ -20,9 +20,9 @@ type Row = Record<string, unknown>
 // writes (updates and the winners RPC) are recorded
 let user: { id: string } | null
 let tables: Record<string, Row[]>
-let writes: Array<{ kind: 'update' | 'rpc'; target: string; args: unknown }>
+let writes: Array<{ kind: 'update' | 'rpc'; target: string; args: unknown; by: 'person' | 'site' }>
 
-function fakeClient() {
+function fakeClient(by: 'person' | 'site') {
   return {
     auth: { getUser: async () => ({ data: { user } }) },
     from: (table: string) => {
@@ -38,7 +38,7 @@ function fakeClient() {
         then: (resolve: (value: { data: Row[]; error: null }) => unknown) => resolve({ data: rows(), error: null }),
         update: (values: unknown) => ({
           eq: async () => {
-            writes.push({ kind: 'update', target: table, args: values })
+            writes.push({ kind: 'update', target: table, args: values, by })
             return { error: null }
           },
         }),
@@ -46,13 +46,14 @@ function fakeClient() {
       return builder
     },
     rpc: async (name: string, args: unknown) => {
-      writes.push({ kind: 'rpc', target: name, args })
+      writes.push({ kind: 'rpc', target: name, args, by })
       return { error: null }
     },
   }
 }
 
-vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn(async () => fakeClient()) }))
+vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn(async () => fakeClient('person')) }))
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn((options?: { actor: string }) => fakeClient(options ? 'person' : 'site')) }))
 
 import { POST } from '../route'
 
@@ -148,6 +149,12 @@ describe('POST /api/squares/sync-score: who may ask', () => {
   it('answers 403 to a commissioner whose membership is still pending', async () => {
     tables.pool_memberships = [{ pool_id: POOL_ID, user_id: USER_ID, role: 'commissioner', status: 'pending' }]
     expect((await post({ sqGameId: GAME_ID })).status).toBe(403)
+  })
+
+  it('saves as the site, so the change history never says the commissioner typed ESPN\'s score', async () => {
+    espnReplies(nflFinal)
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(200)
+    expect(writes.map((w) => [w.target, w.by])).toEqual([['replace_sq_game_winners', 'site'], ['sq_games', 'site']])
   })
 
   it('lets an org admin sync', async () => {
@@ -299,6 +306,7 @@ describe('POST /api/squares/sync-score: saving the score', () => {
     expect(await (await post({ sqGameId: GAME_ID })).json()).toMatchObject({ success: true, status: 'scheduled' })
     expect(writes).toEqual([
       {
+        by: 'site',
         kind: 'update',
         target: 'sq_games',
         args: { home_team: 'Rams', away_team: 'Chiefs', game_time: '2026-12-04T01:15:00.000Z' },

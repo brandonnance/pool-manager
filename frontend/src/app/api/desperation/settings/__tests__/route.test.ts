@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { whoWrites } from '@/lib/supabase/__tests__/who-writes'
 import { memoryAdmin, ndWeek, POOLS, type Row } from '@/lib/desperation/__tests__/memory-admin'
 import { POST } from '../route'
 
 let db: ReturnType<typeof memoryAdmin>
+let spy: ReturnType<typeof whoWrites>
 let role: Row | null
-vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => db.admin }))
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: (options?: { actor: string }) => spy.clientFor(options) }))
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: 'u1', email: 'derek@example.com' } } }) },
@@ -29,9 +31,15 @@ const season = (week17: string, week18: string, status = 'open') => {
 beforeEach(() => {
   role = { role: 'commissioner', status: 'approved' }
   season('final', 'final')
+  spy = whoWrites(() => db.admin)
 })
 
 describe('finishing the season', () => {
+  it('is the commissioner in the change history', async () => {
+    await post({ pool_status: 'completed', self_join_enabled: false })
+    expect(spy.writes).toEqual(['u1: update pools', 'u1: update nd_pools'])
+  })
+
   it('finishes the pool once Week 18 is final', async () => {
     expect(await post({ pool_status: 'completed' })).toEqual({ status: 200, body: expect.objectContaining({ success: true, pool_status: 'completed' }) })
     expect(stored()).toBe('completed')

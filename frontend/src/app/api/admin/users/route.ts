@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
       return fail(502, 'Nothing was changed: the sign-in service did not answer. Try again.')
     }
 
-    const { data: saved, error: saveError } = await admin
+    const { data: saved, error: saveError } = await createAdminClient({ actor: user.id })
       .from('profiles')
       .update({ deactivated_at: deactivate ? new Date().toISOString() : null })
       .eq('id', userId)

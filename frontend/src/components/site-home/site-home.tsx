@@ -1,6 +1,7 @@
 /**
  * The super admin's home page: what needs them across every pool, what is coming up, every pool by
- * organization, whether scores and emails work, and a search for anyone. One column on a phone, in that order.
+ * organization, the latest changes, whether scores and emails work, and a search for anyone.
+ * One column on a phone.
  * Design: docs/superpowers/specs/2026-12-17-site-home-design.md
  */
 import type { ReactNode } from 'react'
@@ -16,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { ComingUp } from './coming-up'
 import { FindAnyone } from './find-anyone'
 import { HomePoolRow } from './home-pool-row'
+import { LatestChanges } from './latest-changes'
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
@@ -112,7 +114,7 @@ function Health({ scores, unsentEmails }: Pick<Home, 'scores' | 'unsentEmails'>)
 }
 
 export function SiteHome({ home, now }: { home: Home; now: string }) {
-  const { needs, moments, orgs, scores, unsentEmails } = home
+  const { needs, moments, orgs, scores, unsentEmails, changes } = home
   const running = orgs.flatMap((o) => o.pools).filter((p) => p.step !== 'finished').length
   const top = needs.length === 0 ? 'All clear' : `${count(needs.length, 'thing')} need${needs.length === 1 ? 's' : ''} you`
   return (
@@ -123,7 +125,7 @@ export function SiteHome({ home, now }: { home: Home; now: string }) {
       </div>
 
       {/* Two columns from lg: the pools run down the left beside the checks and the search */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_auto_1fr] lg:items-start">
         <Panel title="Needs you">
           {needs.length === 0
             ? <p className="text-ink-muted">Nothing needs you right now.</p>
@@ -133,13 +135,14 @@ export function SiteHome({ home, now }: { home: Home; now: string }) {
 
         <Panel title="Find anyone" className="min-w-0 lg:col-start-2 lg:row-start-3"><FindAnyone /></Panel>
 
-        <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-span-2 lg:row-start-2">
+        <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-span-3 lg:row-start-2">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-3xl leading-none">Pools</h2>
             <CreateOrgButton label="New organization" variant="outline" />
           </div>
           {orgs.map((org) => <Organization key={org.id} org={org} />)}
         </div>
+        <Panel title="Latest changes" className="min-w-0 lg:col-start-2 lg:row-start-4"><LatestChanges changes={changes} /></Panel>
         <Panel title="Is it working?" className="lg:col-start-2 lg:row-start-2"><Health scores={scores} unsentEmails={unsentEmails} /></Panel>
       </div>
     </div>

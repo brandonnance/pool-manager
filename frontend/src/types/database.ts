@@ -17,59 +17,56 @@ export type Database = {
       audit_log: {
         Row: {
           action: string
+          actor_name: string | null
           actor_user_id: string | null
           after: Json | null
           before: Json | null
           created_at: string | null
-          entity_id: string
+          entity_id: string | null
           entity_table: string
           id: string
           org_id: string | null
+          org_name: string | null
           pool_id: string | null
+          pool_name: string | null
           reason: string | null
+          row_count: number
         }
         Insert: {
           action: string
+          actor_name?: string | null
           actor_user_id?: string | null
           after?: Json | null
           before?: Json | null
           created_at?: string | null
-          entity_id: string
+          entity_id?: string | null
           entity_table: string
           id?: string
           org_id?: string | null
+          org_name?: string | null
           pool_id?: string | null
+          pool_name?: string | null
           reason?: string | null
+          row_count?: number
         }
         Update: {
           action?: string
+          actor_name?: string | null
           actor_user_id?: string | null
           after?: Json | null
           before?: Json | null
           created_at?: string | null
-          entity_id?: string
+          entity_id?: string | null
           entity_table?: string
           id?: string
           org_id?: string | null
+          org_name?: string | null
           pool_id?: string | null
+          pool_name?: string | null
           reason?: string | null
+          row_count?: number
         }
-        Relationships: [
-          {
-            foreignKeyName: "audit_log_org_id_fkey"
-            columns: ["org_id"]
-            isOneToOne: false
-            referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "audit_log_pool_id_fkey"
-            columns: ["pool_id"]
-            isOneToOne: false
-            referencedRelation: "pools"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       bb_bowl_picks: {
         Row: {

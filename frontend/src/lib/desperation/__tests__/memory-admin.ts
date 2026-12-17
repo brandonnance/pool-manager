@@ -8,7 +8,7 @@ import type { Database } from '@/types/database'
 import type { GameStatus, Selection, WeekStatus, Winner } from '../types'
 
 export type Row = Record<string, unknown>
-type Op = 'select' | 'update' | 'upsert' | 'delete'
+type Op = 'select' | 'insert' | 'update' | 'upsert' | 'delete'
 type Fault = { table: string; op: Op; /** Let this many through first */ after?: number; /** Then fail this many (default: every one) */ times?: number }
 
 /** Like the API: at most 1,000 rows per request, however many match. */
@@ -57,6 +57,11 @@ export function memoryAdmin(seed: Record<string, Row[]>) {
           tables[table] = tables[table].filter((r) => !gone.has(r))
           return { data: null, error: null }
         }
+        if (op === 'insert') {
+          const added = incoming.map((r, i) => ({ id: `new${(tables[table] ??= []).length + i}`, ...r }))
+          tables[table].push(...added)
+          return { data: added, error: null }
+        }
         if (op === 'upsert') {
           const rows = (tables[table] ??= [])
           for (const next of incoming) {
@@ -84,6 +89,7 @@ export function memoryAdmin(seed: Record<string, Row[]>) {
         select(cols = '*', opts?: { count?: 'exact' }) { columns = cols; counted = opts?.count === 'exact'; return b },
         update(patch: Row) { op = 'update'; values = patch; return b },
         delete() { op = 'delete'; return b },
+        insert(rows: Row | Row[]) { op = 'insert'; incoming = Array.isArray(rows) ? rows : [rows]; return b },
         upsert(rows: Row | Row[], opts: { onConflict: string }) {
           op = 'upsert'
           incoming = Array.isArray(rows) ? rows : [rows]

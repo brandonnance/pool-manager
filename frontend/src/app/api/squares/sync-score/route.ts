@@ -14,8 +14,9 @@
  * Madness, never a single-game pool) can be synced; any other game is a 400 and
  * nothing is written. The row also takes ESPN's team names in ESPN's order, in
  * the same write as the scores.
- * The save runs as the signed-in commissioner, so the same row-level rules
- * apply as to any score they enter by hand. Nothing is written from the browser.
+ * The save runs as the site, like the refresh page views start, only after the
+ * commissioner check above: the change history records what a person typed, and
+ * must not name them for ESPN's numbers. Nothing is written from the browser.
  *
  * ESPN is given 8 seconds. Between-period, delayed and halftime statuses are in
  * progress. A reply that says the game has not started writes only ESPN's team
@@ -28,6 +29,7 @@ import { fetchEspnGameById, type EspnGameSnapshot } from '@/lib/squares/espn-gam
 import { linksGamesToEspnById, perGameEspnSport } from '@/lib/squares/event-types'
 import { applyEspnScore, liveSyncGame } from '@/lib/squares/live-sync'
 import { isUuid, requireSquaresCommissioner } from '@/lib/squares/server-auth'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 
 export interface SyncScoreResponse {
@@ -84,7 +86,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `Game ${game.espn_game_id} not found in ESPN data` }, { status: 404 })
   }
 
-  const result = await applyEspnScore(ctx.supabase, await liveSyncGame(ctx.supabase, ctx.sqPool.id, game), snapshot)
+  const result = await applyEspnScore(createAdminClient(), await liveSyncGame(ctx.supabase, ctx.sqPool.id, game), snapshot)
   if (result.error) {
     return NextResponse.json({ error: result.error }, { status: 500, headers: NO_STORE })
   }

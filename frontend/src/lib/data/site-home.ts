@@ -13,6 +13,7 @@ import { gameDone } from '@/lib/bowl/scoring'
 import { countedScoreGames } from '@/lib/bowl/sync'
 import type { NdWeek } from '@/lib/desperation/types'
 import { readBowlPool } from '@/lib/data/bowl'
+import { latestChanges, type LatestChange } from '@/lib/data/history'
 import { isArchived } from '@/lib/pools/archive'
 import { loadPoolSteps } from '@/lib/pools/load-steps'
 import { askedNeeds, bowlNeeds, desperationNeeds, squaresNeeds } from '@/lib/pools/needs-you'
@@ -43,7 +44,15 @@ export interface HomePool {
 export interface HomeOrg { id: string; name: string; admins: string[]; pools: HomePool[]; archived: Array<{ id: string; name: string }> }
 /** One pool's last check with ESPN. `at` is null before the first one. */
 export interface ScoreCheck { poolId: string; poolName: string; at: string | null; problem: boolean }
-export interface SiteHome { needs: HomeNeed[]; moments: HomeMoment[]; orgs: HomeOrg[]; scores: ScoreCheck[]; unsentEmails: number }
+export interface SiteHome {
+  needs: HomeNeed[]
+  moments: HomeMoment[]
+  orgs: HomeOrg[]
+  scores: ScoreCheck[]
+  unsentEmails: number
+  /** Null when the history could not be read */
+  changes: LatestChange[] | null
+}
 
 /** What one pool adds to the page. */
 interface Facts {
@@ -186,6 +195,11 @@ export async function getSiteHome(viewerId: string, now: Date = new Date()): Pro
   }
   const adminsOf = (orgId: string) => orgAdmins.filter((m) => m.org_id === orgId).map((m) => m.user_id)
 
+  const changes = latestChanges(admin, new Set(pools.map((p) => p.id))).catch((e) => {
+    console.error('[site-home]', e instanceof Error ? e.message : 'the history could not be read')
+    return null
+  })
+
   const current = pools.filter((p) => !isArchived(p))
   const read = await Promise.all(current.map(async (pool) => {
     const facts = await factsOf(admin, pool, now)
@@ -211,5 +225,6 @@ export async function getSiteHome(viewerId: string, now: Date = new Date()): Pro
     })),
     scores: read.flatMap(({ pool, facts }) => (facts.check ? [{ poolId: pool.id, poolName: pool.name, ...facts.check }] : [])),
     unsentEmails: read.reduce((n, { facts }) => n + facts.unsent, 0),
+    changes: await changes,
   }
 }

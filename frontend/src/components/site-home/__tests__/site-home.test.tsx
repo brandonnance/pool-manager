@@ -30,6 +30,7 @@ const home = (over: Partial<Home> = {}): Home => ({
   ],
   scores: [{ poolId: 'b', poolName: 'Bowl Buster', at: '2026-12-17T17:24:00Z', problem: false }],
   unsentEmails: 0,
+  changes: [{ id: 'h1', at: '2026-12-17T14:14:00Z', who: 'Drew', whoId: 'drew', text: 'locked the numbers', place: 'CFP Squares', poolId: 's' }],
   ...over,
 })
 const show = (over: Partial<Home> = {}) => render(<SiteHome home={home(over)} now={NOW} />)
@@ -55,11 +56,24 @@ describe('the super admin home page', () => {
       .toHaveAttribute('href', '/pools/b?tab=entries&show=unverified')
   })
 
+  it('shows the latest changes: who, what, where and when, and the way to all of them', () => {
+    const { unmount } = show()
+    const [line] = section('Latest changes').getAllByRole('listitem')
+    expect(line).toHaveTextContent('Drew locked the numbers')
+    expect(line).toHaveTextContent('CFP Squares, Thu, Dec 17 at 8:14 AM CT')
+    expect(within(line).getByRole('link', { name: 'CFP Squares' })).toHaveAttribute('href', '/pools/s')
+    expect(section('Latest changes').getByRole('link', { name: 'See all changes' })).toHaveAttribute('href', '/admin/history')
+    unmount()
+    show({ changes: [] }).unmount()
+    show({ changes: null })
+    expect(section('Latest changes').getByText('The changes could not be read just now.')).toBeInTheDocument()
+  })
+
   it('has the search for anyone', () => {
     show()
     expect(section('Find anyone').getByRole('searchbox', { name: 'Find anyone by name or email' })).toHaveValue('')
     // One column on a phone, in this order: the search is never below the list of pools
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Needs you', 'Coming up', 'Find anyone', 'Pools', 'Is it working?'])
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Needs you', 'Coming up', 'Find anyone', 'Pools', 'Latest changes', 'Is it working?'])
   })
 
   it('says today, tomorrow, then the date', () => {

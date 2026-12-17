@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
-import { liveFetch } from '../admin'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { createAdminClient, liveFetch } from '../admin'
 
 describe('liveFetch', () => {
   afterEach(() => {
@@ -31,5 +31,31 @@ describe('liveFetch', () => {
 
     const [, init] = spy.mock.calls[0] as unknown as [string, RequestInit]
     expect(init.signal).toBe(controller.signal)
+  })
+})
+
+describe('createAdminClient', () => {
+  const sent = vi.fn<(...args: unknown[]) => Promise<Response>>(async () => new Response('[]', { headers: { 'content-type': 'application/json' } }))
+  const header = () => new Headers((sent.mock.calls[0][1] as RequestInit).headers).get('x-acting-user')
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example')
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-key')
+    vi.stubGlobal('fetch', sent)
+    sent.mockClear()
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('says who it is acting for, so the change history can name them', async () => {
+    await createAdminClient({ actor: 'user-1' }).from('bowl_entries').update({ verified: true }).eq('id', 'e1')
+    expect(header()).toBe('user-1')
+  })
+
+  it('names nobody by default: a score from ESPN or a player on a private link is not a person signed in', async () => {
+    await createAdminClient().from('nd_entries').update({ display_name: 'Pat' }).eq('id', 'e1')
+    expect(header()).toBeNull()
   })
 })

@@ -41,6 +41,8 @@ export async function POST(request: NextRequest) {
     const admin = createAdminClient()
     const auth = await requireCommissioner(admin, ndPoolId)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
+    // The commissioner's own changes: the change history records them under their name
+    const acting = createAdminClient({ actor: auth.userId })
 
     const slug = auth.ndPool.public_slug
     if (!slug) return NextResponse.json({ error: 'Pool has no public slug; set one before inviting' }, { status: 400 })
@@ -62,7 +64,7 @@ export async function POST(request: NextRequest) {
         .eq('email', email)
         .maybeSingle()
       if (!existing) {
-        const { error } = await admin
+        const { error } = await acting
           .from('nd_entries')
           .insert({ nd_pool_id: ndPoolId, email, display_name: auth.displayName, joined_week: await joinedWeek() })
         if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -79,7 +81,7 @@ export async function POST(request: NextRequest) {
         .eq('nd_pool_id', ndPoolId)
         .eq('active', true)
         .in('id', ids)
-      const sent = await sendInviteEmails(admin, auth.pool.name, slug, auth.ndPool.season_year, targets ?? [])
+      const sent = await sendInviteEmails(acting, auth.pool.name, slug, auth.ndPool.season_year, targets ?? [])
       return NextResponse.json({ success: true, sent })
     }
 
@@ -97,7 +99,7 @@ export async function POST(request: NextRequest) {
     let created: Array<{ id: string; email: string; access_token: string }> = []
     if (toCreate.length) {
       const jw = await joinedWeek()
-      const { data, error } = await admin
+      const { data, error } = await acting
         .from('nd_entries')
         .insert(toCreate.map((email) => ({ nd_pool_id: ndPoolId, email, joined_week: jw })))
         .select('id, email, access_token')
@@ -137,8 +139,10 @@ export async function PATCH(request: NextRequest) {
     const admin = createAdminClient()
     const auth = await requireCommissioner(admin, ndPoolId)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
+    // The commissioner's own changes: the change history records them under their name
+    const acting = createAdminClient({ actor: auth.userId })
 
-    const { data, error } = await admin
+    const { data, error } = await acting
       .from('nd_entries')
       .update({ active: body.active })
       .eq('nd_pool_id', ndPoolId)
@@ -163,9 +167,11 @@ export async function DELETE(request: NextRequest) {
     const admin = createAdminClient()
     const auth = await requireCommissioner(admin, ndPoolId)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
+    // The commissioner's own changes: the change history records them under their name
+    const acting = createAdminClient({ actor: auth.userId })
 
     // nd_picks and nd_week_scores cascade on entry delete
-    const { data, error } = await admin
+    const { data, error } = await acting
       .from('nd_entries')
       .delete()
       .eq('nd_pool_id', ndPoolId)

@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireBowlCommissioner, syncBowlPool, SYNC_BUSY_ERROR, type BowlCommissionerCheck } from '@/lib/bowl/server'
 import { sendConfirmation, sendRepickNotice, REPICK_SEND_BUDGET_MS, REPICK_REMIND_COOLDOWN_MS } from '@/lib/bowl/send'
+import { whoWrites } from '@/lib/supabase/__tests__/who-writes'
 import { placeholderSlotRows, pool25, recordingAdmin, rows2025 } from '@/lib/bowl/__tests__/helpers'
 import fx26 from '@/lib/bowl/__tests__/fixtures/espn-postseason-2026-tbd.json'
 import { MATCH_ERRORS } from '@/lib/bowl/slot-match'
@@ -288,6 +289,15 @@ describe('POST /api/bowl/settings set_seeds re-matches the playoff games', () =>
     expect(playoffPatches(fake).map(w => (w.values as { name: string }).name)).toEqual(['First Round', 'Quarterfinal', 'Semifinal', 'National Championship'])
     expect(playoffPatches(fake).every(w => (w.values as { espn_event_id: null }).espn_event_id === null)).toBe(true)
     expect(sync).toHaveBeenCalledWith(fake, 'bp-1')
+  })
+
+  it('the seeds are the commissioner in the change history; resetting the games they move is the site', async () => {
+    const { writes, clientFor } = whoWrites(() => settingsAdmin({ games: rows2025, entryCount: 0 }))
+    vi.mocked(createAdminClient).mockImplementation(clientFor as never)
+    check.mockResolvedValueOnce({ ...allowed, bowlPool: closed })
+    sync.mockResolvedValueOnce({ ok: true, games: 40, pending: 0 })
+    await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', action: 'set_seeds', seeds }))
+    expect(writes).toEqual(['user-1: update bowl_pools', ...Array(4).fill('site: update bowl_games')])
   })
   it('a failed sync still answers success with synced: false', async () => {
     const fake = settingsAdmin({ games: rows2025, entryCount: 0 })
@@ -1280,5 +1290,70 @@ describe('POST /api/bowl/entrants notify_repick', () => {
       expect(fake.queries).toEqual([])
     }
     expect(notice).not.toHaveBeenCalled()
+  })
+})
+
+describe('who a change is made for (the change history names them)', () => {
+  const settings = async (body: Record<string, unknown>, opts: Partial<Parameters<typeof recordingAdmin>[0]> = {}) => {
+    const { writes, clientFor } = whoWrites(() => recordingAdmin({ pool: pool25, games: rows2025, ...opts }))
+    vi.mocked(createAdminClient).mockImplementation(clientFor as never)
+    check.mockResolvedValueOnce(allowed)
+    const res = await settingsPOST(post('/api/bowl/settings', { bowlPoolId: 'bp-1', ...body }))
+    expect(res.status).toBe(200)
+    return writes
+  }
+  const entrants = async (body: Record<string, unknown>) => {
+    const { writes, clientFor } = whoWrites(() => entrantAdmin())
+    vi.mocked(createAdminClient).mockImplementation(clientFor as never)
+    check.mockResolvedValueOnce(allowed)
+    const res = await entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', ...body }))
+    expect(res.status).toBe(200)
+    return writes
+  }
+
+  it('closing entries and allowing edits are the commissioner', async () => {
+    expect(await settings({ action: 'close_entries' })).toEqual(['user-1: update bowl_pools'])
+    expect(await settings({ action: 'set_allow_edits', value: true })).toEqual(['user-1: update bowl_pools'])
+  })
+
+  it('voiding a game is the commissioner; the picks it clears are not a change of their own', async () => {
+    const game = rows2025.find(r => r.round === 'bowl')!
+    const writes = await settings({ action: 'void_game', gameId: game.id, reason: 'Lightning' })
+    expect(writes).toContain('user-1: update bowl_games')
+    expect(writes.filter(w => w.startsWith('user-1:') && !w.endsWith('bowl_games'))).toEqual([])
+  })
+
+  it('finishing the pool is the commissioner', async () => {
+    expect(await settings({ action: 'finish_pool' })).toEqual(['user-1: update pools'])
+  })
+
+  it('the Verified box, the private link switch and a fixed name are the commissioner', async () => {
+    expect(await entrants({ action: 'set_verified', entryId: 'ey-1', verified: true })).toEqual(['user-1: update bowl_entries'])
+    expect(await entrants({ action: 'set_active', entrantId: 'en-1', active: false })).toEqual(['user-1: update bowl_entrants'])
+    expect(await entrants({ action: 'update_entrant', entrantId: 'en-1', name: 'Patricia' })).toEqual(['user-1: update bowl_entrants'])
+  })
+
+  it('emailing a link again is the commissioner; the email after a fixed address is part of the fix', async () => {
+    send.mockResolvedValue(true)
+    const { writes, clientFor } = whoWrites(() => entrantAdmin())
+    vi.mocked(createAdminClient).mockImplementation(clientFor as never)
+    const stampedBy = async (body: Record<string, unknown>) => {
+      check.mockResolvedValueOnce(allowed)
+      send.mockClear()
+      await entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', entrantId: 'en-1', ...body }))
+      writes.length = 0
+      send.mock.calls[0][0].from('bowl_entrants').update({})
+      return writes[0]
+    }
+    expect(await stampedBy({ action: 'resend' })).toBe('user-1: update bowl_entrants')
+    expect(await stampedBy({ action: 'update_entrant', email: 'new@example.com' })).toBe('site: update bowl_entrants')
+  })
+
+  it('removing a last entry removes the person too, both by the commissioner', async () => {
+    const { writes, clientFor } = whoWrites(() => entrantAdmin({ remaining: 0 }))
+    vi.mocked(createAdminClient).mockImplementation(clientFor as never)
+    check.mockResolvedValueOnce(allowed)
+    await entrantsPOST(post('/api/bowl/entrants', { bowlPoolId: 'bp-1', action: 'remove_entry', entryId: 'ey-1' }))
+    expect(writes).toEqual(['user-1: delete bowl_entries', 'user-1: delete bowl_entrants'])
   })
 })
