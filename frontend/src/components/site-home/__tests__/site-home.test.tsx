@@ -106,6 +106,8 @@ describe('the super admin home page', () => {
     expect(manage).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('link', { name: 'See the public page' })).toHaveAttribute('href', '/view/cfp')
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rename CFP Squares' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Move CFP Squares to another organization' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Archive/ })).toBeNull()
     unmount()
     show({ orgs: [{ ...home().orgs[0], pools: [{ ...squares, status: 'completed', step: 'finished' }] }] })

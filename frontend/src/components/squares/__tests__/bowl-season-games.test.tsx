@@ -258,7 +258,7 @@ const contentProps = {
   poolStatus: 'locked',
   squares,
   winners: [],
-  manage: { header: null, step: 'accepting' as const, whoRuns: null, asked: 0 },
+  manage: { header: null, step: 'accepting' as const, details: null, whoRuns: null, asked: 0 },
   numbersLocked: true,
   rowNumbers: digits,
   colNumbers: digits,

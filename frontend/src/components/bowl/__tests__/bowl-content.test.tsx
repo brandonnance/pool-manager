@@ -26,7 +26,7 @@ function show(over: Partial<BowlDashboardData> = {}, asked = 0) {
     owed: { people: 0, entries: 0, notEmailed: 0, skipped: 0 }, finish: { over: false, headline: null, detail: null, open: [] }, top: [], ...over,
   }
   const view = bowlView({ status: data.poolStatus, archived: false, ...data }, new Date())
-  return render(<BowlContent data={data} blockers={view.blockers} manage={{ header: <h1>Office Bowls</h1>, step: view.step, whoRuns: <p>The people card</p>, asked }} />)
+  return render(<BowlContent data={data} blockers={view.blockers} manage={{ header: <h1>Office Bowls</h1>, step: view.step, details: <p>The name card</p>, whoRuns: <p>The people card</p>, asked }} />)
 }
 const tab = (name: RegExp) => screen.getByRole('tab', { name })
 const panel = () => within(screen.getByRole('tabpanel'))
@@ -51,6 +51,7 @@ describe('BowlContent: the tabs', () => {
     await userEvent.click(tab(/Settings/))
     expect(panel().getByRole('switch', { name: /change their picks until the lock/i })).toBeEnabled()
     expect(panel().getByText('The people card')).toBeInTheDocument()
+    expect(panel().getByText('The name card')).toBeInTheDocument()
   })
 
   it('says when someone asked to help run the pool', () => {

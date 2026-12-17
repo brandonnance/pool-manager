@@ -57,6 +57,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { PoolStatusStrip } from '@/components/pools/pool-status-strip'
 import type { PoolManage } from '@/components/pools/pool-tabs'
+import { PoolDetailsCard } from '@/components/pools/pool-details-card'
 import { WhoRunsCard } from '@/components/pools/who-runs-card'
 import { getPoolPeople } from '@/lib/data/pool-people'
 import { playersNeedNoAccount } from '@/lib/pools/pool-people'
@@ -239,11 +240,15 @@ export default async function PoolDetailPage({ params }: PageProps) {
     </div>
   )
 
+  const details = isCommissioner
+    ? <PoolDetailsCard key="details" pool={{ id, name: pool.name }} orgName={pool.organizations?.name ?? null} canMove={isSuperAdmin} />
+    : null
+
   // The three types with tabs, for a commissioner
   let manage: PoolManage | null = null
   if (isCommissioner && (sqPoolData || bowlData || ndPoolData)) {
     const people = await getPoolPeople(supabase, pool, { id: user.id, isOrgAdmin, isSuperAdmin })
-    manage = { header, step, asked: people?.asked.length ?? 0, whoRuns: <WhoRunsCard key="who-runs" poolId={id} orgId={pool.org_id} viewerId={user.id} people={people} /> }
+    manage = { header, step, asked: people?.asked.length ?? 0, details, whoRuns: <WhoRunsCard key="who-runs" poolId={id} orgId={pool.org_id} viewerId={user.id} people={people} /> }
   }
 
   return (
@@ -713,6 +718,9 @@ export default async function PoolDetailPage({ params }: PageProps) {
           </CardContent>
         </Card>
       )}
+
+      {/* The blind draw and golf have no Settings tab */}
+      {!manage && details && <div className="mt-6">{details}</div>}
     </div>
   )
 }

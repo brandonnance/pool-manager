@@ -23,7 +23,7 @@ interface Props {
 }
 
 /** A Bowl Buster pool's page for its commissioner. */
-export function BowlContent({ data, blockers, manage: { header, step, whoRuns, asked } }: Props) {
+export function BowlContent({ data, blockers, manage: { header, step, details, whoRuns, asked } }: Props) {
   const { tab, setTab, goTo, show } = usePoolTab()
   const { bowlPool, poolStatus, games, entryCount, entrants, owed, top } = data
 
@@ -83,6 +83,7 @@ export function BowlContent({ data, blockers, manage: { header, step, whoRuns, a
       {
         key: 'settings', label: 'Settings', count: step === 'finished' ? 0 : asked, content: <>
           <BowlSettingsCard bowlPool={bowlPool} poolStatus={poolStatus} />
+          {details}
           {whoRuns}
         </>,
       },

@@ -38,6 +38,7 @@ import { LocalTime } from '@/components/local-time'
 import { CreatePoolButton } from '@/components/pools/create-pool-button'
 import { OrgPoolCard } from '@/components/pools/org-pool-card'
 import { DeleteOrgButton } from '@/components/orgs/delete-org-button'
+import { RenameButton } from '@/components/rename-button'
 import { SuperAdminJoinOrgButton } from '@/components/orgs/super-admin-join-org-button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -176,6 +177,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
                   </Link>
                 </Button>
               )}
+              {isOrgAdmin && <RenameButton what="organization" id={id} name={org.name} size="sm" className="w-full sm:w-auto" />}
               {isSuperAdmin && (
                 <DeleteOrgButton orgId={id} orgName={org.name} />
               )}

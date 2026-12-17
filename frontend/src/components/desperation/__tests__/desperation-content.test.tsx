@@ -20,7 +20,7 @@ const show = (over: Partial<Parameters<typeof DesperationContent>[0]> = {}) => r
   <DesperationContent
     ndPool={ndPool} weeks={[week(1, 'final'), week(2, 'final'), week(3, 'open')]} currentWeek={week(3, 'open')} currentGames={[]}
     entries={players} seasonTotals={{ Ann: 60, Bob: 50, Cam: 40, Dee: 30, Eve: 20, Fay: 10 }} finish={null} viewerEmail="ann@example.com"
-    manage={{ header: <h1>Office NFL</h1>, step: 'playing', whoRuns: <p>The people card</p>, asked: 0 }} {...over}
+    manage={{ header: <h1>Office NFL</h1>, step: 'playing', details: <p>The name card</p>, whoRuns: <p>The people card</p>, asked: 0 }} {...over}
   />,
 )
 const tab = (name: RegExp) => screen.getByRole('tab', { name })
@@ -47,6 +47,7 @@ describe('DesperationContent: the commissioner\'s tabs', () => {
     await userEvent.click(tab(/Settings/))
     expect(panel().getAllByRole('switch')).toHaveLength(2)
     expect(panel().getByText('The people card')).toBeInTheDocument()
+    expect(panel().getByText('The name card')).toBeInTheDocument()
   })
 
   it('"See who" opens Entries showing only those people', async () => {
@@ -61,7 +62,7 @@ describe('DesperationContent: the commissioner\'s tabs', () => {
   })
 
   it('asks for the schedule, and says what the standings wait for', async () => {
-    show({ weeks: [], currentWeek: null, seasonTotals: {}, manage: { header: null, step: 'setup', whoRuns: null, asked: 1 } })
+    show({ weeks: [], currentWeek: null, seasonTotals: {}, manage: { header: null, step: 'setup', details: null, whoRuns: null, asked: 1 } })
     expect(panel().getByText('Load the season schedule.')).toBeInTheDocument()
     expect(panel().getByText('1 person asked to help run this pool.')).toBeInTheDocument()
     expect(tab(/Settings/)).toHaveTextContent('Settings1')

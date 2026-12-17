@@ -11,11 +11,18 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { LocalTime } from '@/components/local-time'
-import { STEP_LOOK } from '@/components/pools/pool-status-tag'
 import { POOL_STEPS, STEP_LABEL, type PoolStep } from '@/lib/pools/pool-step'
 import { DONE, runStatusAction, type StatusTarget } from '@/lib/pools/status-actions'
 import type { StatusAction, StatusText, StatusView } from '@/lib/pools/status-view'
 import { cn } from '@/lib/utils'
+
+/** The box around the current step. In a list the step has no box (`PoolStatusTag`). */
+const STEP_LOOK: Record<PoolStep, string> = {
+  setup: 'border-dashed border-field text-ink-muted',
+  accepting: 'border-ledger/40 bg-ledger-tint text-ledger',
+  playing: 'border-ink text-ink',
+  finished: 'border-rule bg-paper-shade text-ink-muted',
+}
 
 interface Props {
   step: PoolStep

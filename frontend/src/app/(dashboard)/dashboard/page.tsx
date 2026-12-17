@@ -344,14 +344,14 @@ export default async function DashboardPage() {
                     href={`/pools/${pool.id}`}
                     className="block px-6 py-4 transition-colors hover:bg-paper-shade"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                       <div>
                         <div className="font-semibold text-ink">{pool.name}</div>
                         {pool.season_label && (
                           <div className="text-sm text-muted-foreground">{pool.season_label}</div>
                         )}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         {pool.pending_count !== undefined && pool.pending_count > 0 && (
                           <Badge variant="outline" className="border-ink bg-hl-orange text-ink">
                             {pool.pending_count} pending

@@ -43,7 +43,7 @@ const game = (id: string, over = {}) => ({
   round: 'wild_card', status: 'scheduled', pays_halftime: false, display_order: 1, espn_game_id: null, current_period: null, current_clock: null, game_time: '2099-01-10T00:30:00Z', included: true, ...over,
 })
 const winner = (id: string, name: string, gameId = 'g1') => ({ id, sq_game_id: gameId, square_id: 's0', win_type: 'normal', payout: null, winner_name: name })
-const manage = { header: <h1>Office Squares</h1>, step: 'accepting' as const, whoRuns: <p>The people card</p>, asked: 0 }
+const manage = { header: <h1>Office Squares</h1>, step: 'accepting' as const, details: <p>The name card</p>, whoRuns: <p>The people card</p>, asked: 0 }
 const base = {
   sqPoolId: 'sq-1', poolId: 'p1', publicSlug: 'office', numbersLocked: false, reverseScoring: false, rowNumbers: null, colNumbers: null,
   mode: 'full_playoff', eventType: 'nfl_playoffs', poolStatus: 'draft', squares, games: [game('g1'), game('g2')], winners: [], manage,
@@ -168,6 +168,7 @@ describe('Squares: the Settings tab', () => {
     await userEvent.click(panel().getByRole('button', { name: /^See who: 2 people asked/ }))
     expect(tab(/Settings/)).toHaveAttribute('aria-selected', 'true')
     expect(panel().getByText('The people card')).toBeInTheDocument()
+    expect(panel().getByText('The name card')).toBeInTheDocument()
   })
   it('asks in the site\'s own dialog before changing reversed digits once the numbers are out', async () => {
     const pop = vi.spyOn(window, 'confirm')
@@ -238,6 +239,7 @@ describe('Squares: a single game', () => {
   it('has who runs the pool on Settings too', async () => {
     render(<SingleGameContent {...single} />)
     expect((await open(/Settings/)).getByText('The people card')).toBeInTheDocument()
+    expect((await open(/Settings/)).getByText('The name card')).toBeInTheDocument()
   })
   it('has the same four tabs', async () => {
     render(<SingleGameContent {...single} />)

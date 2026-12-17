@@ -14,6 +14,8 @@ export interface PoolManage {
   /** The pool's name and status strip, for the tabs to go under */
   header: ReactNode
   step: PoolStep
+  /** The "Name and organization" card, for the Settings tab */
+  details: ReactNode
   /** The "Who runs this pool" card, for the Settings tab */
   whoRuns: ReactNode
   /** How many wait for a yes to help run the pool */

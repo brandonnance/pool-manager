@@ -50,7 +50,7 @@ export function DesperationContent({ manage, ...pool }: Props) {
 
 type Pool = Omit<Props, 'manage'>
 
-function Commissioner({ header, step, whoRuns, asked, ...pool }: Pool & PoolManage) {
+function Commissioner({ header, step, details, whoRuns, asked, ...pool }: Pool & PoolManage) {
   const { tab, setTab, goTo, show } = usePoolTab()
   const { ndPool, weeks, entries, seasonTotals, viewerEmail } = pool
   const needs = [...askedNeeds(step, asked), ...desperationNeeds({ step, weeks, players: entries }, new Date())]
@@ -88,6 +88,7 @@ function Commissioner({ header, step, whoRuns, asked, ...pool }: Pool & PoolMana
               <NdJoinSettings ndPoolId={ndPool.id} selfJoinEnabled={ndPool.self_join_enabled} allowMidseasonJoin={ndPool.allow_midseason_join} />
             </CardContent>
           </Card>
+          {details}
           {whoRuns}
         </>,
       },

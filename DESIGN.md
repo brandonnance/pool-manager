@@ -124,7 +124,7 @@ Ink on white paper, one ledger green for action, a highlighter cup for marking p
 ### Primary
 - **Ledger Green**: the only action color, used for primary buttons, links, focus rings, the pad binding strip, and "won" outcomes. It's the green of accounting ledgers and green-bar printer paper, not a SaaS mint.
 - **Ledger Deep**: hover and pressed states on ledger surfaces.
-- **Ledger Tint**: selected rows, the *Accepting entries* tag, and "go to next week" prompts. Tabs don't use it; the active tab is an underline.
+- **Ledger Tint**: selected rows, the *Accepting entries* step on the status strip, and "go to next week" prompts. Tabs don't use it; the active tab is an underline.
 
 ### Secondary
 - **Stamp Red**: rubber-stamp ink. It marks LOCKED, FINAL, BUST, live-game dots, destructive actions, and busted scores. It never decorates.
@@ -215,11 +215,13 @@ League Gothic uppercase in Stamp Red with a 3px double border in the same red (3
 Underlined, like a ruled form header. The list sits on a hairline Rule. The active tab is ink with a 3px Ledger underline; inactive tabs are Ink Muted. The list is 48px tall on phones and 40px from `md` up.
 
 ### Pool status tags
-One vocabulary everywhere (`PoolStatusTag`):
-- **Draft:** dashed outline, muted.
-- **Accepting entries:** ledger tint.
-- **In progress:** ink outline.
-- **Completed:** paper shade.
+One vocabulary everywhere (`PoolStatusTag`): plain words with a small square in front, like a cell of the grid. It has no box, because it sits next to outline buttons and a box is what says "press me".
+- **Setting up:** dashed empty square, muted words.
+- **Accepting entries:** ledger square.
+- **In progress:** ink square.
+- **Finished:** rule-grey square, muted words.
+
+The status strip on the pool page does box its current step: there the box says "you are here" on a line of four.
 
 Pending join requests show as a stamp-red count dot.
 

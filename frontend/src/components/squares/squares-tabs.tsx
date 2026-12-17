@@ -29,7 +29,7 @@ interface Props extends PoolManage {
 }
 
 /** The commissioner's tabs of a Squares pool, the same for one game and for many. */
-export function SquaresTabs({ header, step, whoRuns, asked, publicSlug, numbersLocked, finished, squares, onVerified, games, wins, grid, gamesCard, gamesNote, settings, onAdd }: Props) {
+export function SquaresTabs({ header, step, details, whoRuns, asked, publicSlug, numbersLocked, finished, squares, onVerified, games, wins, grid, gamesCard, gamesNote, settings, onAdd }: Props) {
   const { tab, setTab, goTo, show } = usePoolTab()
   const needs = [...askedNeeds(step, asked), ...squaresNeeds({ step, hasLink: !!publicSlug, numbersLocked, squares, games }, new Date())]
   const named = squares.filter((s) => s.participant_name)
@@ -72,7 +72,7 @@ export function SquaresTabs({ header, step, whoRuns, asked, publicSlug, numbersL
           </Card>
         ),
       },
-      { key: 'settings', label: 'Settings', count: step === 'finished' ? 0 : asked, content: <>{settings}{whoRuns}</> },
+      { key: 'settings', label: 'Settings', count: step === 'finished' ? 0 : asked, content: <>{settings}{details}{whoRuns}</> },
     ]} />
   )
 }

@@ -104,11 +104,11 @@ export function OrgPoolCard({ pool, orgId, userId, isOrgAdmin, step }: OrgPoolCa
         </CardHeader>
 
         <CardContent className="pt-0">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <span className="text-sm text-ink-muted">
               {poolMemberCount} member{poolMemberCount !== 1 ? 's' : ''}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               {isPoolCommissioner ? (
                 <Badge variant="secondary">Commissioner</Badge>
               ) : myMembership ? (
