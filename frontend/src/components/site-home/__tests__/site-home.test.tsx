@@ -55,6 +55,13 @@ describe('the super admin home page', () => {
       .toHaveAttribute('href', '/pools/b?tab=entries&show=unverified')
   })
 
+  it('has the search for anyone', () => {
+    show()
+    expect(section('Find anyone').getByRole('searchbox', { name: 'Find anyone by name or email' })).toHaveValue('')
+    // One column on a phone, in this order: the search is never below the list of pools
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Needs you', 'Coming up', 'Find anyone', 'Pools', 'Is it working?'])
+  })
+
   it('says today, tomorrow, then the date', () => {
     show()
     expect(section('Coming up').getAllByRole('listitem').map((li) => li.textContent)).toEqual([

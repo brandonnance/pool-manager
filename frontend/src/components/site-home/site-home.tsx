@@ -1,6 +1,6 @@
 /**
  * The super admin's home page: what needs them across every pool, what is coming up, every pool by
- * organization, and whether scores and emails work. One column on a phone, in that order.
+ * organization, whether scores and emails work, and a search for anyone. One column on a phone, in that order.
  * Design: docs/superpowers/specs/2026-12-17-site-home-design.md
  */
 import type { ReactNode } from 'react'
@@ -14,13 +14,14 @@ import type { HomeOrg, SiteHome as Home } from '@/lib/data/site-home'
 import type { HomeNeed } from '@/lib/pools/site-home'
 import { cn } from '@/lib/utils'
 import { ComingUp } from './coming-up'
+import { FindAnyone } from './find-anyone'
 import { HomePoolRow } from './home-pool-row'
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Panel({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
   return (
-    <section aria-label={title}>
+    <section aria-label={title} className={className}>
       <Card className="gap-3">
         <CardHeader><h2 className="text-base font-bold">{title}</h2></CardHeader>
         <CardContent className="text-sm">{children}</CardContent>
@@ -121,7 +122,8 @@ export function SiteHome({ home, now }: { home: Home; now: string }) {
         <p className="mt-2 text-ink-muted">{`${top}. ${count(running, 'pool')} running in ${count(orgs.length, 'organization')}.`}</p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] lg:items-start">
+      {/* Two columns from lg: the pools run down the left beside the checks and the search */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start">
         <Panel title="Needs you">
           {needs.length === 0
             ? <p className="text-ink-muted">Nothing needs you right now.</p>
@@ -129,14 +131,16 @@ export function SiteHome({ home, now }: { home: Home; now: string }) {
         </Panel>
         <Panel title="Coming up"><ComingUp moments={moments} now={now} /></Panel>
 
-        <div className="min-w-0 space-y-4">
+        <Panel title="Find anyone" className="min-w-0 lg:col-start-2 lg:row-start-3"><FindAnyone /></Panel>
+
+        <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-span-2 lg:row-start-2">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-3xl leading-none">Pools</h2>
             <CreateOrgButton label="New organization" variant="outline" />
           </div>
           {orgs.map((org) => <Organization key={org.id} org={org} />)}
         </div>
-        <Panel title="Is it working?"><Health scores={scores} unsentEmails={unsentEmails} /></Panel>
+        <Panel title="Is it working?" className="lg:col-start-2 lg:row-start-2"><Health scores={scores} unsentEmails={unsentEmails} /></Panel>
       </div>
     </div>
   )

@@ -158,8 +158,8 @@ export function BowlEntrantsCard({ bowlPoolId, entryCount, entrants: loaded, owe
   const [owesOnly, setOwesOnly] = useState(false)
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
   const [search, setSearch] = useState('')
-  useShow(show, only => {
-    setSearch('')
+  useShow(show, ({ only, person }) => {
+    setSearch(loaded.find(e => e.id === person)?.email ?? '')
     setUnverifiedOnly(only === 'unverified')
     setUnsentOnly(only === 'unsent')
     setOwesOnly(only === 'owes')

@@ -20,13 +20,17 @@ export interface PoolManage {
   asked: number
 }
 
-/** What a "See who" button asked a list to show. A new object for each press, so a second press counts too. */
-export interface Show { only: EntryFilter }
+/**
+ * What a list was asked to show: some of its people ("See who"), or one, by the id the list knows them by.
+ * A new object for each press, so a second press counts too.
+ */
+export interface Show { only?: EntryFilter; person?: string }
 
 /**
  * The open tab, kept in the address (`?tab=games`) so a reload stays where it was. Changing it loads
  * nothing. `goTo` follows a "Needs you" line: its tab, and its filter through `show`. A link from the
- * home page brings the filter in the address (`&show=unverified`), for the first look only.
+ * home page brings the filter or the person in the address (`&show=unverified`, `&person=<id>`), for the
+ * first look only.
  */
 export function usePoolTab() {
   const params = useSearchParams()
@@ -34,12 +38,14 @@ export function usePoolTab() {
   const [tab, setOpen] = useState<PoolTabKey>(asked && KEYS.includes(asked) ? (asked as PoolTabKey) : 'overview')
   const [show, setShow] = useState<Show | null>(() => {
     const only = ENTRY_FILTERS.find((f) => f === params.get('show'))
-    return only ? { only } : null
+    const person = params.get('person')
+    return only ? { only } : person ? { person } : null
   })
   const setTab = (next: PoolTabKey) => {
     setOpen(next)
     const url = new URL(window.location.href)
     url.searchParams.delete('show')
+    url.searchParams.delete('person')
     if (next === 'overview') url.searchParams.delete('tab')
     else url.searchParams.set('tab', next)
     window.history.replaceState(null, '', url)
@@ -52,11 +58,11 @@ export function usePoolTab() {
 }
 
 /** Runs `apply` once for each `show` that comes in: the list turns its own filter on and stays in charge of it. */
-export function useShow(show: Show | null | undefined, apply: (only: EntryFilter) => void) {
+export function useShow(show: Show | null | undefined, apply: (show: Show) => void) {
   const [seen, setSeen] = useState<Show | null>(null)
   if (show && show !== seen) {
     setSeen(show)
-    apply(show.only)
+    apply(show)
   }
 }
 

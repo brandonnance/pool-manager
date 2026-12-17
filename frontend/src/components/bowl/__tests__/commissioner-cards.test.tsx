@@ -326,6 +326,27 @@ describe('BowlEntrantsCard: why an email was not sent', () => {
   })
 })
 
+describe('BowlEntrantsCard: a link to one person', () => {
+  const person = (id: string, name: string) => ({
+    id, name, email: `${id}@example.com`, active: true, entryCount: 1, entries: [{ id: `ey-${id}`, entryName: `${name} Picks`, verified: true }],
+    confirmation_sent_at: '2026-12-06T10:00:00.000Z', confirmation_error: null, created_at: '2026-12-06T10:00:00.000Z',
+    owes: 0, repick_notice_sent_at: null, repick_notice_error: null,
+  })
+  const show = (id: string) => render(<BowlEntrantsCard bowlPoolId="bp-1" entryCount={2} entrants={[person('pat', 'Pat'), person('lee', 'Lee')]}
+    owed={{ people: 0, entries: 0, notEmailed: 0, skipped: 0 }} show={{ person: id }} />)
+
+  it('shows only them, and everyone when that id is gone', () => {
+    show('lee')
+    expect(screen.getByLabelText('Search names')).toHaveValue('lee@example.com')
+    expect(screen.getAllByText('Lee').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Pat')).not.toBeInTheDocument()
+    cleanup()
+    show('gone')
+    expect(screen.getByLabelText('Search names')).toHaveValue('')
+    expect(screen.getAllByText('Pat').length).toBeGreaterThan(0)
+  })
+})
+
 describe('BowlSettingsCard: the edit switch', () => {
   it('says what the switch does and what off means, with no promise of a later date', () => {
     render(<BowlSettingsCard bowlPool={pool25} poolStatus="open" />)

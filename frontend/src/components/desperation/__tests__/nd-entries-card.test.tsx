@@ -30,6 +30,17 @@ describe('NdEntriesCard', () => {
     rerender(<NdEntriesCard ndPoolId="nd1" publicSlug="d" entries={[MINE]} seasonTotals={{}} />)
     expect(screen.queryByText(/links go only to the player/i)).not.toBeInTheDocument()
   })
+
+  it('a link to one person shows only them, and an id that is gone shows everyone', () => {
+    const { unmount } = render(<NdEntriesCard ndPoolId="nd1" publicSlug="d" entries={[MINE, THEIRS]} seasonTotals={{}} show={{ person: 'ann' }} />)
+    expect(screen.getByPlaceholderText('Filter…')).toHaveValue('ann@example.com')
+    expect(screen.queryByText('derek')).not.toBeInTheDocument()
+    expect(row('ann')).toBeInTheDocument()
+    unmount()
+    render(<NdEntriesCard ndPoolId="nd1" publicSlug="d" entries={[MINE, THEIRS]} seasonTotals={{}} show={{ person: 'gone' }} />)
+    expect(row('derek')).toBeInTheDocument()
+    expect(row('ann')).toBeInTheDocument()
+  })
 })
 
 describe('NdMyEntryCard', () => {

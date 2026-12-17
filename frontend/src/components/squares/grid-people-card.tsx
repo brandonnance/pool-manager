@@ -1,6 +1,6 @@
 'use client'
 
-import { startTransition, useOptimistic, useRef, useState } from 'react'
+import { startTransition, useEffect, useOptimistic, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useShow, type Show } from '@/components/pools/pool-tabs'
@@ -49,7 +49,13 @@ export function GridPeopleCard({ squares: live, onVerified, onAdd, show }: Props
   const saving = useRef(new Set<string>())
   const [search, setSearch] = useState('')
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
-  useShow(show, () => { setSearch(''); setUnverifiedOnly(true) })
+  useShow(show, ({ only, person }) => {
+    setSearch(live.find((s) => s.id === person)?.participant_name ?? '')
+    setUnverifiedOnly(only === 'unverified')
+  })
+  // The grid is above this card: without this, a link to these people lands on the grid
+  const card = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (show) card.current?.scrollIntoView?.({ block: 'start' }) }, [show])
 
   const people = peopleOn(squares)
   const unverified = people.filter((p) => p.verified < p.ids.length)
@@ -81,7 +87,7 @@ export function GridPeopleCard({ squares: live, onVerified, onAdd, show }: Props
   )
 
   return (
-    <Card>
+    <Card ref={card} className="scroll-mt-4">
       <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
         <CardTitle className="text-base">People on the grid</CardTitle>
         {onAdd && <Button variant="outline" onClick={onAdd}>Add people</Button>}

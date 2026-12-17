@@ -80,17 +80,24 @@ describe('PoolTabs', () => {
   })
 })
 
-describe('a link that asks for a filter (`show`)', () => {
+describe('a link that asks for a filter (`show`) or a person (`person`)', () => {
   function List() {
     const { setTab, show } = usePoolTab()
     const [only, setOnly] = useState('everyone')
-    useShow(show, setOnly)
+    useShow(show, ({ only: filter, person }) => setOnly(person ? `person ${person}` : filter!))
     return <><p>Showing {only}</p><button onClick={() => setTab('games')}>Games</button></>
   }
   it('turns the filter on once, and drops it from the address with the next change of tab', async () => {
     window.history.replaceState(null, '', '/pools/p1?tab=entries&show=unverified')
     render(<List />)
     expect(screen.getByText('Showing unverified')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Games' }))
+    expect(window.location.search).toBe('?tab=games')
+  })
+  it('shows one person, by the id in the address, until the next change of tab', async () => {
+    window.history.replaceState(null, '', '/pools/p1?tab=entries&person=e1')
+    render(<List />)
+    expect(screen.getByText('Showing person e1')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Games' }))
     expect(window.location.search).toBe('?tab=games')
   })

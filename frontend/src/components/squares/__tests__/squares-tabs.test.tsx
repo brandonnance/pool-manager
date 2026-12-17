@@ -87,6 +87,16 @@ describe('Squares: the Grid tab', () => {
     expect(p.getByText('2 squares, 1 verified')).toBeInTheDocument()
   })
 
+  it('a link to one person opens the Grid tab on their name, brought into view under the grid', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    window.history.replaceState(null, '', '/pools/p1?tab=entries&person=s1')
+    show()
+    expect(panel().getByLabelText('Search names')).toHaveValue('ann')
+    expect(panel().getAllByRole('checkbox')).toHaveLength(1)
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+
   it('"See who" shows only the people not verified, and search narrows by name', async () => {
     show()
     await userEvent.click(panel().getByRole('button', { name: /^See who/ }))

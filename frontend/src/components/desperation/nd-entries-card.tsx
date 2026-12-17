@@ -66,10 +66,9 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals, sho
   const [copied, setCopied] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
   const [view, setView] = useState<View>('all')
-  useShow(show, (only) => {
-    if (only !== 'not_sent' && only !== 'never_opened') return
-    setFilter('')
-    setView(only)
+  useShow(show, ({ only, person }) => {
+    setFilter(entries.find((e) => e.id === person)?.email ?? '')
+    setView(only === 'not_sent' || only === 'never_opened' ? only : 'all')
   })
   const [busy, setBusy] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<NdDashboardEntry[] | null>(null)
