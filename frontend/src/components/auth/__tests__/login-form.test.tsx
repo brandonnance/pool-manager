@@ -70,6 +70,19 @@ describe('LoginForm', () => {
     expect(passwordInput).toHaveValue('password123')
   })
 
+  it('sends a deactivated person to the page that explains it', async () => {
+    const user = userEvent.setup()
+    mockSignInWithPassword.mockResolvedValueOnce({ error: { code: 'user_banned', message: 'User is banned' } })
+
+    render(<LoginForm />)
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com')
+    await user.type(screen.getByLabelText(/password/i), 'password123')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/account-deactivated'))
+    expect(screen.queryByText(/banned/i)).not.toBeInTheDocument()
+  })
+
   it('submits form and redirects to dashboard on successful login', async () => {
     const user = userEvent.setup()
     mockSignInWithPassword.mockResolvedValueOnce({ error: null })

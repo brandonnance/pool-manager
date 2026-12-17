@@ -7,7 +7,8 @@
  * @description
  * Static page shown to users whose accounts have been deactivated
  * by a super admin. Users are redirected here by the middleware
- * when their profile.deactivated_at is set.
+ * when their profile.deactivated_at is set, and by the login form
+ * when their sign-in is blocked.
  *
  * @features
  * - Clear deactivation message

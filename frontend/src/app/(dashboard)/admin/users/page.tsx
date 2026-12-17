@@ -7,7 +7,7 @@
  * @description
  * Platform-wide user management interface for super administrators.
  * Displays all users with their status, role, and org memberships.
- * Allows deactivating/reactivating users and managing super admin roles.
+ * Allows deactivating/reactivating users.
  *
  * @features
  * - User statistics cards (total, active, deactivated counts)
@@ -18,7 +18,7 @@
  * - Action buttons for user management (via UserActions component)
  *
  * @components
- * - UserActions: Dropdown with deactivate/reactivate/promote actions
+ * - UserActions: Deactivate or reactivate one user, through POST /api/admin/users
  *
  * @data_fetching
  * - profiles: All user profiles with display_name, email, status, role
@@ -72,10 +72,10 @@ export default async function AdminUsersPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">User Management</h1>
-        <p className="text-muted-foreground mt-1">
-          Manage all users across the platform. Super Admin only.
+      <div className="border-b border-rule pb-4">
+        <h1 className="font-display text-5xl leading-none">Users</h1>
+        <p className="mt-2 text-sm text-ink-muted">
+          Everyone with an account. Most players have none: they use a private link instead.
         </p>
       </div>
 

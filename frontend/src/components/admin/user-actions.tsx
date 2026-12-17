@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
@@ -47,41 +46,15 @@ export function UserActions({
     setIsLoading(true)
     setError(null)
 
-    const supabase = createClient()
-
     try {
-      // Verify current user is super admin
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        throw new Error('Not authenticated')
-      }
-
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('is_super_admin')
-        .eq('id', user.id)
-        .single()
-
-      if (!profile?.is_super_admin) {
-        throw new Error('Only super admins can manage users')
-      }
-
-      // Update the user's deactivated_at status
-      const { data: updatedData, error: updateError } = await supabase
-        .from('profiles')
-        .update({
-          deactivated_at: isDeactivated ? null : new Date().toISOString(),
-        })
-        .eq('id', userId)
-        .select('id')
-        .single()
-
-      if (updateError) {
-        throw updateError
-      }
-
-      if (!updatedData) {
-        throw new Error('Update blocked by RLS policy. Super admin cannot update profiles - migration needed.')
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, action: isDeactivated ? 'reactivate' : 'deactivate' }),
+      }).catch(() => { throw new Error('That did not go through. Check your connection and try again.') })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data?.error ?? 'That did not go through. Try again.')
       }
 
       setIsDialogOpen(false)
@@ -98,6 +71,7 @@ export function UserActions({
       <Button
         variant={isDeactivated ? 'default' : 'destructive'}
         size="sm"
+        className="min-h-11 md:min-h-8"
         onClick={() => setIsDialogOpen(true)}
       >
         {isDeactivated ? 'Reactivate' : 'Deactivate'}
@@ -107,18 +81,18 @@ export function UserActions({
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className={isDeactivated ? 'text-ledger' : 'text-stamp'}>
-              {isDeactivated ? 'Reactivate User' : 'Deactivate User'}
+              {isDeactivated ? 'Reactivate user' : 'Deactivate user'}
             </DialogTitle>
             <DialogDescription className="text-base">
               {isDeactivated ? (
                 <>
                   Are you sure you want to reactivate <strong>{userName}</strong>?
-                  They will immediately regain access to the platform.
+                  They can sign in again right away.
                 </>
               ) : (
                 <>
                   Are you sure you want to deactivate <strong>{userName}</strong>?
-                  They will be blocked from accessing the platform.
+                  They will not be able to sign in.
                 </>
               )}
             </DialogDescription>
@@ -130,9 +104,8 @@ export function UserActions({
                 <AlertDescription>
                   <strong>What happens when you reactivate:</strong>
                   <ul className="list-disc ml-4 mt-2 space-y-1">
-                    <li>User can log in immediately</li>
-                    <li>All their data and memberships are restored</li>
-                    <li>They regain access to their organizations and pools</li>
+                    <li>They sign in with the same email and password</li>
+                    <li>They are still in the organizations and pools they were in</li>
                   </ul>
                 </AlertDescription>
               </Alert>
@@ -141,10 +114,10 @@ export function UserActions({
                 <AlertDescription>
                   <strong>What happens when you deactivate:</strong>
                   <ul className="list-disc ml-4 mt-2 space-y-1">
-                    <li>User will be blocked from accessing the app</li>
-                    <li>Their data and history are preserved</li>
-                    <li>They can be reactivated at any time</li>
-                    <li>Standings will still show their name</li>
+                    <li>Every page closes to them now, even if they are signed in</li>
+                    <li>Nothing of theirs is deleted, and standings still show their name</li>
+                    <li>A private link for Bowl Buster or Desperation still works: turn that off in the pool</li>
+                    <li>You can reactivate them at any time</li>
                   </ul>
                 </AlertDescription>
               </Alert>
@@ -174,7 +147,7 @@ export function UserActions({
             >
               {isLoading
                 ? (isDeactivated ? 'Reactivating...' : 'Deactivating...')
-                : (isDeactivated ? 'Reactivate User' : 'Deactivate User')
+                : (isDeactivated ? 'Reactivate user' : 'Deactivate user')
               }
             </Button>
           </DialogFooter>

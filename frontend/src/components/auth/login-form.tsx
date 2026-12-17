@@ -32,6 +32,11 @@ export function LoginForm() {
       password,
     })
 
+    if (error?.code === 'user_banned') {
+      router.push('/account-deactivated')
+      return
+    }
+
     if (error) {
       setError(error.message)
       setLoading(false)

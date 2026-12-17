@@ -15,8 +15,17 @@ export interface SquaresGameTemplate {
   display_order: number
 }
 
-/** @deprecated Use SquaresGameTemplate instead */
-export type NflPlayoffGame = SquaresGameTemplate
+/** The stored setting, with any type it does not name filled in. */
+export function poolTypesFrom(value: unknown): PoolTypes {
+  const stored = (value ?? {}) as Partial<PoolTypes>
+  return {
+    squares: stored.squares ?? true,
+    golf: stored.golf ?? true,
+    march_madness: stored.march_madness ?? true,
+    nfl_desperation: stored.nfl_desperation ?? false,
+    bowl_buster: stored.bowl_buster ?? false,
+  }
+}
 
 /**
  * Fetches enabled pool types from site_settings via RPC.
@@ -33,40 +42,11 @@ export async function getEnabledPoolTypes(): Promise<PoolTypes> {
     return { squares: true, golf: true, march_madness: true, nfl_desperation: true, bowl_buster: true }
   }
 
-  const parsed = data as unknown as Partial<PoolTypes>
-  return {
-    squares: parsed.squares ?? true,
-    golf: parsed.golf ?? true,
-    march_madness: parsed.march_madness ?? true,
-    nfl_desperation: parsed.nfl_desperation ?? false,
-    bowl_buster: parsed.bowl_buster ?? false,
-  }
+  return poolTypesFrom(data)
 }
 
 /**
- * Fetches NFL playoff games template from site_settings.
- * Falls back to a default template if the call fails.
- */
-export async function getNflPlayoffGamesTemplate(): Promise<NflPlayoffGame[]> {
-  const supabase = createClient()
-
-  const { data, error } = await supabase
-    .from('site_settings')
-    .select('value')
-    .eq('key', 'nfl_playoff_games')
-    .single()
-
-  if (error || !data) {
-    console.error('Error fetching NFL games template:', error)
-    // Return default template
-    return getDefaultNflPlayoffGames()
-  }
-
-  return data.value as unknown as NflPlayoffGame[]
-}
-
-/**
- * Default NFL playoff games template as fallback.
+ * The 13 NFL playoff games a new Squares pool starts with.
  */
 function getDefaultNflPlayoffGames(): SquaresGameTemplate[] {
   return [

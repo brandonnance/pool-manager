@@ -24,8 +24,10 @@ interface UsersTableProps {
 export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProps) {
   const columns: ColumnDef<UserRow>[] = [
     {
-      accessorKey: 'display_name',
+      id: 'person',
       header: 'User',
+      // Name first, so the column sorts by name; the email is here for the search box
+      accessorFn: (row) => `${row.display_name ?? ''} ${row.email ?? ''}`,
       cell: ({ row }) => (
         <div>
           <div className="font-medium">{row.original.display_name || 'No name'}</div>
@@ -101,8 +103,8 @@ export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProp
     <DataTable
       columns={columns}
       data={users}
-      searchPlaceholder="Search users..."
-      searchColumn="display_name"
+      searchPlaceholder="Search by name or email"
+      searchColumn="person"
       emptyMessage="No users found"
       mobileCard={(user) => (
         <div className="border rounded-lg p-4 space-y-3">
