@@ -7,6 +7,10 @@ import {
 } from '../sheet-view'
 import { pool25, rows2025, rowsPlaceholders } from './helpers'
 
+// The viewer's zone in these tests
+const CT = 'America/Chicago'
+
+
 const sheet = buildSheet(pool25, 'P', rows2025, 0)
 const s = sheet.seeds
 const fullBracket: SlotPicks = {
@@ -24,14 +28,14 @@ function game(id: string, kickoff_at: string | null, kickoff_tbd = false): Sheet
 }
 
 describe('bowlDays', () => {
-  it('groups by the Central calendar day, in kickoff order, with no-date games last', () => {
+  it("groups by the viewer's calendar day, in kickoff order, with no-date games last", () => {
     const days = bowlDays([
       game('no-date', null),
       game('sun', '2026-12-13T18:00:00Z'),
       game('sat-night', '2026-12-13T03:00:00Z'), // 9 PM Saturday in Central
       game('sat-noon', '2026-12-12T18:00:00Z'),
       game('new-years-tbd', '2027-01-01T05:00:00Z', true), // ESPN's midnight-Eastern placeholder
-    ])
+    ], CT)
     expect(days.map(d => [d.label, d.games.map(g => g.id)])).toEqual([
       ['Saturday, Dec 12', ['sat-noon', 'sat-night']],
       ['Sunday, Dec 13', ['sun']],
@@ -41,17 +45,25 @@ describe('bowlDays', () => {
   })
 
   it('keeps every bowl of a real sheet, first day first', () => {
-    const days = bowlDays(sheet.bowls)
+    const days = bowlDays(sheet.bowls, CT)
     expect(days.flatMap(d => d.games)).toHaveLength(sheet.bowls.length)
     expect(days[0].label).toBe('Saturday, Dec 13') // 2025-12-14T01:00Z is 7 PM Saturday in Central
     expect(days[0].games[0].home?.name).toBe('Washington')
     expect(new Set(days.map(d => d.key)).size).toBe(days.length)
   })
 
-  it('labels a kickoff with its Central time, or time TBD', () => {
-    expect(kickoffLabel({ kickoff_at: '2026-12-13T03:00:00Z', kickoff_tbd: false })).toBe('9:00 PM')
-    expect(kickoffLabel({ kickoff_at: '2027-01-01T05:00:00Z', kickoff_tbd: true })).toBe('time TBD')
-    expect(kickoffLabel({ kickoff_at: null, kickoff_tbd: false })).toBe('time TBD')
+  it("labels a kickoff with the viewer's time, or time TBD", () => {
+    expect(kickoffLabel({ kickoff_at: '2026-12-13T03:00:00Z', kickoff_tbd: false }, CT)).toBe('9:00 PM CT')
+    expect(kickoffLabel({ kickoff_at: '2027-01-01T05:00:00Z', kickoff_tbd: true }, CT)).toBe('time TBD')
+    expect(kickoffLabel({ kickoff_at: null, kickoff_tbd: false }, CT)).toBe('time TBD')
+  })
+
+  it('the same game sits under each viewer\'s own day, a time-TBD one under ESPN\'s date everywhere', () => {
+    const games = [game('late', '2026-12-13T03:00:00Z'), game('tbd', '2026-12-13T05:00:00Z', true)]
+    const days = (zone: string) => bowlDays(games, zone).map(d => `${d.label}: ${d.games.map(g => g.id)}`)
+    expect(days('America/Los_Angeles')).toEqual(['Saturday, Dec 12: late', 'Sunday, Dec 13: tbd'])
+    expect(days('Europe/London')).toEqual(['Sunday, Dec 13: late,tbd'])
+    expect(kickoffLabel(games[0], 'America/Los_Angeles')).toBe('7:00 PM PT')
   })
 })
 
@@ -101,25 +113,25 @@ describe('sheetProgress', () => {
 })
 
 describe('firstUnpicked', () => {
-  const order = bowlDays(sheet.bowls).flatMap(d => d.games)
+  const order = bowlDays(sheet.bowls, CT).flatMap(d => d.games)
 
   it('is the first bowl in display order without a pick', () => {
-    expect(firstUnpicked(empty, sheet)).toEqual({ kind: 'bowl', gameId: order[0].id })
+    expect(firstUnpicked(empty, sheet, CT)).toEqual({ kind: 'bowl', gameId: order[0].id })
     const firstTwo = { [order[0].id]: order[0].away!.id, [order[1].id]: order[1].home!.id }
-    expect(firstUnpicked(draft({ bowlPicks: firstTwo }), sheet)).toEqual({ kind: 'bowl', gameId: order[2].id })
+    expect(firstUnpicked(draft({ bowlPicks: firstTwo }), sheet, CT)).toEqual({ kind: 'bowl', gameId: order[2].id })
   })
 
   it('then the first playoff game in bracket order', () => {
-    expect(firstUnpicked(draft({ bowlPicks: allBowls }), sheet)).toEqual({ kind: 'slot', slot: 'R1A' })
-    expect(firstUnpicked(draft({ bowlPicks: allBowls, bracket: { R1A: s[8].id } }), sheet)).toEqual({ kind: 'slot', slot: 'R1D' })
+    expect(firstUnpicked(draft({ bowlPicks: allBowls }), sheet, CT)).toEqual({ kind: 'slot', slot: 'R1A' })
+    expect(firstUnpicked(draft({ bowlPicks: allBowls, bracket: { R1A: s[8].id } }), sheet, CT)).toEqual({ kind: 'slot', slot: 'R1D' })
     expect(PLAYOFF_ORDER).toHaveLength(11)
   })
 
   it('then the first field that is not done, and nothing once complete', () => {
     const picks = { bowlPicks: allBowls, bracket: fullBracket }
-    expect(firstUnpicked(draft(picks), sheet)).toEqual({ kind: 'field', field: 'name' })
-    expect(firstUnpicked(draft({ ...picks, ...fields, entryName: '' }), sheet)).toEqual({ kind: 'field', field: 'entryName' })
-    expect(firstUnpicked(draft({ ...picks, ...fields }), sheet)).toBeNull()
+    expect(firstUnpicked(draft(picks), sheet, CT)).toEqual({ kind: 'field', field: 'name' })
+    expect(firstUnpicked(draft({ ...picks, ...fields, entryName: '' }), sheet, CT)).toEqual({ kind: 'field', field: 'entryName' })
+    expect(firstUnpicked(draft({ ...picks, ...fields }), sheet, CT)).toBeNull()
   })
 
   it('maps each target to an element id', () => {
@@ -150,7 +162,7 @@ describe('fieldErrors', () => {
 })
 
 describe('the bracket', () => {
-  const view = (picks: SlotPicks) => bracketView(s, sheet.playoff, picks)
+  const view = (picks: SlotPicks) => bracketView(s, sheet.playoff, picks, CT)
   const game = (picks: SlotPicks, slot: string) => view(picks).flatMap(r => r.games).find(g => g.slot === slot)!
 
   it('lays rounds out with paired games next to each other', () => {
@@ -163,30 +175,30 @@ describe('the bracket', () => {
     expect(PLAYOFF_ORDER).toEqual(BRACKET_ROUNDS.flatMap(r => r.slots))
   })
 
-  it('labels a game with its bowl and Central day, or its place in the bracket when there is no date', () => {
+  it('labels a game with its bowl and day, or its place in the bracket when there is no date', () => {
     expect(game({}, 'R1A').label).toBe('First Round · 8 vs 9 · Fri, Dec 19') // 2025-12-20T01:00Z is 7 PM Friday in Central
     expect(game({}, 'QFA').label).toBe('Rose Bowl · Thu, Jan 1')
-    expect(slotLabel('QFB', undefined)).toBe("Quarterfinal · 2 seed's game")
-    expect(slotLabel('SFA', { name: 'Semifinal', kickoff_at: null, kickoff_tbd: false })).toBe("Semifinal · 1 and 4 seeds' side")
-    expect(slotLabel('F', { name: 'National Championship', kickoff_at: null, kickoff_tbd: false })).toBe('Championship')
+    expect(slotLabel('QFB', undefined, CT)).toBe("Quarterfinal · 2 seed's game")
+    expect(slotLabel('SFA', { name: 'Semifinal', kickoff_at: null, kickoff_tbd: false }, CT)).toBe("Semifinal · 1 and 4 seeds' side")
+    expect(slotLabel('F', { name: 'National Championship', kickoff_at: null, kickoff_tbd: false }, CT)).toBe('Championship')
     // A time-TBD game keeps ESPN's date (midnight Eastern), not the Central day before.
-    expect(slotLabel('SFA', { name: 'Peach Bowl', kickoff_at: '2027-01-09T05:00:00Z', kickoff_tbd: true })).toBe('Peach Bowl · Sat, Jan 9')
+    expect(slotLabel('SFA', { name: 'Peach Bowl', kickoff_at: '2027-01-09T05:00:00Z', kickoff_tbd: true }, CT)).toBe('Peach Bowl · Sat, Jan 9')
   })
 
   it('a fully ESPN-attached bracket has eleven distinct headings even when First Round games share a day', () => {
     // Put every First Round game on the same Central day.
     const sameDay = sheet.playoff.map(g => (g.slot?.startsWith('R1') ? { ...g, kickoff_at: '2025-12-20T18:00:00Z', kickoff_tbd: false } : g))
-    const labels = bracketView(sheet.seeds, sameDay, {}).flatMap(r => r.games.map(g => g.label))
+    const labels = bracketView(sheet.seeds, sameDay, {}, CT).flatMap(r => r.games.map(g => g.label))
     expect(new Set(labels).size).toBe(11)
     expect(labels).toContain('First Round · 8 vs 9 · Sat, Dec 20')
   })
   it('a First Round slot without a kickoff keeps the placeholder text', () => {
-    expect(slotLabel('R1D', { name: 'First Round', kickoff_at: null, kickoff_tbd: false })).toBe('First Round · 5 vs 12')
+    expect(slotLabel('R1D', { name: 'First Round', kickoff_at: null, kickoff_tbd: false }, CT)).toBe('First Round · 5 vs 12')
   })
 
   it('a bracket of placeholder slots (no ESPN games yet) has eleven distinct headings', () => {
     const placeholders = buildSheet(pool25, 'P', rowsPlaceholders, 0)
-    const labels = bracketView(s, placeholders.playoff, {}).flatMap(r => r.games.map(g => [g.slot, g.label]))
+    const labels = bracketView(s, placeholders.playoff, {}, CT).flatMap(r => r.games.map(g => [g.slot, g.label]))
     expect(Object.fromEntries(labels)).toEqual({
       R1A: 'First Round · 8 vs 9', R1D: 'First Round · 5 vs 12', R1B: 'First Round · 7 vs 10', R1C: 'First Round · 6 vs 11',
       QFA: "Quarterfinal · 1 seed's game", QFD: "Quarterfinal · 4 seed's game",
@@ -212,7 +224,7 @@ describe('the bracket', () => {
     const withLine = (slot: string, line: string | null) =>
       sheet.playoff.map(g => (g.slot === slot ? { ...g, odds_details: line } : g))
     const lineOf = (playoff: SheetGame[], picks: SlotPicks, slot: string) =>
-      bracketView(s, playoff, picks).flatMap(r => r.games).find(g => g.slot === slot)!.line
+      bracketView(s, playoff, picks, CT).flatMap(r => r.games).find(g => g.slot === slot)!.line
 
     // A First Round game: both teams are the seeds, so the line shows whatever is picked.
     expect(lineOf(withLine('R1A', 'OU -1.5'), {}, 'R1A')).toBe('OU -1.5')

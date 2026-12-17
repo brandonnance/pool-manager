@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { entryWeekState, summarizeWeekScore } from '@/lib/desperation/scoring'
 import type { BoardEntry, BoardPayload, NdGame, Selection } from '@/lib/desperation/types'
-import { fmtLockCT } from './format'
+import { LocalTime } from '@/components/local-time'
 import { WeekNav } from './week-nav'
 import { WeekScoreLine } from './week-score-line'
 
@@ -86,7 +86,7 @@ export function BoardPanel({ board, viewWeek, onChangeWeek }: Props) {
           <EyeOff className="mt-0.5 size-4 shrink-0" />
           <div>
             Everyone&apos;s picks, counts, and points stay hidden until{' '}
-            <span className="font-semibold text-ink">{fmtLockCT(week.lock_at)}</span>. Only you can see yours.
+            <span className="font-semibold text-ink"><LocalTime at={week.lock_at} as="dayAt" /></span>. Only you can see yours.
           </div>
         </div>
       )}

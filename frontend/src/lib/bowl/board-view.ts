@@ -3,7 +3,7 @@
 // scoring.ts and are never re-derived here.
 import type { Board, BoardGame } from './board'
 import { placeholderSlotLabel } from './bracket'
-import { fmtKickoffTime, fmtShortDay } from './format'
+import { fmtClock, fmtShortDay } from '@/lib/display-time'
 import { eliminatedTeams, scorePick, standings, type Hypo, type Outcome, type PickTone, type ScoreEntry, type Standing } from './scoring'
 import { gamesInPlay, LIVE_WINDOW_AFTER_MS } from './sync'
 
@@ -174,8 +174,8 @@ export function matchEntries(entries: ScoreEntry[], q: string): Set<string> {
   return new Set(entries.filter(e => needle === '' || e.name.toLowerCase().includes(needle)).map(e => e.id))
 }
 
-/** 'Void' | 'Final' | 'Q3 4:12' | 'Half' | 'Sat 2:30 PM' | 'Time TBD' */
-export function gameStatusText(game: BoardGame): string {
+/** 'Void' | 'Final' | 'Q3 4:12' | 'Half' | 'Sat 2:30 PM' (in `timeZone`) | 'Time TBD' */
+export function gameStatusText(game: BoardGame, timeZone: string): string {
   if (game.voided) return 'Void'
   if (game.status === 'final') return 'Final'
   if (game.status === 'in_progress') {
@@ -186,7 +186,7 @@ export function gameStatusText(game: BoardGame): string {
     return clock ? `${label} ${clock}` : label
   }
   if (game.kickoffTbd || !game.kickoffAt) return 'Time TBD'
-  return `${fmtShortDay(game.kickoffAt).split(',')[0]} ${fmtKickoffTime(game.kickoffAt)}`
+  return `${fmtShortDay(game.kickoffAt, timeZone).split(',')[0]} ${fmtClock(game.kickoffAt, timeZone)}`
 }
 
 /** A bowl's name; a playoff row: its name, or its place in the bracket while unscheduled. */

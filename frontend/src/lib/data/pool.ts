@@ -3,7 +3,7 @@ import type { Database } from '@/types/database'
 
 /**
  * Shared pool data fetching used by the pool detail page.
- * Fetches the base pool record and member counts.
+ * Fetches the base pool record and the count of people waiting for approval.
  */
 
 export async function getPoolBaseData(
@@ -36,13 +36,6 @@ export async function getPoolBaseData(
 
   if (!pool) return null
 
-  // Get member count
-  const { count: memberCount } = await supabase
-    .from('pool_memberships')
-    .select('*', { count: 'exact', head: true })
-    .eq('pool_id', poolId)
-    .eq('status', 'approved')
-
   // Get pending member count for commissioners
   const { count: pendingMemberCount } = await supabase
     .from('pool_memberships')
@@ -52,7 +45,6 @@ export async function getPoolBaseData(
 
   return {
     pool,
-    memberCount: memberCount ?? 0,
     pendingMemberCount: pendingMemberCount ?? 0,
   }
 }

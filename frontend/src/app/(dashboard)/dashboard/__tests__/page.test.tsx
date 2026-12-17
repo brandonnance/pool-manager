@@ -34,9 +34,9 @@ beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-12-16T18:00:00Z'), toF
 afterEach(() => { vi.useRealTimers() })
 
 describe('dashboard', () => {
-  it('shows a locked Bowl Buster pool as Locked and leaves it out of the accepting-entries count', async () => {
+  it('shows a locked Bowl Buster pool as In progress and leaves it out of the accepting-entries count', async () => {
     render(await DashboardPage())
-    expect(within(screen.getByRole('link', { name: /Bowl Buster 2026/ })).getByText('Locked')).toBeInTheDocument()
+    expect(within(screen.getByRole('link', { name: /Bowl Buster 2026/ })).getByText('In progress')).toBeInTheDocument()
     expect(within(screen.getByRole('link', { name: /CFP Squares/ })).getByText('Accepting entries')).toBeInTheDocument()
     expect(screen.getByText(/^\s*accepting entries$/).textContent).toBe('1 accepting entries')
   })

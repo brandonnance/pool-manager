@@ -23,8 +23,8 @@ const PENDING = `bowl-pending:${sheet.slug}`
 const FAILED = "Couldn't submit. Check your connection and try again."
 const TAKEN = 'That entry name is taken. Pick another.'
 const MAYBE_SAVED = /Your first try may have gone through: check your email for the confirmation/
-const LOCK = 'Sat, Dec 12 at 11:00 AM Central'
-const bowls = bowlDays(sheet.bowls).flatMap(d => d.games)
+const LOCK = '2026-12-12T17:00:00Z'
+const bowls = bowlDays(sheet.bowls, 'America/Chicago').flatMap(d => d.games)
 const TOTAL = sheet.bowls.length + 11
 
 const fullBracket: SlotPicks = {
@@ -47,7 +47,7 @@ const reply = (status: number, body: unknown) =>
   ({ status, json: async () => (body === undefined ? Promise.reject(new SyntaxError('not JSON')) : body) }) as Response
 
 const renderSheet = (props: Partial<React.ComponentProps<typeof EntrySheet>> = {}) =>
-  render(<EntrySheet sheet={sheet} lockLabel={LOCK} {...props} />)
+  render(<EntrySheet sheet={sheet} lockAt={LOCK} {...props} />)
 
 const input = (field: string) => document.getElementById(`field-${field}`) as HTMLInputElement
 const group = (id: string) => document.getElementById(id) as HTMLElement
@@ -79,7 +79,7 @@ afterEach(() => {
 describe('EntrySheet: the saved draft', () => {
   it('renders an empty sheet first, then the draft saved on this device, without a hydration mismatch', async () => {
     save(full)
-    const html = renderToString(<EntrySheet sheet={sheet} lockLabel={LOCK} />)
+    const html = renderToString(<EntrySheet sheet={sheet} lockAt={LOCK} />)
     const container = document.createElement('div')
     container.innerHTML = html
     document.body.appendChild(container)
@@ -89,7 +89,7 @@ describe('EntrySheet: the saved draft', () => {
     const onRecoverableError = vi.fn()
     let root: ReturnType<typeof hydrateRoot> | undefined
     await act(async () => {
-      root = hydrateRoot(container, <EntrySheet sheet={sheet} lockLabel={LOCK} />, { onRecoverableError })
+      root = hydrateRoot(container, <EntrySheet sheet={sheet} lockAt={LOCK} />, { onRecoverableError })
     })
     expect((container.querySelector('#field-name') as HTMLInputElement).value).toBe('Pat')
     expect(container.querySelectorAll('[aria-pressed="true"]')).toHaveLength(TOTAL)
@@ -156,7 +156,7 @@ describe('EntrySheet: the saved draft', () => {
       version: 'next',
       bowls: sheet.bowls.map(g => (g.id === bowls[0].id ? { ...g, away: { ...g.away!, id: 'new-team', name: 'New Team' } } : g)),
     }
-    rerender(<EntrySheet sheet={changed} lockLabel={LOCK} />)
+    rerender(<EntrySheet sheet={changed} lockAt={LOCK} />)
     expect(pressedCount()).toBe(TOTAL - 1)
     expect(input('name').value).toBe('Pat')
     expect(within(group(`bowl-${bowls[0].id}`)).getByText(/pick one/)).toBeInTheDocument()
@@ -174,7 +174,7 @@ describe('EntrySheet: opened from the private link (name and email given)', () =
 
   it("the link's name and email win over the saved draft's; its picks, entry name and tiebreaker stay; no hydration mismatch", async () => {
     save({ ...full, name: 'Typed Elsewhere', email: 'other@example.com' })
-    const html = renderToString(<EntrySheet sheet={sheet} lockLabel={LOCK} initial={fromLink} />)
+    const html = renderToString(<EntrySheet sheet={sheet} lockAt={LOCK} initial={fromLink} />)
     const container = document.createElement('div')
     container.innerHTML = html
     document.body.appendChild(container)
@@ -185,7 +185,7 @@ describe('EntrySheet: opened from the private link (name and email given)', () =
     const onRecoverableError = vi.fn()
     let root: ReturnType<typeof hydrateRoot> | undefined
     await act(async () => {
-      root = hydrateRoot(container, <EntrySheet sheet={sheet} lockLabel={LOCK} initial={fromLink} />, { onRecoverableError })
+      root = hydrateRoot(container, <EntrySheet sheet={sheet} lockAt={LOCK} initial={fromLink} />, { onRecoverableError })
     })
     expect(field('name').value).toBe('Pat Link')
     expect(field('email').value).toBe('link@example.com')
@@ -271,7 +271,7 @@ describe('EntrySheet: a tap before the saved draft loads', () => {
       }, [])
       return null
     }
-    render(<><EntrySheet sheet={sheet} lockLabel={LOCK} /><TapFirst /></>)
+    render(<><EntrySheet sheet={sheet} lockAt={LOCK} /><TapFirst /></>)
 
     expect(stored()).toEqual({ ...full, bracket: { ...fullBracket, R1A: s[9].id } })
     expect(input('name').value).toBe('Pat')
@@ -315,7 +315,7 @@ describe('EntrySheet: Submit', () => {
     expect(heading).toHaveTextContent('Pat Picks')
     expect(document.activeElement).toBe(heading)
     expect(screen.getByText(/A copy of these picks and a private link are on the way to/)).toHaveTextContent('pat@example.com')
-    expect(screen.getByText(`Everyone's picks stay hidden until entries close on ${LOCK}.`)).toBeInTheDocument()
+    expect(screen.getByText(/^Everyone's picks stay hidden/)).toHaveTextContent("Everyone's picks stay hidden until entries close on Sat, Dec 12 at 11:00 AM CT.")
     expect(screen.getByText(/Champion pick:/)).toHaveTextContent('Champion pick: Indiana. Tiebreaker: 52 total points.')
     const items = screen.getAllByRole('listitem')
     expect(items).toHaveLength(TOTAL)
@@ -543,7 +543,7 @@ describe('EntrySheet: Submit', () => {
     expect(mockRefresh).toHaveBeenCalledTimes(1)
 
     // The refreshed sheet arrives: the banner goes, the picks stay.
-    rerender(<EntrySheet sheet={{ ...sheet, version: 'next' }} lockLabel={LOCK} />)
+    rerender(<EntrySheet sheet={{ ...sheet, version: 'next' }} lockAt={LOCK} />)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(pressedCount()).toBe(TOTAL)
   })

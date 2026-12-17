@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { computeGolfPoolStatus } from '@/lib/data/golf'
 
 /**
  * Sync golf pool status to pools.status
@@ -8,12 +9,7 @@ import { createClient } from '@/lib/supabase/server'
  * when the pool is viewed, ensuring time-based transitions
  * (like lock time passing) are reflected in the database.
  *
- * Status logic:
- * - No tournament configured → 'draft'
- * - Tournament completed → 'completed'
- * - Past picks_lock_at → 'locked' (in progress)
- * - Public entries enabled → 'open'
- * - Otherwise → 'draft'
+ * The rule is computeGolfPoolStatus (lib/data/golf.ts). It never finishes a pool.
  */
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
@@ -60,24 +56,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Golf pool config not found' }, { status: 404 })
   }
 
-  // Get tournament status if tournament is linked
-  let tournamentStatus: string | null = null
-  if (gpPool.tournament_id) {
-    const { data: tournament } = await supabase
-      .from('gp_tournaments')
-      .select('status')
-      .eq('id', gpPool.tournament_id)
-      .single()
-    tournamentStatus = tournament?.status ?? null
-  }
-
   // Compute what the status should be
-  const newStatus = computeGolfPoolStatus(
-    gpPool.public_entries_enabled ?? false,
-    gpPool.picks_lock_at,
-    tournamentStatus,
-    gpPool.tournament_id
-  )
+  const newStatus = computeGolfPoolStatus({
+    stored: pool.status,
+    tournamentId: gpPool.tournament_id,
+    entriesEnabled: gpPool.public_entries_enabled ?? false,
+    picksLockAt: gpPool.picks_lock_at,
+  })
 
   // Only update if status changed
   if (newStatus !== pool.status) {
@@ -105,42 +90,4 @@ export async function POST(request: NextRequest) {
     synced: false,
     reason: 'Status unchanged'
   })
-}
-
-/**
- * Compute what the golf pool status should be based on current state
- */
-function computeGolfPoolStatus(
-  publicEntriesEnabled: boolean,
-  picksLockAt: string | null,
-  tournamentStatus: string | null,
-  tournamentId: string | null
-): 'draft' | 'open' | 'locked' | 'completed' {
-  // No tournament configured = draft
-  if (!tournamentId) {
-    return 'draft'
-  }
-
-  // Tournament completed = completed
-  if (tournamentStatus === 'completed') {
-    return 'completed'
-  }
-
-  // Check if picks are locked (past lock time)
-  const now = new Date()
-  const lockTime = picksLockAt ? new Date(picksLockAt) : null
-  const isLocked = lockTime ? now >= lockTime : false
-
-  // Past lock time = locked (in progress)
-  if (isLocked) {
-    return 'locked'
-  }
-
-  // Public entries enabled = open
-  if (publicEntriesEnabled) {
-    return 'open'
-  }
-
-  // Tournament configured but not accepting entries yet = draft
-  return 'draft'
 }

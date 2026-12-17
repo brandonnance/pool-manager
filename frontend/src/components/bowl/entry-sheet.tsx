@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { sheetHeadingClass } from '@/components/brand/public-shell'
+import { useViewerZone } from '@/components/local-time'
 import type { Draft, Sheet } from '@/lib/bowl/entry-rules'
 import {
   championOf, fieldErrors, firstUnpicked, pickSlot, sheetProgress, targetId,
@@ -29,8 +30,8 @@ export interface EntrySheetProps {
   initial?: Partial<Draft>
   /** localStorage key for the draft; defaults to `bowl-draft:<slug>`. */
   draftKey?: string
-  /** When entries close, in Central ("Sat, Dec 12 at 11:00 AM Central"). */
-  lockLabel: string
+  /** When entries close (ISO) */
+  lockAt: string
   /** The entrant's own entries page. When set, the done screen links to it (the private-link flow). */
   entriesHref?: string
   /**
@@ -47,7 +48,7 @@ const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p
 
 /** The banner above the bar. `staleVersion`: the sheet version the server turned down (offers Reload). */
 type Notice = { id: number; message: string; staleVersion?: string }
-type DoneEntry = Omit<React.ComponentProps<typeof EntryDone>, 'lockLabel' | 'onAnother' | 'entriesHref'>
+type DoneEntry = Omit<React.ComponentProps<typeof EntryDone>, 'lockAt' | 'onAnother' | 'entriesHref'>
 
 /** Bring a target to the middle of the screen and focus it: the input itself, or a game's first live team. */
 function reveal(target: SheetTarget) {
@@ -60,7 +61,8 @@ function reveal(target: SheetTarget) {
 }
 
 /** The public entry sheet: who it's for, every bowl, the playoff, the progress bar, Submit, and the done screen. */
-export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref, edit }: EntrySheetProps) {
+export function EntrySheet({ sheet, initial, draftKey, lockAt, entriesHref, edit }: EntrySheetProps) {
+  const timeZone = useViewerZone()
   const { draft, saved, update } = useDraft(sheet, initial, draftKey ?? `bowl-draft:${sheet.slug}`, !edit)
   const [trap, setTrap] = useState('') // honeypot: real people never see it, and it is never saved
 
@@ -125,7 +127,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref, e
   }
 
   const goToNext = () => {
-    const target = firstUnpicked(draft, sheet)
+    const target = firstUnpicked(draft, sheet, timeZone)
     if (target) reveal(target)
   }
 
@@ -139,7 +141,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref, e
   const showErrors = (errors: PlacedErrors) => {
     // Render the messages before moving focus, so the focused field is announced with its error.
     flushSync(() => setPlaced(errors))
-    const target = firstErrorTarget(errors, sheet)
+    const target = firstErrorTarget(errors, sheet, timeZone)
     if (errors.other.length > 0) showNotice(errors.other.join(' '), undefined, !target)
     if (target) reveal(target)
   }
@@ -153,7 +155,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref, e
           router.refresh()
           return
         }
-        const { picks, champion } = donePicks(sheet, sent)
+        const { picks, champion } = donePicks(sheet, sent, timeZone)
         update(() => nextEntryDraft(sent))
         setVisited({})
         setDone({
@@ -226,7 +228,7 @@ export function EntrySheet({ sheet, initial, draftKey, lockLabel, entriesHref, e
     document.getElementById('who-heading')?.focus({ preventScroll: true })
   }
 
-  if (done) return <EntryDone {...done} lockLabel={lockLabel} onAnother={another} entriesHref={entriesHref} />
+  if (done) return <EntryDone {...done} lockAt={lockAt} onAnother={another} entriesHref={entriesHref} />
 
   // A stale-sheet notice goes away once Reload brings a sheet with a new version.
   const shown = notice && (!notice.staleVersion || notice.staleVersion === sheet.version) ? notice : null

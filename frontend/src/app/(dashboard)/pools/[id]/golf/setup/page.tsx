@@ -4,7 +4,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { PoolStatusTag } from '@/components/pools/pool-status-tag'
+import { storedStep } from '@/lib/pools/pool-step'
 import { Loader2, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { WizardProgress } from '@/components/ui/wizard'
@@ -187,19 +188,7 @@ export default function GolfSetupPage() {
           </Link>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold">Tournament Setup</h1>
-            <Badge
-              variant={pool.status === 'completed' ? 'secondary' : pool.status === 'draft' ? 'outline' : 'default'}
-              className={
-                pool.status === 'open' ? 'bg-green-600' :
-                pool.status === 'locked' ? 'bg-blue-600' :
-                pool.status === 'draft' ? 'border-amber-500 text-amber-600' : ''
-              }
-            >
-              {pool.status === 'locked' ? 'In Progress' :
-               pool.status === 'completed' ? 'Completed' :
-               pool.status === 'open' ? 'Accepting Entries' :
-               pool.status === 'draft' ? 'Draft' : pool.status}
-            </Badge>
+            <PoolStatusTag step={storedStep(pool.status)} />
           </div>
         </div>
 

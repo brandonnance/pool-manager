@@ -6,7 +6,8 @@ import { Stamp } from '@/components/brand/stamp'
 import { cn } from '@/lib/utils'
 import { gameLockAt } from '@/lib/desperation/visibility'
 import type { NdGame, NdWeek } from '@/lib/desperation/types'
-import { fmtCountdown, fmtLockCT } from './format'
+import { LocalTime } from '@/components/local-time'
+import { fmtCountdown } from './format'
 
 interface Props {
   week: Pick<NdWeek, 'lock_at'>
@@ -54,7 +55,7 @@ export function LockCountdown({ week, games, className }: Props) {
       <Clock className="size-4 shrink-0" />
       <span>
         {what} in <span className={cn('numeral text-xl', urgent ? 'text-stamp' : 'text-ink')}>{fmtCountdown(remaining)}</span>
-        {isWeekLock && <span className="hidden sm:inline"> · {fmtLockCT(week.lock_at)}</span>}
+        {isWeekLock && <span className="hidden sm:inline"> · <LocalTime at={week.lock_at} as="weekday" /></span>}
       </span>
     </div>
   )

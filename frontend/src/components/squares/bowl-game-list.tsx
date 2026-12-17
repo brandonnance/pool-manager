@@ -8,12 +8,12 @@ import { winnerLines, type WinnerSquare } from '@/lib/squares/game-winners'
 import { getRoundLabel } from '@/lib/squares/round-config'
 import { BOWL_SEASON_EVENT_TYPE } from '@/lib/squares/event-types'
 import {
-  centralToday,
-  formatCentralTime,
   groupGamesByDay,
   orderDaysForViewing,
   type GameDay,
 } from '@/lib/squares/schedule'
+import { useViewerZone } from '@/components/local-time'
+import { dayKey, fmtClockZone } from '@/lib/display-time'
 import { MARKS, MarkSwatch } from './square-cell'
 
 /** A bowl-season game as its row shows it, on the commissioner page and the public page. */
@@ -72,11 +72,12 @@ export function RoundTag({ round }: { round: string }) {
 }
 
 /**
- * One game: kickoff (Central), round, status, the teams and score, the halftime
+ * One game: kickoff (the viewer's time), round, status, the teams and score, the halftime
  * score when the game pays halftime, and the winners its scores have decided.
  */
 export function BowlGameSummary({ game, grid }: { game: BowlListGame; grid: BowlGrid }) {
   const included = isIncluded(game)
+  const timeZone = useViewerZone()
   const isFinal = game.status === 'final'
   const isLive = game.status === 'in_progress'
   const hasScores = game.home_score !== null && game.away_score !== null
@@ -92,7 +93,7 @@ export function BowlGameSummary({ game, grid }: { game: BowlListGame; grid: Bowl
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="text-sm font-semibold tabular-nums text-ink">
-            {game.game_time ? formatCentralTime(game.game_time) : 'Time TBD'}
+            {game.game_time ? fmtClockZone(game.game_time, timeZone) : 'Time TBD'}
           </span>
           <RoundTag round={game.round} />
           {paysHalftime && <span className="text-xs text-ink-muted">Halftime counts too</span>}
@@ -169,7 +170,7 @@ function DaySection<T extends BowlListGame>({
 }
 
 /**
- * Every game, grouped by Central kickoff day: today and later first, finished
+ * Every game, grouped by kickoff day where the viewer is: today and later first, finished
  * days after under "Earlier games". No game is dropped, dated or not.
  */
 export function BowlGameDays<T extends BowlListGame>({
@@ -179,8 +180,9 @@ export function BowlGameDays<T extends BowlListGame>({
   games: T[]
   renderGame: (game: T) => ReactNode
 }) {
-  const [today] = useState(() => centralToday())
-  const { upcoming, earlier } = orderDaysForViewing(groupGamesByDay(games), today)
+  const timeZone = useViewerZone()
+  const [now] = useState(() => new Date().toISOString())
+  const { upcoming, earlier } = orderDaysForViewing(groupGamesByDay(games, timeZone), dayKey(now, timeZone))
 
   return (
     <div className="space-y-5">

@@ -14,7 +14,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getEntrantByToken, getPublicPool } from '@/lib/bowl/server'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
-import { fmtLockLabel } from '@/lib/bowl/format'
+import { LocalTime } from '@/components/local-time'
 import { shareMetadata } from '@/lib/share-metadata'
 import { PublicShell } from '@/components/brand/public-shell'
 import { BRAND_NAME } from '@/components/brand/wordmark'
@@ -55,7 +55,6 @@ export default async function BowlNewEntryPage({ params }: PageProps) {
   if (view.beforeLock) refreshBowlPoolInBackground(view.pool)
   if (view.state !== 'open' || !view.sheet) redirect(`/bowls/${slug}/e/${token}`)
 
-  const lockLabel = fmtLockLabel(view.sheet.lockAt)
   return (
     <PublicShell
       kicker={`Bowl Buster · ${view.seasonYear} season`}
@@ -63,7 +62,7 @@ export default async function BowlNewEntryPage({ params }: PageProps) {
       width="xl"
       subtitle={
         <>
-          Entries close at the first kickoff: <b className="font-semibold text-ink">{lockLabel}</b>. Pick every game to
+          Entries close at the first kickoff: <b className="font-semibold text-ink"><LocalTime at={view.sheet.lockAt} /></b>. Pick every game to
           submit.
         </>
       }
@@ -71,7 +70,7 @@ export default async function BowlNewEntryPage({ params }: PageProps) {
       <EntrySheet
         sheet={view.sheet}
         initial={{ name: view.entrant.name, email: view.entrant.email }}
-        lockLabel={lockLabel}
+        lockAt={view.sheet.lockAt}
         entriesHref={`/bowls/${slug}/e/${token}`}
       />
     </PublicShell>

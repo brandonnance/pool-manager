@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import type { NdWeek, NdGame } from '@/lib/desperation/types'
 import { REGULAR_SEASON_WEEKS } from '@/lib/desperation/schedule'
-import { fmtKickoffLong, fmtLockCT, fmtPeriod } from './format'
+import { LocalTime } from '@/components/local-time'
+import { fmtPeriod } from './format'
 
 interface Props {
   seasonYear: number
@@ -96,7 +97,7 @@ export function NdScheduleCard({ seasonYear, weeks, currentWeek, currentGames, i
             <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
               <span className="font-semibold">Week {currentWeek.week_number}</span>
               <Badge variant="outline" className="capitalize">{currentWeek.status.replace('_', ' ')}</Badge>
-              <span className="text-muted-foreground">Lock: {fmtLockCT(currentWeek.lock_at)}</span>
+              <span className="text-muted-foreground">Lock: <LocalTime at={currentWeek.lock_at} as="weekday" /></span>
               <span className="text-muted-foreground">{currentGames.length} games</span>
             </div>
             <ul className="divide-y rounded-lg border text-sm">
@@ -114,7 +115,7 @@ export function NdScheduleCard({ seasonYear, weeks, currentWeek, currentGames, i
                     ) : g.status === 'in_progress' ? (
                       <span className="text-stamp">{g.away_score}–{g.home_score} · {fmtPeriod(g.period, g.clock)}</span>
                     ) : g.status === 'scheduled' ? (
-                      fmtKickoffLong(g.kickoff_at)
+                      <LocalTime at={g.kickoff_at} />
                     ) : (
                       <span className="uppercase text-xs">{g.status}</span>
                     )}

@@ -3,7 +3,7 @@
  * Matches the look of the golf confirmation email.
  */
 import { emailFooter, siteOrigin } from '@/lib/site'
-import { POOL_TIMEZONE } from './schedule'
+import { SITE_TIMEZONE, fmtMoment } from '@/lib/display-time'
 
 export function entryUrl(slug: string, token: string): string {
   return `${siteOrigin()}/desperation/${slug}/e/${token}`
@@ -19,17 +19,8 @@ function esc(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function fmt(date: string | Date): string {
-  return new Date(date).toLocaleString('en-US', {
-    timeZone: POOL_TIMEZONE,
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  })
-}
+/** An email is read anywhere, so its times are Eastern: "Sat, Dec 12 at 12:00 PM ET". */
+const fmt = (iso: string) => fmtMoment(iso, SITE_TIMEZONE)
 
 function shell(inner: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>

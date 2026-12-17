@@ -28,6 +28,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { LocalTime } from '@/components/local-time'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -261,7 +262,7 @@ export default async function PoolMembersPage({ params }: PageProps) {
                     </div>
                     <span className="text-xs text-muted-foreground">
                       {membership.created_at
-                        ? new Date(membership.created_at).toLocaleDateString()
+                        ? <LocalTime at={membership.created_at} as="date" />
                         : '-'}
                     </span>
                   </div>
@@ -312,7 +313,7 @@ export default async function PoolMembersPage({ params }: PageProps) {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                         {membership.created_at
-                          ? new Date(membership.created_at).toLocaleDateString()
+                          ? <LocalTime at={membership.created_at} as="date" />
                           : '-'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
@@ -382,9 +383,9 @@ export default async function PoolMembersPage({ params }: PageProps) {
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       <span>
                         Joined {membership.approved_at
-                          ? new Date(membership.approved_at).toLocaleDateString()
+                          ? <LocalTime at={membership.approved_at} as="date" />
                           : membership.created_at
-                          ? new Date(membership.created_at).toLocaleDateString()
+                          ? <LocalTime at={membership.created_at} as="date" />
                           : '-'}
                       </span>
                       {approverProfile?.display_name && (
@@ -458,9 +459,9 @@ export default async function PoolMembersPage({ params }: PageProps) {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                           {membership.approved_at
-                            ? new Date(membership.approved_at).toLocaleDateString()
+                            ? <LocalTime at={membership.approved_at} as="date" />
                             : membership.created_at
-                            ? new Date(membership.created_at).toLocaleDateString()
+                            ? <LocalTime at={membership.created_at} as="date" />
                             : '-'}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
@@ -527,7 +528,7 @@ export default async function PoolMembersPage({ params }: PageProps) {
                       </div>
                       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         <span>Uses: {link.uses ?? 0}{link.max_uses ? ` / ${link.max_uses}` : ''}</span>
-                        <span>Expires: {link.expires_at ? new Date(link.expires_at).toLocaleDateString() : 'Never'}</span>
+                        <span>Expires: {link.expires_at ? <LocalTime at={link.expires_at} as="date" /> : 'Never'}</span>
                       </div>
                       <div className="flex gap-2 pt-2 border-t">
                         {isActive && (
@@ -582,7 +583,7 @@ export default async function PoolMembersPage({ params }: PageProps) {
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                             {link.expires_at
-                              ? new Date(link.expires_at).toLocaleDateString()
+                              ? <LocalTime at={link.expires_at} as="date" />
                               : 'Never'}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap">

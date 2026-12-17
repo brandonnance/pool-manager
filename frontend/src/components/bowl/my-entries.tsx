@@ -18,7 +18,7 @@ const sheetClass = 'rounded-md border border-rule bg-paper p-4 shadow-sheet sm:p
 
 /** The entrant's own entries, oldest first, each on its own sheet. */
 export function MyEntries({
-  entries, slug, token, version, lockLabel, beforeLock, allowEdits, standings,
+  entries, slug, token, version, lockAt, beforeLock, allowEdits, standings,
 }: {
   entries: Entry[]
   slug: string
@@ -26,7 +26,7 @@ export function MyEntries({
   /** The sheet's version (`sheet?.version ?? ''`), sent with a re-pick. */
   version: string
   /** The lock as a label, `''` when there is no sheet. */
-  lockLabel: string
+  lockAt: string
   beforeLock: boolean
   /** With beforeLock: each entry gets an Edit picks button. */
   allowEdits: boolean
@@ -38,7 +38,7 @@ export function MyEntries({
   }
   return (
     <div className="space-y-6">
-      {entries.map(e => <SavedEntry key={e.id} entry={e} slug={slug} token={token} version={version} lockLabel={lockLabel} beforeLock={beforeLock} allowEdits={allowEdits} standing={standings?.[e.id]} />)}
+      {entries.map(e => <SavedEntry key={e.id} entry={e} slug={slug} token={token} version={version} lockAt={lockAt} beforeLock={beforeLock} allowEdits={allowEdits} standing={standings?.[e.id]} />)}
     </div>
   )
 }
@@ -49,9 +49,9 @@ export function MyEntries({
  * from a state that starts closed, so the server and first render agree at every width.
  */
 function SavedEntry({
-  entry, slug, token, version, lockLabel, beforeLock, allowEdits, standing,
+  entry, slug, token, version, lockAt, beforeLock, allowEdits, standing,
 }: {
-  entry: Entry; slug: string; token: string; version: string; lockLabel: string; beforeLock: boolean; allowEdits: boolean; standing?: EntryStanding
+  entry: Entry; slug: string; token: string; version: string; lockAt: string; beforeLock: boolean; allowEdits: boolean; standing?: EntryStanding
 }) {
   const [open, setOpen] = useState(false)
   const headingId = `entry-${entry.id}`
@@ -74,7 +74,7 @@ function SavedEntry({
       {beforeLock && entry.needsPick.length > 0 && (
         <RepickForm
           slug={slug} token={token} entryId={entry.id} version={version}
-          games={entry.needsPick} lockLabel={lockLabel}
+          games={entry.needsPick} lockAt={lockAt}
         />
       )}
 

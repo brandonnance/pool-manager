@@ -28,6 +28,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { LocalTime } from '@/components/local-time'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -173,7 +174,7 @@ export default async function OrgMembersPage({ params }: PageProps) {
                       </div>
                       <span className="text-xs text-muted-foreground">
                         {membership.created_at
-                          ? new Date(membership.created_at).toLocaleDateString()
+                          ? <LocalTime at={membership.created_at} as="date" />
                           : '-'}
                       </span>
                     </div>
@@ -226,7 +227,7 @@ export default async function OrgMembersPage({ params }: PageProps) {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                           {membership.created_at
-                            ? new Date(membership.created_at).toLocaleDateString()
+                            ? <LocalTime at={membership.created_at} as="date" />
                             : '-'}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
@@ -277,7 +278,7 @@ export default async function OrgMembersPage({ params }: PageProps) {
                       </div>
                       <span className="text-xs text-muted-foreground">
                         {membership.created_at
-                          ? new Date(membership.created_at).toLocaleDateString()
+                          ? <LocalTime at={membership.created_at} as="date" />
                           : '-'}
                       </span>
                     </div>
@@ -326,7 +327,7 @@ export default async function OrgMembersPage({ params }: PageProps) {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-ink-muted">
                           {membership.created_at
-                            ? new Date(membership.created_at).toLocaleDateString()
+                            ? <LocalTime at={membership.created_at} as="date" />
                             : '-'}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">

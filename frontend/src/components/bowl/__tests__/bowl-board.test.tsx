@@ -245,7 +245,7 @@ describe('BowlBoard', () => {
     expect(cellsOf('Delta')).toHaveLength(6)
 
     await user.click(peachCard)
-    expect(screen.getByRole('region', { name: 'Peach Bowl' })).toHaveTextContent('Kicks off Sun 7:00 PM Central')
+    expect(screen.getByRole('region', { name: 'Peach Bowl' })).toHaveTextContent('Kicks off Sun 7:00 PM CT')
     expect(screen.getByRole('region', { name: 'Peach Bowl' })).toHaveTextContent('8 entries have ZAG · 9 entries have XAV')
     await user.click(all)
     expect(all).toHaveAttribute('aria-pressed', 'true')
@@ -397,7 +397,7 @@ describe('BowlBoard', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
     expect(screen.queryByText(/Scores last updated/)).not.toBeInTheDocument()
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
-    expect(screen.getByText('Scores last updated 3:54 PM Central.')).toBeInTheDocument()
+    expect(screen.getByText('Scores last updated 3:54 PM CT.')).toBeInTheDocument()
     // The last board stays up.
     expect(bodyRows()).toHaveLength(25)
   })
@@ -406,7 +406,7 @@ describe('BowlBoard', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     renderBoard(makeBoard({ syncedAt: OLD }))
-    expect(screen.getByText('Scores last updated 3:50 PM Central.')).toBeInTheDocument()
+    expect(screen.getByText('Scores last updated 3:50 PM CT.')).toBeInTheDocument()
 
     cleanup()
     renderBoard(makeBoard({ syncedAt: FRESH }))

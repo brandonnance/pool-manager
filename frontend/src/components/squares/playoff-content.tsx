@@ -302,13 +302,8 @@ export function PlayoffContent({
     setSquares(initialSquares)
   }, [initialSquares])
 
-  // Game completion stats (for pool-settings complete button). A game the
-  // commissioner left out never holds up completing the pool.
-  const {
-    total: totalGamesCount,
-    final: finalGamesCount,
-    allFinal: allGamesFinal,
-  } = gameCounts(games)
+  // A game the commissioner left out is not one of the pool's games
+  const { total: totalGamesCount } = gameCounts(games)
 
   // Dialog states
   const [assignDialogOpen, setAssignDialogOpen] = useState(false)
@@ -599,7 +594,6 @@ export function PlayoffContent({
           {isCommissioner && (
             <PoolSettings
               sqPoolId={sqPoolId}
-              poolId={poolId}
               publicSlug={publicSlug}
               numbersLocked={numbersLocked}
               reverseScoring={reverseScoring}
@@ -610,8 +604,6 @@ export function PlayoffContent({
               poolStatus={poolStatus}
               onBulkAssignClick={() => setBulkDialogOpen(true)}
               isSuperAdmin={isSuperAdmin}
-              allGamesFinal={allGamesFinal}
-              finalGamesCount={finalGamesCount}
               totalGamesCount={totalGamesCount}
               anyGameStarted={games.some((g) => g.status === 'in_progress' || g.status === 'final')}
             />

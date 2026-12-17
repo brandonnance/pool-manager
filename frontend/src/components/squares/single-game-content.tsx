@@ -20,7 +20,6 @@ import type { SqGame, SqWinner, ScoreChange } from './single-game/types'
 
 interface SingleGameContentProps {
   sqPoolId: string
-  poolId: string
   publicSlug: string | null
   numbersLocked: boolean
   reverseScoring: boolean
@@ -39,7 +38,6 @@ interface SingleGameContentProps {
 
 export function SingleGameContent({
   sqPoolId,
-  poolId,
   publicSlug,
   numbersLocked,
   reverseScoring,
@@ -441,10 +439,6 @@ export function SingleGameContent({
   const homeTeamLabel = firstGame?.home_team ?? 'Home'
   const awayTeamLabel = firstGame?.away_team ?? 'Away'
 
-  // Game completion stats (for pool-settings complete button)
-  const totalGamesCount = games.length
-  const finalGamesCount = games.filter((g) => g.status === 'final').length
-  const allGamesFinal = totalGamesCount > 0 && finalGamesCount === totalGamesCount
   const isCompleted = poolStatus === 'completed'
 
   // Both score_change and quarter modes use the same color scheme now
@@ -614,7 +608,6 @@ export function SingleGameContent({
           {isCommissioner && (
             <PoolSettings
               sqPoolId={sqPoolId}
-              poolId={poolId}
               publicSlug={publicSlug}
               numbersLocked={numbersLocked}
               reverseScoring={reverseScoring}
@@ -623,9 +616,7 @@ export function SingleGameContent({
               poolStatus={poolStatus}
               onBulkAssignClick={() => setBulkDialogOpen(true)}
               isSuperAdmin={isSuperAdmin}
-              allGamesFinal={allGamesFinal}
-              finalGamesCount={finalGamesCount}
-              totalGamesCount={totalGamesCount}
+              totalGamesCount={games.length}
               anyGameStarted={games.some((g) => g.status === 'in_progress' || g.status === 'final') || winners.length > 0}
             />
           )}

@@ -6,6 +6,10 @@ import {
 } from '../board-view'
 import { eliminatedTeams, standings, type ScoreEntry, type Standing } from '../scoring'
 
+// The viewer's zone in these tests
+const CT = 'America/Chicago'
+
+
 const team = (id: string) => ({ id, abbr: id, name: `Team ${id}`, rank: null, logo: null })
 let n = 0
 function bg(over: Partial<BoardGame> = {}): BoardGame {
@@ -251,18 +255,18 @@ describe('matchEntries', () => {
 
 describe('gameStatusText', () => {
   it('void and final', () => {
-    expect(gameStatusText(bg({ voided: true }))).toBe('Void')
-    expect(gameStatusText(bg({ status: 'final' }))).toBe('Final')
+    expect(gameStatusText(bg({ voided: true }), CT)).toBe('Void')
+    expect(gameStatusText(bg({ status: 'final' }), CT)).toBe('Final')
   })
   it('live quarter, overtime and half', () => {
-    expect(gameStatusText(bg({ status: 'in_progress', period: 3, clock: '4:12' }))).toBe('Q3 4:12')
-    expect(gameStatusText(bg({ status: 'in_progress', period: 5, clock: '0:45' }))).toBe('OT 0:45')
-    expect(gameStatusText(bg({ status: 'in_progress', period: 2, clock: '0:00' }))).toBe('Half')
+    expect(gameStatusText(bg({ status: 'in_progress', period: 3, clock: '4:12' }), CT)).toBe('Q3 4:12')
+    expect(gameStatusText(bg({ status: 'in_progress', period: 5, clock: '0:45' }), CT)).toBe('OT 0:45')
+    expect(gameStatusText(bg({ status: 'in_progress', period: 2, clock: '0:00' }), CT)).toBe('Half')
   })
-  it('scheduled in Central, or TBD', () => {
-    expect(gameStatusText(bg({ kickoffAt: '2026-12-19T20:30:00Z' }))).toBe('Sat 2:30 PM')
-    expect(gameStatusText(bg({ kickoffTbd: true }))).toBe('Time TBD')
-    expect(gameStatusText(bg({ kickoffAt: null }))).toBe('Time TBD')
+  it("scheduled in the viewer's zone, or TBD", () => {
+    expect(gameStatusText(bg({ kickoffAt: '2026-12-19T20:30:00Z' }), CT)).toBe('Sat 2:30 PM')
+    expect(gameStatusText(bg({ kickoffTbd: true }), CT)).toBe('Time TBD')
+    expect(gameStatusText(bg({ kickoffAt: null }), CT)).toBe('Time TBD')
   })
 })
 

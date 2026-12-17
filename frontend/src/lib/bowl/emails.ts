@@ -4,10 +4,9 @@
  * the two emails look alike without touching that file.
  */
 import { emailFooter, siteOrigin } from '@/lib/site'
-import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
+import { SITE_TIMEZONE, fmtMoment } from '@/lib/display-time'
 import { SLOTS, firstRoundLabel, placeholderSlotLabel, type Seeds } from './bracket'
 import { missingPicks, type Sheet, type SheetGame } from './entry-rules'
-import { fmtLockLabel } from './format'
 
 export function bowlEntryUrl(slug: string, token: string): string {
   return `${siteOrigin()}/bowls/${slug}/e/${token}`
@@ -33,17 +32,8 @@ function esc(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function fmt(date: string | Date): string {
-  return new Date(date).toLocaleString('en-US', {
-    timeZone: POOL_TIMEZONE,
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  })
-}
+/** An email is read anywhere, so its times are Eastern: "Sat, Dec 12 at 12:00 PM ET". */
+const fmt = (iso: string) => fmtMoment(iso, SITE_TIMEZONE)
 
 function shell(inner: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
@@ -170,7 +160,7 @@ export function repickNoticeEmail(input: RepickNoticeInput, url: string): { subj
       </p>
       ${list}
       <p style="font-size: 15px; line-height: 1.5; margin: 20px 0 20px 0;">
-        Picks lock ${esc(fmtLockLabel(input.lockAt))}.
+        Picks lock ${fmt(input.lockAt)}.
       </p>
       ${button(url, 'Make my picks')}
       <p style="color: #56605a; font-size: 13px; line-height: 1.5; margin: 24px 0 0 0;">

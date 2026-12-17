@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { LocalTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -69,7 +70,7 @@ function CommissionerToolsCard({ mmPoolId, poolId, poolStatus, publicSlug, allGa
   const [isCompleting, setIsCompleting] = useState(false)
 
   const handleComplete = async () => {
-    if (!confirm('Are you sure you want to complete this pool? This will finalize standings and no more scores can be entered.')) {
+    if (!confirm('Finish the pool? The standings are final and no more scores can be entered. This cannot be undone.')) {
       return
     }
 
@@ -295,7 +296,7 @@ function CommissionerToolsCard({ mmPoolId, poolId, poolStatus, publicSlug, allGa
           )}
         </div>
 
-        {/* Complete Pool */}
+        {/* Finish the pool: also on the status strip of the pool's own page */}
         {poolStatus !== 'completed' && (
           <div className="pt-4 border-t">
             {allGamesFinal ? (
@@ -305,13 +306,13 @@ function CommissionerToolsCard({ mmPoolId, poolId, poolStatus, publicSlug, allGa
                 className="w-full"
               >
                 <CheckCircle2 className="size-4 mr-1.5" />
-                {isCompleting ? 'Completing...' : 'Complete Pool'}
+                {isCompleting ? 'Finishing...' : 'Finish the pool'}
               </Button>
             ) : (
               <div className="text-sm text-muted-foreground bg-muted rounded-md p-3">
                 <p className="font-medium">Tournament in progress</p>
                 <p className="text-xs mt-1">
-                  {finalGamesCount} of {totalGamesCount} games final. Complete Pool will be available when all games are final.
+                  {finalGamesCount} of {totalGamesCount} games final. You can finish the pool once all of them are.
                 </p>
               </div>
             )}
@@ -322,7 +323,7 @@ function CommissionerToolsCard({ mmPoolId, poolId, poolStatus, publicSlug, allGa
           <div className="pt-4 border-t">
             <div className="flex items-center gap-2 text-sm bg-amber-50 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200 rounded-md p-3 border border-amber-200 dark:border-amber-900">
               <Trophy className="size-4" />
-              <span className="font-medium">Pool Complete</span>
+              <span className="font-medium">Finished</span>
             </div>
           </div>
         )}
@@ -431,7 +432,7 @@ export function MarchMadnessContent({
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {drawDone
-                    ? `Completed${mmPool.draw_completed_at ? ` ${new Date(mmPool.draw_completed_at).toLocaleDateString()}` : ''}`
+                    ? <>Completed {mmPool.draw_completed_at && <LocalTime at={mmPool.draw_completed_at} as="date" />}</>
                     : teamsReady
                       ? 'Assign teams to entries randomly'
                       : 'Assign bracket positions (region + seed) before teams are announced'}

@@ -24,7 +24,7 @@ const bracket: SlotPicks = {
   QFA: s[1].id, QFB: s[2].id, QFC: s[3].id, QFD: s[4].id,
   SFA: s[1].id, SFB: s[2].id, F: s[1].id,
 }
-const listed = labelPicks(sheet, { bowlPicks: Object.fromEntries(sheet.bowls.map(g => [g.id, g.away!.id])), bracket })
+const listed = labelPicks(sheet, { bowlPicks: Object.fromEntries(sheet.bowls.map(g => [g.id, g.away!.id])), bracket }, 'America/New_York')
 const TOTAL = sheet.bowls.length + 11
 
 const entry = (id: string, entryName: string): EntrantView['entries'][number] => ({
@@ -32,7 +32,7 @@ const entry = (id: string, entryName: string): EntrantView['entries'][number] =>
   saved: { bowlPicks: {}, bracket: {} }, needsPick: [],
 })
 const entries = [entry('ey-1', 'Pat One'), entry('ey-2', 'Pat Two')]
-const base = { slug: sheet.slug, token: 'tok-secret', version: sheet.version, lockLabel: 'Sat, Dec 12 at 11:00 AM Central', beforeLock: true, allowEdits: false }
+const base = { slug: sheet.slug, token: 'tok-secret', version: sheet.version, lockAt: '2026-12-12T17:00:00Z', beforeLock: true, allowEdits: false }
 
 describe('MyEntries: Edit picks', () => {
   const edit = (props: Partial<typeof base>) => {
@@ -139,7 +139,7 @@ describe('MyEntries: a game the entry owes', () => {
     render(<MyEntries {...base} entries={owing()} />)
     const one = screen.getByRole('article', { name: 'Pat One' })
     expect(within(one).getByText('Needs a pick')).toBeInTheDocument()
-    expect(within(one).getByText('This entry has no pick for 1 game. Pick before Sat, Dec 12 at 11:00 AM Central.')).toBeInTheDocument()
+    expect(within(one).getByText(/^This entry has no pick for 1 game/)).toHaveTextContent('This entry has no pick for 1 game. Pick before Sat, Dec 12 at 11:00 AM CT.')
     expect(within(one).getByRole('button', { name: new RegExp(g1.away!.name) })).toBeInTheDocument()
     expect(within(one).getByRole('button', { name: new RegExp(g1.home!.name) })).toBeInTheDocument()
     const two = screen.getByRole('article', { name: 'Pat Two' })

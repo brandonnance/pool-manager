@@ -69,10 +69,10 @@ describe('OrgPoolCard', () => {
     expect(screen.getByText('2 members')).toBeInTheDocument()
   })
 
-  it('shows the state it is given instead of the generic status', () => {
-    render(<OrgPoolCard pool={pool({ status: 'open' })} orgId="o1" userId={ME} isOrgAdmin={false} tag={{ status: 'locked', label: 'Locked' }} />)
+  it('shows the step it is given instead of the stored status', () => {
+    render(<OrgPoolCard pool={pool({ status: 'open' })} orgId="o1" userId={ME} isOrgAdmin={false} step="playing" />)
 
-    expect(screen.getByText('Locked')).toBeInTheDocument()
+    expect(screen.getByText('In progress')).toBeInTheDocument()
     expect(screen.queryByText('Accepting entries')).not.toBeInTheDocument()
   })
 })

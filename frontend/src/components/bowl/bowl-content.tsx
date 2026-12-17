@@ -16,16 +16,10 @@ interface Props {
 export function BowlContent({ data, poolName }: Props) {
   return (
     <section className="space-y-6" aria-label={`${poolName} commissioner tools`}>
-      {/* Settings and Entries first: the public link, the open/close switch and the people are what
+      {/* Settings and Entries first: the public link and the people are what
           a commissioner reaches for day to day, and on a phone the schedule below them is some forty
           games long. Schedule and seeds are setup, done once. */}
-      <BowlSettingsCard
-        bowlPool={data.bowlPool}
-        games={data.games}
-        poolStatus={data.poolStatus}
-        entryCount={data.entryCount}
-        finish={data.finish}
-      />
+      <BowlSettingsCard bowlPool={data.bowlPool} poolStatus={data.poolStatus} />
       <BowlEntrantsCard
         bowlPoolId={data.bowlPool.id}
         entryCount={data.entryCount}

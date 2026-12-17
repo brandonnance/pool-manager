@@ -133,11 +133,11 @@ export function placeErrors(
 }
 
 /** The first placed error in page order: name, email, entry name, the bowls, the bracket, the tiebreaker. */
-export function firstErrorTarget(errors: PlacedErrors, sheet: Pick<Sheet, 'bowls'>): SheetTarget | null {
+export function firstErrorTarget(errors: PlacedErrors, sheet: Pick<Sheet, 'bowls'>, timeZone: string): SheetTarget | null {
   for (const field of ['name', 'email', 'entryName'] as const) {
     if (errors.fields[field]) return { kind: 'field', field }
   }
-  for (const day of bowlDays(sheet.bowls)) {
+  for (const day of bowlDays(sheet.bowls, timeZone)) {
     for (const g of day.games) if (errors.games[g.id]) return { kind: 'bowl', gameId: g.id }
   }
   const slot = PLAYOFF_ORDER.find(s => errors.slots[s])
@@ -183,9 +183,10 @@ export interface LabelledPick extends DonePick { round: Round }
 export function labelPicks(
   sheet: Pick<Sheet, 'bowls' | 'playoff' | 'seeds'>,
   draft: Pick<Draft, 'bowlPicks' | 'bracket'>,
+  timeZone: string,
 ): { picks: LabelledPick[]; champion: string } {
   const picks: LabelledPick[] = []
-  for (const day of bowlDays(sheet.bowls)) {
+  for (const day of bowlDays(sheet.bowls, timeZone)) {
     for (const g of day.games) {
       const id = draft.bowlPicks[g.id]
       const team = [g.away, g.home].find(t => t && t.id === id)
@@ -196,7 +197,7 @@ export function labelPicks(
   for (const slot of PLAYOFF_ORDER) {
     const id = draft.bracket[slot]
     const team = id ? seedTeam.get(id) : undefined
-    if (team) picks.push({ game: firstRoundLabel(slot) ?? slotLabel(slot, sheet.playoff.find(g => g.slot === slot)), team, round: roundOf(slot) })
+    if (team) picks.push({ game: firstRoundLabel(slot) ?? slotLabel(slot, sheet.playoff.find(g => g.slot === slot), timeZone), team, round: roundOf(slot) })
   }
   return { picks, champion: championOf(sheet.seeds, draft.bracket)?.name ?? '' }
 }
@@ -205,8 +206,9 @@ export function labelPicks(
 export function donePicks(
   sheet: Pick<Sheet, 'bowls' | 'playoff' | 'seeds'>,
   draft: Pick<Draft, 'bowlPicks' | 'bracket'>,
+  timeZone: string,
 ): { picks: DonePick[]; champion: string } {
-  const { picks, champion } = labelPicks(sheet, draft)
+  const { picks, champion } = labelPicks(sheet, draft, timeZone)
   return { picks: picks.map(({ game, team }) => ({ game, team })), champion }
 }
 

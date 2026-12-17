@@ -35,17 +35,23 @@ export interface FinishInput {
   scores: Array<{ entry_id: string; week_number: number; points: number; finalized: boolean }>
 }
 
+const isFinal = (weeks: FinishInput['weeks'], n: number) => weeks.find((w) => w.week_number === n)?.status === 'final'
+
+/** Every week that counts is final, the playoff included: the commissioner can finish the pool. */
+export function seasonOver({ seasonWeek, playoffWeek, weeks }: Pick<FinishInput, 'seasonWeek' | 'playoffWeek' | 'weeks'>): boolean {
+  return isFinal(weeks, seasonWeek) && isFinal(weeks, playoffWeek)
+}
+
 /** Null until the season's last week is final: before that nobody has won or qualified. */
 export function seasonFinish({ seasonWeek, playoffWeek, weeks, entryIds, scores }: FinishInput): SeasonFinish | null {
-  const isFinal = (n: number) => weeks.find((w) => w.week_number === n)?.status === 'final'
-  if (!isFinal(seasonWeek)) return null
+  if (!isFinal(weeks, seasonWeek)) return null
 
   const totals = sumSeasonPoints(scores, seasonWeek)
   const season = rankByPoints(entryIds.map((id) => ({ entryId: id, points: totals.get(id) ?? 0 })))
   const playoffIds = season.filter((r) => r.rank <= PLAYOFF_PLACES).map((r) => r.entryId)
 
   let result: SeasonFinish['result'] = null
-  if (isFinal(playoffWeek)) {
+  if (seasonOver({ seasonWeek, playoffWeek, weeks })) {
     const points = new Map(
       scores.filter((s) => s.week_number === playoffWeek && s.finalized).map((s) => [s.entry_id, s.points])
     )

@@ -10,19 +10,18 @@ import type { Database } from '@/types/database'
  * the pool status in sync with tournament state without a separate cron job.
  */
 
+/**
+ * What `pools.status` should be. The clock opens and locks a golf pool, but only the commissioner
+ * finishes it: the first round 4 score marks the tournament completed while people are still playing.
+ */
 export function computeGolfPoolStatus(
-  publicEntriesEnabled: boolean,
-  picksLockAt: string | null,
-  tournamentStatus: string | null,
-  tournamentId: string | null
+  pool: { stored: string; tournamentId: string | null; entriesEnabled: boolean; picksLockAt: string | null },
+  now: Date = new Date()
 ): 'draft' | 'open' | 'locked' | 'completed' {
-  if (!tournamentId) return 'draft'
-  if (tournamentStatus === 'completed') return 'completed'
-  const now = new Date()
-  const lockTime = picksLockAt ? new Date(picksLockAt) : null
-  if (lockTime && now >= lockTime) return 'locked'
-  if (publicEntriesEnabled) return 'open'
-  return 'draft'
+  if (pool.stored === 'completed') return 'completed'
+  if (!pool.tournamentId) return 'draft'
+  if (pool.picksLockAt && now >= new Date(pool.picksLockAt)) return 'locked'
+  return pool.entriesEnabled ? 'open' : 'draft'
 }
 
 export async function getGolfData(
@@ -62,12 +61,12 @@ export async function getGolfData(
   }
 
   // Lazy status sync: compute what the status should be
-  const computedStatus = computeGolfPoolStatus(
-    gpPool.public_entries_enabled ?? false,
-    gpPool.picks_lock_at,
-    gpTournamentData?.status as 'upcoming' | 'in_progress' | 'completed' | null,
-    gpPool.tournament_id
-  )
+  const computedStatus = computeGolfPoolStatus({
+    stored: currentPoolStatus,
+    tournamentId: gpPool.tournament_id,
+    entriesEnabled: gpPool.public_entries_enabled ?? false,
+    picksLockAt: gpPool.picks_lock_at,
+  })
 
   let statusUpdated = false
   if (computedStatus !== currentPoolStatus) {

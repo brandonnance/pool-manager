@@ -12,7 +12,7 @@ import { DeletePoolButton } from '@/components/pools/delete-pool-button'
 import { ArchivePoolButton } from '@/components/pools/archive-pool-button'
 import { canArchive, isArchived } from '@/lib/pools/archive'
 import { checkPoolCommissioner } from '@/lib/permissions'
-import type { PoolTag } from '@/lib/pools/status-tags'
+import { storedStep, type PoolStep } from '@/lib/pools/pool-step'
 
 export interface OrgPoolCardPool {
   id: string
@@ -29,8 +29,8 @@ interface OrgPoolCardProps {
   orgId: string
   userId: string
   isOrgAdmin: boolean
-  /** What the status tag says (`loadPoolTags`); the pool's stored status when left out */
-  tag?: PoolTag
+  /** Which step the pool is in (`loadPoolSteps`); from its stored status when left out */
+  step?: PoolStep
 }
 
 const POOL_TYPE_LABELS: Record<string, string> = {
@@ -41,7 +41,7 @@ const POOL_TYPE_LABELS: Record<string, string> = {
   bowl_buster: 'Bowl Buster',
 }
 
-export function OrgPoolCard({ pool, orgId, userId, isOrgAdmin, tag }: OrgPoolCardProps) {
+export function OrgPoolCard({ pool, orgId, userId, isOrgAdmin, step }: OrgPoolCardProps) {
   const myMembership = pool.pool_memberships?.find((pm) => pm.user_id === userId)
   const poolMemberCount = pool.pool_memberships?.filter((pm) => pm.status === 'approved').length ?? 0
   const pendingCount = pool.pool_memberships?.filter((pm) => pm.status === 'pending').length ?? 0
@@ -124,7 +124,7 @@ export function OrgPoolCard({ pool, orgId, userId, isOrgAdmin, tag }: OrgPoolCar
               {archived && (
                 <Badge variant="outline" className="border-field text-ink-muted">Archived</Badge>
               )}
-              <PoolStatusTag {...(tag ?? { status: pool.status })} />
+              <PoolStatusTag step={step ?? storedStep(pool.status)} />
             </div>
           </div>
         </CardContent>

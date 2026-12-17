@@ -36,6 +36,7 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { LocalTime } from '@/components/local-time'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -219,7 +220,7 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
                     <div className="break-words font-medium">{entry.display_name || 'Unknown'}</div>
                     <div className="break-all text-sm text-muted-foreground">{entry.email || '—'}</div>
                     <div className="text-xs text-muted-foreground">
-                      Requested {new Date(entry.created_at).toLocaleDateString()}
+                      Requested <LocalTime at={entry.created_at} as="date" />
                     </div>
                   </div>
                   <EntryRequestActions entryId={entry.id} entryName={entry.display_name || 'this entry'} />
@@ -244,7 +245,7 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
                         {entry.email || '—'}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {new Date(entry.created_at).toLocaleDateString()}
+                        <LocalTime at={entry.created_at} as="date" />
                       </TableCell>
                       <TableCell>
                         <EntryRequestActions
@@ -277,7 +278,7 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
           {mmPool.draw_completed && mmPool.teams_linked ? (
             <div>
               <p className="text-muted-foreground mb-2">
-                Draw completed on {new Date(mmPool.draw_completed_at!).toLocaleDateString()}
+                Draw completed on <LocalTime at={mmPool.draw_completed_at!} as="date" />
               </p>
               <p className="text-sm text-muted-foreground">
                 All 64 teams have been randomly assigned to entries.
@@ -286,7 +287,7 @@ export default async function MarchMadnessEntriesPage({ params }: PageProps) {
           ) : mmPool.draw_completed && !mmPool.teams_linked ? (
             <div>
               <p className="text-muted-foreground mb-2">
-                Position draw completed on {new Date(mmPool.draw_completed_at!).toLocaleDateString()}
+                Position draw completed on <LocalTime at={mmPool.draw_completed_at!} as="date" />
               </p>
               <p className="text-sm text-muted-foreground">
                 Bracket positions assigned. Load 64 teams and link them to complete setup.

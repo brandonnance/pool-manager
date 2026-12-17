@@ -13,7 +13,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { SlotMatchDialog, fmtCT, fmtDayCT } from './slot-match-dialog'
+import { LocalTime, useViewerZone } from '@/components/local-time'
+import { SlotMatchDialog, kickoffText } from './slot-match-dialog'
 import { canUnmatch } from '@/lib/bowl/slot-match'
 import { includeChange } from '@/lib/bowl/settings'
 import { SLOTS, placeholderSlotLabel, type Slot, type TeamSnap } from '@/lib/bowl/bracket'
@@ -30,11 +31,11 @@ const LOCK_REASON_ID = 'bowl-games-lock-reason'
 
 const teamLabel = (j: BowlGameRow['home_team']) => asTeam(j)?.name ?? 'TBD'
 
-/** Kickoff in Central time, or what we know of it. Shared by the table and the phone list. */
+/** Kickoff in the viewer's time, or what we know of it. Shared by the table and the phone list. */
 function Kickoff({ game }: { game: BowlGameRow }) {
+  const timeZone = useViewerZone()
   if (!game.kickoff_at) return <span className="text-ink-muted">Time TBD</span>
-  if (game.kickoff_tbd) return <>{fmtDayCT(game.kickoff_at)} <span className="text-ink-muted">time TBD</span></>
-  return <>{fmtCT(game.kickoff_at)}</>
+  return <>{kickoffText(game.kickoff_at, game.kickoff_tbd, timeZone)}</>
 }
 
 function PendingChange() {
@@ -381,11 +382,11 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
         <div className="space-y-1 text-sm">
           <p>
             {bowlPool.lock_at
-              ? <>Entries lock <span className="font-semibold">{fmtCT(bowlPool.lock_at)}</span>{!bowlPool.lock_at_override && ' (first included kickoff)'}.</>
+              ? <>Entries lock <span className="font-semibold"><LocalTime at={bowlPool.lock_at} /></span>{!bowlPool.lock_at_override && ' (first included kickoff)'}.</>
               : <span className="text-ink-muted">Entries lock at the first included kickoff once the schedule is synced.</span>}
           </p>
           <p className="text-ink-muted">
-            {bowlPool.last_synced_at ? `Last synced ${fmtCT(bowlPool.last_synced_at)}.` : 'Not synced yet.'}
+            {bowlPool.last_synced_at ? <>Last synced <LocalTime at={bowlPool.last_synced_at} />.</> : 'Not synced yet.'}
           </p>
           {bowlPool.last_sync_error && (
             <p className="font-semibold text-stamp" role="alert">{bowlPool.last_sync_error}</p>

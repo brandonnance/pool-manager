@@ -28,6 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { LocalTime } from '@/components/local-time'
 import { cn } from '@/lib/utils'
 import type { NdDashboardEntry } from '@/lib/data/desperation'
 
@@ -47,10 +48,6 @@ function statusOf(e: NdDashboardEntry): EntryStatus {
   if (e.last_seen_at) return 'opened'
   if (e.invite_sent_at) return 'never_opened'
   return 'not_sent'
-}
-
-function fmtDay(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
 function nameOf(e: NdDashboardEntry): string {
@@ -207,7 +204,7 @@ export function NdEntriesCard({ ndPoolId, publicSlug, entries, seasonTotals }: P
     if (status === 'never_opened') {
       return (
         <span className="text-amber-700">
-          Never opened{e.invite_sent_at && <span className="text-muted-foreground"> · sent {fmtDay(e.invite_sent_at)}</span>}
+          Never opened{e.invite_sent_at && <span className="text-muted-foreground"> · sent <LocalTime at={e.invite_sent_at} as="day" /></span>}
         </span>
       )
     }

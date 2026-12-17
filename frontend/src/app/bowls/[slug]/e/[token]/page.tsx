@@ -18,7 +18,7 @@ import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
 import { entryStandings, loadBoard, type EntryStanding } from '@/lib/bowl/board'
 import { poolOver } from '@/lib/bowl/scoring'
-import { fmtLockLabel } from '@/lib/bowl/format'
+import { LocalTime } from '@/components/local-time'
 import { shareMetadata } from '@/lib/share-metadata'
 import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
 import { Stamp } from '@/components/brand/stamp'
@@ -101,7 +101,7 @@ export default async function BowlEntrantPage({ params }: PageProps) {
         {state === 'open' && sheet ? (
           <>
             <p className="mt-2 text-ink-muted">
-              Entries close <b className="font-semibold text-ink">{fmtLockLabel(sheet.lockAt)}</b>.
+              Entries close <b className="font-semibold text-ink"><LocalTime at={sheet.lockAt} /></b>.
             </p>
             <Button asChild className="mt-4">
               <Link href={`/bowls/${slug}/e/${token}/new`}>Add another entry</Link>
@@ -128,7 +128,7 @@ export default async function BowlEntrantPage({ params }: PageProps) {
 
       <MyEntries
         entries={entries} slug={slug} token={token}
-        version={sheet?.version ?? ''} lockLabel={sheet ? fmtLockLabel(sheet.lockAt) : ''}
+        version={sheet?.version ?? ''} lockAt={sheet?.lockAt ?? ''}
         beforeLock={view.beforeLock} allowEdits={view.allowEdits} standings={standings}
       />
       {state === 'locked' && <MarkMine slug={slug} entryIds={entries.map(e => e.id)} />}

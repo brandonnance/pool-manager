@@ -5,19 +5,16 @@ import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
+import { useViewerZone } from '@/components/local-time'
+import { fmtMoment, fmtShortDay } from '@/lib/display-time'
+import { dayZone } from '@/lib/bowl/format'
 import { placeholderSlotLabel, type Slot } from '@/lib/bowl/bracket'
 import type { SlotOption } from '@/lib/bowl/slot-match'
 import type { BowlGameRow } from '@/lib/bowl/sync'
 
-export const fmtDayCT = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-US', { timeZone: POOL_TIMEZONE, weekday: 'short', month: 'short', day: 'numeric' })
-
-/** "Sat, Dec 12, 11:00 AM CT" */
-export function fmtCT(iso: string): string {
-  const time = new Date(iso).toLocaleTimeString('en-US', { timeZone: POOL_TIMEZONE, hour: 'numeric', minute: '2-digit' })
-  return `${fmtDayCT(iso)}, ${time} CT`
-}
+/** "Sat, Dec 12 at 11:00 AM CT", or "Sat, Dec 12 time TBD" while ESPN has not set the time. */
+export const kickoffText = (iso: string, timeTbd: boolean, timeZone: string) =>
+  timeTbd ? `${fmtShortDay(iso, dayZone(true, timeZone))} time TBD` : fmtMoment(iso, timeZone)
 
 interface Props {
   bowlPoolId: string
@@ -42,13 +39,13 @@ async function post(body: Record<string, unknown>): Promise<{ ok: boolean; data:
 
 const errorText = (data: Record<string, unknown>, fallback: string) => (typeof data.error === 'string' ? data.error : fallback)
 
-function optionLabel(o: SlotOption): string {
-  const when = o.kickoffTbd ? `${fmtDayCT(o.kickoffAt)} time TBD` : fmtCT(o.kickoffAt)
-  return `${o.name} · ${when}${o.teams.length > 0 ? ` · ${o.teams.join(' vs ')}` : ''}`
+function optionLabel(o: SlotOption, timeZone: string): string {
+  return `${o.name} · ${kickoffText(o.kickoffAt, o.kickoffTbd, timeZone)}${o.teams.length > 0 ? ` · ${o.teams.join(' vs ')}` : ''}`
 }
 
 /** Pick which of ESPN's games a playoff row is: asks ESPN for the choices when it opens, writes only on Match. */
 export function SlotMatchDialog({ bowlPoolId, game, onClose, onMatched }: Props) {
+  const timeZone = useViewerZone()
   const [loaded, setLoaded] = useState<Options>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -133,7 +130,7 @@ export function SlotMatchDialog({ bowlPoolId, game, onClose, onMatched }: Props)
                   chosen === o.espnEventId ? 'border-ink bg-paper-shade font-semibold' : 'border-rule',
                 )}
               >
-                {optionLabel(o)}
+                {optionLabel(o, timeZone)}
               </button>
             ))}
           </div>

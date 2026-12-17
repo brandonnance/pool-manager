@@ -46,7 +46,7 @@ const LOAD_CHOICES: Array<{ scope: LoadScope; label: string; detail: string }> =
 
 /**
  * The commissioner's list of a college postseason pool's games: grouped by day with
- * kickoff in Central time, every game shown (left-out ones dimmed, never
+ * kickoff in the viewer's time, every game shown (left-out ones dimmed, never
  * dropped), and each game's two switches, which lock at kickoff.
  */
 export function BowlSeasonGames({

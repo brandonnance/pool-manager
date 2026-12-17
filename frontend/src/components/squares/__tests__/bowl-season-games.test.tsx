@@ -106,7 +106,7 @@ afterEach(() => {
 })
 
 describe('BowlSeasonGames: the commissioner list', () => {
-  it('shows every game under its Central kickoff day with the kickoff time', () => {
+  it("shows every game under the viewer's kickoff day with the kickoff time", () => {
     render(<BowlSeasonGames {...listProps} games={[finished, upcoming, leftOut, semifinal]} />)
 
     // 22:30Z on Dec 19 is 4:30 PM Central the same day; 01:00Z on Dec 20 is 7:00 PM on Dec 19
@@ -264,17 +264,6 @@ const contentProps = {
 }
 
 describe('PlayoffContent with games', () => {
-  it('a left-out game does not hold up completing a bowl-season pool', () => {
-    render(<PlayoffContent {...contentProps} eventType="custom" games={[finished, leftOut]} />)
-    expect(screen.getByRole('button', { name: /complete pool/i })).toBeInTheDocument()
-  })
-
-  it('a bowl-season pool with a game still to play cannot be completed yet', () => {
-    render(<PlayoffContent {...contentProps} eventType="custom" games={[finished, upcoming]} />)
-    expect(screen.queryByRole('button', { name: /complete pool/i })).not.toBeInTheDocument()
-    expect(screen.getByText('1 of 2 games final')).toBeInTheDocument()
-  })
-
   it('an NFL pool still lists a game whose round it does not know, under "Other games"', () => {
     const wildCard = game({ id: 'wc', game_name: 'AFC Wild Card 1', round: 'wild_card', espn_game_id: null })
     const stray = game({ id: 'stray', game_name: 'Stray Game', round: 'cfb_bowl', espn_game_id: null })

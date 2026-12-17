@@ -29,6 +29,7 @@ import {
 } from './entry-rules'
 import { entryCountOrSome } from './settings'
 import { poolOver } from './scoring'
+import { SITE_TIMEZONE } from '@/lib/display-time'
 import { labelPicks, type LabelledPick } from './submit-view'
 
 export type Admin = SupabaseClient<Database>
@@ -432,7 +433,8 @@ export function entrantEntries(entries: SavedEntryRow[], picks: SavedPickRow[], 
         if (slot) bracket[slot] = p.team_id
         else bowlPicks[p.game_id] = p.team_id
       }
-      listed = labelPicks(sheet, { bowlPicks, bracket })
+      // A playoff game's date, said on the server: the Eastern one
+      listed = labelPicks(sheet, { bowlPicks, bracket }, SITE_TIMEZONE)
     }
     return {
       id: e.id, entryName: e.entry_name, tiebreaker: e.tiebreaker, submittedAt: e.submitted_at, ...listed,

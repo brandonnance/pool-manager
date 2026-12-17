@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getJoinState } from '@/lib/desperation/server'
 import { nextOpenWeek, pickCurrentWeek } from '@/lib/desperation/schedule'
 import { isWeekLocked } from '@/lib/desperation/visibility'
-import { fmtLockCT } from '@/components/desperation/format'
+import { SITE_TIMEZONE, fmtWeekdayClock } from '@/lib/display-time'
 
 // Shared by the join page and (inherited) the private picks pages under it.
 // Only public facts: pool name, season, week, lock time. Never entries or picks.
@@ -28,7 +28,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
 
   let detail: string | undefined
   if (final) detail = `${ndPool.season_year} season complete`
-  else if (week) detail = isWeekLocked(week) ? `Week ${week.week_number} · picks locked` : `Week ${week.week_number} · picks lock ${fmtLockCT(week.lock_at)}`
+  else if (week) detail = isWeekLocked(week) ? `Week ${week.week_number} · picks locked` : `Week ${week.week_number} · picks lock ${fmtWeekdayClock(week.lock_at, SITE_TIMEZONE)}`
 
   return renderShareCard({
     kicker: `NFL Desperation · ${ndPool.season_year} season`,

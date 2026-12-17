@@ -1,6 +1,7 @@
 'use client'
 
 import { ColumnDef } from '@tanstack/react-table'
+import { LocalTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
 import { UserActions } from '@/components/admin/user-actions'
 import { DataTable } from '@/components/ui/data-table'
@@ -74,7 +75,7 @@ export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProp
       header: 'Joined',
       cell: ({ row }) => (
         <span className="text-sm text-muted-foreground">
-          {row.original.created_at ? new Date(row.original.created_at).toLocaleDateString() : '-'}
+          {row.original.created_at ? <LocalTime at={row.original.created_at} as="date" /> : '-'}
         </span>
       ),
     },
@@ -123,7 +124,7 @@ export function UsersTable({ users, orgCountMap, currentUserId }: UsersTableProp
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>{orgCountMap[user.id] || 0} orgs</span>
-            <span>Joined {user.created_at ? new Date(user.created_at).toLocaleDateString() : '-'}</span>
+            <span>Joined {user.created_at ? <LocalTime at={user.created_at} as="date" /> : '-'}</span>
           </div>
           <div className="pt-2 border-t">
             <UserActions

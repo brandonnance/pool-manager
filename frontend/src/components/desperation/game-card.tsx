@@ -3,7 +3,9 @@
 import { Lock, Check, X, Minus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { NdGame, Selection } from '@/lib/desperation/types'
-import { fmtKickoff, fmtPeriod } from './format'
+import { useViewerZone } from '@/components/local-time'
+import { fmtWeekdayClock } from '@/lib/display-time'
+import { fmtPeriod } from './format'
 
 interface Props {
   game: NdGame
@@ -73,6 +75,7 @@ function TeamButton({
 }
 
 export function GameCard({ game, selection, editable, saving, onSelect }: Props) {
+  const timeZone = useViewerZone()
   const isFinal = game.status === 'final'
   const isLive = game.status === 'in_progress'
   const outcomeFor = (side: Selection): 'won' | 'lost' | 'tie' | null => {
@@ -89,7 +92,7 @@ export function GameCard({ game, selection, editable, saving, onSelect }: Props)
         ? 'POSTPONED'
         : game.status === 'canceled'
           ? 'CANCELED'
-          : fmtKickoff(game.kickoff_at)
+          : fmtWeekdayClock(game.kickoff_at, timeZone)
 
   return (
     <div className={cn('rounded-md border border-rule bg-paper p-3 shadow-sheet', saving && 'opacity-70')} aria-busy={saving || undefined}>

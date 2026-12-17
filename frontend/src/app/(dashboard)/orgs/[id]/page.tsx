@@ -34,6 +34,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { LocalTime } from '@/components/local-time'
 import { CreatePoolButton } from '@/components/pools/create-pool-button'
 import { OrgPoolCard } from '@/components/pools/org-pool-card'
 import { DeleteOrgButton } from '@/components/orgs/delete-org-button'
@@ -43,7 +44,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { getOrgPermissions } from '@/lib/permissions'
 import { partitionArchived } from '@/lib/pools/archive'
-import { loadPoolTags } from '@/lib/pools/status-tags'
+import { loadPoolSteps } from '@/lib/pools/load-steps'
 
 /** Page props with dynamic route parameters */
 interface PageProps {
@@ -124,7 +125,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
 
   // Archived pools are shelved out of the default listing
   const { active: pools, archived: archivedPools } = partitionArchived(visiblePools)
-  const tags = await loadPoolTags(supabase, [...pools, ...archivedPools])
+  const steps = await loadPoolSteps(supabase, [...pools, ...archivedPools])
   const hasAnyPools = pools.length > 0 || archivedPools.length > 0
 
   // Get member count for the org
@@ -155,7 +156,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
             <div>
               <CardTitle className="font-display text-5xl font-normal leading-none">{org.name}</CardTitle>
               <CardDescription className="mt-1">
-                {memberCount} member{memberCount !== 1 ? 's' : ''} · Created {org.created_at ? new Date(org.created_at).toLocaleDateString() : ''}
+                {memberCount} member{memberCount !== 1 ? 's' : ''} · Created {org.created_at ? <LocalTime at={org.created_at} as="date" /> : ''}
               </CardDescription>
               {isOrgAdmin && (
                 <Badge variant={isSuperAdmin ? 'default' : 'secondary'} className="mt-2">
@@ -230,7 +231,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {pools.map((pool) => (
-              <OrgPoolCard key={pool.id} pool={pool} orgId={id} userId={user.id} isOrgAdmin={isOrgAdmin} tag={tags.get(pool.id)} />
+              <OrgPoolCard key={pool.id} pool={pool} orgId={id} userId={user.id} isOrgAdmin={isOrgAdmin} step={steps.get(pool.id)} />
             ))}
           </div>
         )}
@@ -244,7 +245,7 @@ export default async function OrgDetailPage({ params, searchParams }: PageProps)
             </div>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {archivedPools.map((pool) => (
-                <OrgPoolCard key={pool.id} pool={pool} orgId={id} userId={user.id} isOrgAdmin={isOrgAdmin} tag={tags.get(pool.id)} />
+                <OrgPoolCard key={pool.id} pool={pool} orgId={id} userId={user.id} isOrgAdmin={isOrgAdmin} step={steps.get(pool.id)} />
               ))}
             </div>
           </div>

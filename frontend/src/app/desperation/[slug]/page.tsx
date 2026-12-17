@@ -14,7 +14,8 @@ import { notFound } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getJoinState } from '@/lib/desperation/server'
 import { joinClosedMessage } from '@/lib/desperation/join'
-import { fmtLockCT } from '@/components/desperation/format'
+import { LocalTime } from '@/components/local-time'
+import { pickCurrentWeek } from '@/lib/desperation/schedule'
 import { JoinForm } from '@/components/desperation/join-form'
 import { PublicShell, sheetHeadingClass } from '@/components/brand/public-shell'
 import { BRAND_NAME } from '@/components/brand/wordmark'
@@ -53,6 +54,8 @@ export default async function DesperationLandingPage({ params }: PageProps) {
 
   const join = await getJoinState(admin, ndPool, pool.status)
   const startWeek = join.open && join.joinWeek ? join.weeks.find((w) => w.week_number === join.joinWeek) ?? null : null
+  // Every week locks at the same time of day; this week's shows it in the visitor's own
+  const ruleWeek = startWeek ?? pickCurrentWeek(join.weeks)
 
   return (
     <PublicShell
@@ -83,7 +86,7 @@ export default async function DesperationLandingPage({ params }: PageProps) {
             <li className="flex gap-4 py-3">
               <span className="numeral w-6 shrink-0 text-3xl text-ink">3</span>
               <p className="text-ink">
-                <span className="font-bold">Everything locks Sunday at noon CT.</span>{' '}
+                <span className="font-bold">Everything locks {ruleWeek ? <LocalTime at={ruleWeek.lock_at} as="dayAt" /> : 'on Sunday'}.</span>{' '}
                 <span className="text-ink-muted">Games lock at kickoff, and nobody sees anyone else&apos;s picks until the Sunday lock.</span>
               </p>
             </li>
@@ -108,12 +111,12 @@ export default async function DesperationLandingPage({ params }: PageProps) {
                   {startWeek.first_kickoff_at && (
                     <div className="flex justify-between gap-3">
                       <dt className="text-ink-muted">First game</dt>
-                      <dd className="font-semibold">{fmtLockCT(startWeek.first_kickoff_at)}</dd>
+                      <dd className="font-semibold"><LocalTime at={startWeek.first_kickoff_at} /></dd>
                     </div>
                   )}
                   <div className="flex justify-between gap-3">
                     <dt className="text-ink-muted">All picks lock</dt>
-                    <dd className="font-semibold">{fmtLockCT(startWeek.lock_at)}</dd>
+                    <dd className="font-semibold"><LocalTime at={startWeek.lock_at} /></dd>
                   </div>
                 </dl>
               )}

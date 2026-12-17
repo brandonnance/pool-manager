@@ -15,7 +15,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getEntrantByToken, getPublicPool } from '@/lib/bowl/server'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
-import { fmtLockLabel } from '@/lib/bowl/format'
+import { LocalTime } from '@/components/local-time'
 import { shareMetadata } from '@/lib/share-metadata'
 import { PublicShell } from '@/components/brand/public-shell'
 import { BRAND_NAME } from '@/components/brand/wordmark'
@@ -58,13 +58,12 @@ export default async function BowlEditEntryPage({ params }: PageProps) {
   const entry = view.entries.find(e => e.id === entryId)
   if (!view.beforeLock || !view.allowEdits || !view.sheet || !entry) redirect(entriesHref)
 
-  const lockLabel = fmtLockLabel(view.sheet.lockAt)
   return (
     <PublicShell
       kicker={`Bowl Buster · ${view.seasonYear} season`}
       title={view.poolName}
       width="xl"
-      subtitle={`Changes are saved when you press Save changes. Picks lock ${lockLabel}.`}
+      subtitle={<>Changes are saved when you press Save changes. Picks lock <LocalTime at={view.sheet.lockAt} />.</>}
     >
       <EntrySheet
         sheet={view.sheet}
@@ -76,7 +75,7 @@ export default async function BowlEditEntryPage({ params }: PageProps) {
           bowlPicks: entry.saved.bowlPicks,
           bracket: entry.saved.bracket,
         }}
-        lockLabel={lockLabel}
+        lockAt={view.sheet.lockAt}
         entriesHref={entriesHref}
         edit={{ entryId, token }}
       />

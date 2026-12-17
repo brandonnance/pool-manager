@@ -328,101 +328,27 @@ describe('BowlEntrantsCard: why an email was not sent', () => {
 
 describe('BowlSettingsCard: the edit switch', () => {
   it('says what the switch does and what off means, with no promise of a later date', () => {
-    render(<BowlSettingsCard bowlPool={pool25} games={rows2025} poolStatus="open" entryCount={0} />)
+    render(<BowlSettingsCard bowlPool={pool25} poolStatus="open" />)
     expect(screen.getByText('Let people change their picks until the lock')).toBeInTheDocument()
     expect(
       screen.getByText('Off: an entry is final once submitted. A game whose teams change can always be re-picked.'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/Wednesday/)).not.toBeInTheDocument()
   })
+
+  it('leaves opening, closing and finishing to the status strip', () => {
+    render(<BowlSettingsCard bowlPool={{ ...pool25, entries_open: false }} poolStatus="open" />)
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Copy link'])
+  })
 })
 
 describe('BowlSettingsCard: opening the public sheet', () => {
   it('has a link to the public sheet, in a new tab, before the button that copies it', () => {
-    render(<BowlSettingsCard bowlPool={{ ...pool25, lock_at: '2099-01-01T00:00:00.000Z' }} games={rows2025} poolStatus="open" entryCount={0} />)
+    render(<BowlSettingsCard bowlPool={{ ...pool25, lock_at: '2099-01-01T00:00:00.000Z' }} poolStatus="open" />)
     const open = screen.getByRole('link', { name: 'Open sheet' })
     expect(open).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
     expect(open).toHaveAttribute('target', '_blank')
     expect(open.compareDocumentPosition(screen.getByRole('button', { name: 'Copy link' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-})
-
-describe('BowlSettingsCard: finishing the pool', () => {
-  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-30T12:00:00Z')) })
-  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
-  const HEADLINE = 'Winner: Alpha · 12 points'
-  const DETAIL = 'On the tiebreaker: guessed 50, the game had 48.'
-  const UNREAD = 'The winner could not be read just now. Reload this page before you finish the pool.'
-  type Finish = { over: boolean; headline: string | null; detail: string | null; open: string[] }
-  const over: Finish = { over: true, headline: HEADLINE, detail: DETAIL, open: [] }
-  const finishCard = (finish: Finish, poolStatus = 'open', entryCount = 3) =>
-    render(<BowlSettingsCard bowlPool={pool25} games={rows2025} poolStatus={poolStatus} entryCount={entryCount} finish={finish} />)
-
-  it('shows no Result section while games remain', () => {
-    finishCard({ over: false, headline: null, detail: null, open: [] })
-    expect(screen.queryByText('Result')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Finish the pool' })).not.toBeInTheDocument()
-  })
-
-  it('names the games still open, and offers no button, when the championship is done but the pool is not over', () => {
-    finishCard({ over: false, headline: null, detail: null, open: ['Pop-Tarts Bowl', "Semifinal · 1 and 4 seeds' side"] })
-    expect(screen.getByText('Result')).toBeInTheDocument()
-    expect(screen.getByText("Not over yet. Still open: Pop-Tarts Bowl, Semifinal · 1 and 4 seeds' side.")).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Finish the pool' })).not.toBeInTheDocument()
-    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument()
-  })
-
-  it('shows the winner and "Finish the pool" once the pool is over, and posts finish_pool only after the confirmation', async () => {
-    const fetchMock = mockFetch()
-    finishCard(over)
-    expect(screen.getByText('Result')).toBeInTheDocument()
-    expect(screen.getByText(HEADLINE)).toBeInTheDocument()
-    expect(screen.getByText(DETAIL)).toBeInTheDocument()
-    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument()
-    expect(screen.getByText('Marks the pool finished so it can be archived. Scores stop updating from ESPN.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Finish the pool' }))
-    expect(within(dialog()).getByText('Finish the pool?')).toBeInTheDocument()
-    expect(within(dialog()).getByText('This cannot be undone. Scores stop updating from ESPN, so wait until the final score is right.')).toBeInTheDocument()
-    expect(fetchMock).not.toHaveBeenCalled()
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
-    await closed()
-    expect(fetchMock).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Finish the pool' }))
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Finish the pool' }))
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-    expect(lastBody(fetchMock)).toEqual({ bowlPoolId: pool25.id, action: 'finish_pool' })
-  })
-
-  it('says the winner could not be read, above the button, when the pool is over with entries and no winner line', () => {
-    finishCard({ over: true, headline: null, detail: null, open: [] }, 'open', 3)
-    const unread = screen.getByText(UNREAD)
-    const button = screen.getByRole('button', { name: 'Finish the pool' })
-    expect(unread.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.queryByText('No entries were in when picks locked.')).not.toBeInTheDocument()
-  })
-
-  it('shows a refusal in the toast', async () => {
-    mockFetch({ ok: false, body: { error: 'The pool is not over yet. Every game must be final or voided.' } })
-    finishCard(over)
-    fireEvent.click(screen.getByRole('button', { name: 'Finish the pool' }))
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Finish the pool' }))
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The pool is not over yet. Every game must be final or voided.'))
-  })
-
-  it('says "No entries were in when picks locked." when the pool is over with no entries', () => {
-    finishCard({ over: true, headline: null, detail: null, open: [] }, 'open', 0)
-    expect(screen.getByText('No entries were in when picks locked.')).toBeInTheDocument()
-    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Finish the pool' })).toBeInTheDocument()
-  })
-
-  it('shows "Finished." and no button, and "Final" in the Entries line, once the pool is completed', () => {
-    finishCard(over, 'completed')
-    expect(screen.getByText('Finished.')).toBeInTheDocument()
-    expect(screen.getByText(HEADLINE)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Finish the pool' })).not.toBeInTheDocument()
-    expect(screen.getByText('Final')).toBeInTheDocument()
-    expect(screen.queryByText('Locked')).not.toBeInTheDocument()
   })
 })
 
@@ -807,7 +733,7 @@ describe('BowlSettingsCard: the public link heading', () => {
 
   it('is the public link before the lock', () => {
     vi.setSystemTime(new Date('2026-12-08T12:00:00Z'))
-    render(<BowlSettingsCard bowlPool={pool25} games={rows2025} poolStatus="open" entryCount={2} />)
+    render(<BowlSettingsCard bowlPool={pool25} poolStatus="open" />)
     expect(screen.getByText('Public link')).toBeInTheDocument()
     expect(screen.queryByText('Leaderboard link')).not.toBeInTheDocument()
     const open = screen.getByRole('link', { name: 'Open sheet' })
@@ -819,7 +745,7 @@ describe('BowlSettingsCard: the public link heading', () => {
 
   it('calls the public link the leaderboard link once picks are locked', () => {
     vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
-    render(<BowlSettingsCard bowlPool={pool25} games={rows2025} poolStatus="open" entryCount={2} />)
+    render(<BowlSettingsCard bowlPool={pool25} poolStatus="open" />)
     expect(screen.getByText('Leaderboard link')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open leaderboard' })).toHaveAttribute('href', `/bowls/${pool25.public_slug}`)
     expect(screen.queryByText('Public link')).not.toBeInTheDocument()
@@ -896,7 +822,7 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     expect(screen.getAllByRole('button', { name: 'Match by hand' })).toHaveLength(22)
   })
 
-  it("opens the dialog, lists ESPN's games with Central kickoff, and enables Match only once one is chosen", async () => {
+  it("opens the dialog, lists ESPN's games with their kickoff, and enables Match only once one is chosen", async () => {
     const fetchMock = routeFetch({ slot_options: { ok: true, body: { options: OPTIONS } } })
     const [g, games] = slotRow('SFA')
     render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
@@ -907,7 +833,7 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
     expect(bodies(fetchMock)).toEqual([{ bowlPoolId: pool25.id, action: 'slot_options', gameId: g.id }])
     const radios = within(matchDialog()).getAllByRole('radio')
     expect(radios).toHaveLength(2)
-    expect(radios[0]).toHaveAccessibleName('Semifinal · Fri, Jan 8, 6:30 PM CT · MI vs IA')
+    expect(radios[0]).toHaveAccessibleName('Semifinal · Fri, Jan 8 at 6:30 PM CT · MI vs IA')
     expect(radios[1]).toHaveAccessibleName('Semifinal · Sat, Jan 9 time TBD')
     expect(within(matchDialog()).getByText('If this turns out wrong, the app moves the game to the right row once ESPN names a team in it.')).toHaveClass('text-ink-muted')
     const match = within(matchDialog()).getByRole('button', { name: 'Match' })
@@ -1064,7 +990,7 @@ describe('BowlGamesCard: matching a playoff row to ESPN by hand', () => {
       const [, games] = slotRow('SFA', { espn_event_id: '401874300', name: 'Capital One Orange Bowl', kickoff_at: '2027-01-15T00:30:00.000Z' })
       render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={0} />)
       const text = playoffRows().list[8].textContent!
-      const at = ['Capital One Orange Bowl', 'Thu, Jan 14, 6:30 PM CT', SFA_LABEL, 'Matched to an ESPN game.'].map(s => text.indexOf(s))
+      const at = ['Capital One Orange Bowl', 'Thu, Jan 14 at 6:30 PM CT', SFA_LABEL, 'Matched to an ESPN game.'].map(s => text.indexOf(s))
       expect(at.every(i => i >= 0)).toBe(true)
       expect([...at].sort((a, b) => a - b)).toEqual(at)
     })

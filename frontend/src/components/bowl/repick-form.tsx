@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { LocalTime } from '@/components/local-time'
 import type { SheetGame } from '@/lib/bowl/entry-rules'
 import { bowlPicked } from '@/lib/bowl/sheet-view'
 import { SUBMIT_FAILED_MESSAGE, SUBMIT_TIMEOUT_MS, readSubmitResponse } from '@/lib/bowl/submit-view'
@@ -21,14 +22,14 @@ const ENTRY_URL = '/api/bowl/entry'
  * dropped) or for a team no longer in it is never sent.
  */
 export function RepickForm({
-  slug, token, entryId, version, games, lockLabel,
+  slug, token, entryId, version, games, lockAt,
 }: {
   slug: string
   token: string
   entryId: string
   version: string
   games: SheetGame[]
-  lockLabel: string
+  lockAt: string
 }) {
   const router = useRouter()
   const [picks, setPicks] = useState<Record<string, string>>({})
@@ -112,7 +113,7 @@ export function RepickForm({
     <div className="mt-4 border-t border-rule pt-4">
       <Stamp>Needs a pick</Stamp>
       <p className="mt-3 max-w-[60ch]">
-        This entry has no pick for {games.length} {games.length === 1 ? 'game' : 'games'}. Pick before {lockLabel}.
+        This entry has no pick for {games.length} {games.length === 1 ? 'game' : 'games'}. Pick before <LocalTime at={lockAt} />.
       </p>
       <BowlPicks bowls={games} picks={current} onPick={pick} />
       {shown && (

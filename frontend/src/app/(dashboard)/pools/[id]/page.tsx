@@ -24,6 +24,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { LocalTime } from '@/components/local-time'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -37,11 +38,9 @@ import { SuperAdminJoinPoolButton } from '@/components/pools/super-admin-join-po
 import { SingleGameContent } from '@/components/squares/single-game-content'
 import { PlayoffContent } from '@/components/squares/playoff-content'
 import { MmPublicUrlCard } from '@/components/march-madness/mm-public-url-card'
-import { RandomDrawButton } from '@/components/march-madness/random-draw-button'
 import { LinkTeamsButton } from '@/components/march-madness/link-teams-button'
 import { DemoSeedButton } from '@/components/march-madness/demo-seed-button'
 import { EspnLoadButton } from '@/components/march-madness/espn-load-button'
-import { MmCompletePoolButton } from '@/components/march-madness/mm-complete-pool-button'
 import { GolfStandingsWrapper } from '@/components/golf/golf-standings-wrapper'
 import { getPoolPermissions } from '@/lib/permissions'
 import { getPoolBaseData } from '@/lib/data/pool'
@@ -53,12 +52,13 @@ import { DesperationContent } from '@/components/desperation/desperation-content
 import { getBowlData } from '@/lib/data/bowl'
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { BowlContent } from '@/components/bowl/bowl-content'
-import { bowlStatusTag } from '@/lib/bowl/entry-rules'
 import { siteOrigin } from '@/lib/site'
 import { GpPublicUrlDisplay } from '@/components/golf/gp-public-url-display'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { PoolStatusTag } from '@/components/pools/pool-status-tag'
+import { PoolStatusStrip } from '@/components/pools/pool-status-strip'
+import { bowlStep, storedStep } from '@/lib/pools/pool-step'
+import { bowlView, desperationView, drawView, golfView, squaresView, type StatusView } from '@/lib/pools/status-view'
 import { Button } from '@/components/ui/button'
 
 /** Page props with dynamic route parameters */
@@ -94,7 +94,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
     notFound()
   }
 
-  const { pool, memberCount, pendingMemberCount } = baseData
+  const { pool, pendingMemberCount } = baseData
 
   // Get user permissions for this pool (runs 3 queries in parallel)
   const {
@@ -129,9 +129,6 @@ export default async function PoolDetailPage({ params }: PageProps) {
     ? (await supabase.from('bowl_pools').select('public_slug, entries_open, lock_at').eq('pool_id', id).maybeSingle()).data
     : null
   const bowlSlug = bowlPublic?.public_slug ?? null
-  // A Bowl Buster pool's status is 'open' from creation: its header tag says what its entries are doing instead.
-  const bowlEntries = bowlData?.bowlPool ?? bowlPublic
-  const bowlTag = pool.type === 'bowl_buster' && bowlEntries ? bowlStatusTag(bowlEntries, pool.status, new Date()) : null
   // Destructure type-specific results
   const sqPoolData = squaresResult?.sqPoolData ?? null
   const sqGamesData = squaresResult?.sqGamesData ?? []
@@ -150,6 +147,32 @@ export default async function PoolDetailPage({ params }: PageProps) {
   if (golfResult?.statusUpdated) {
     pool.status = golfResult.computedStatus
   }
+
+  // Where the pool stands. Everyone sees the step; what it says and offers is for the commissioner.
+  const now = new Date()
+  const base = { status: pool.status, archived: pool.archived_at !== null }
+  const ndPoolData = ndResult?.ndPoolData ?? null
+  let view: StatusView | null = null
+  if (sqPoolData) {
+    view = squaresView({ ...base, numbersLocked: sqPoolData.numbers_locked ?? false, named: publicSquares.filter(s => s.participant_name).length, games: sqGamesData }, now)
+  } else if (bowlData) {
+    view = bowlView({ ...base, ...bowlData }, now)
+  } else if (ndResult && ndPoolData) {
+    view = desperationView({
+      ...base, weeks: ndResult.ndWeeks, players: ndResult.ndEntries.filter(e => e.active).length,
+      selfJoin: ndPoolData.self_join_enabled, lateJoin: ndPoolData.allow_midseason_join,
+      seasonWeek: ndPoolData.grand_prize_week, playoffWeek: ndPoolData.playoff_week,
+    }, now)
+  } else if (mmPoolData) {
+    view = drawView({
+      ...base, entries: mmEntriesData.length, teams: mmPoolTeamsData.length, games: mmGamesData,
+      drawCompleted: mmPoolData.draw_completed, teamsLinked: mmPoolData.teams_linked,
+    })
+  } else if (gpPoolData) {
+    view = golfView({ ...base, poolId: id, lockAt: gpPoolData.picks_lock_at, lastRoundScored: gpTournamentData?.status === 'completed' })
+  }
+  const step = view?.step ?? (bowlPublic ? bowlStep(bowlPublic, pool.status, now) : storedStep(pool.status))
+  const typeId = sqPoolData?.id ?? bowlData?.bowlPool.id ?? ndPoolData?.id ?? mmPoolData?.id ?? gpPoolData?.id
 
   return (
     <div>
@@ -176,7 +199,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
       {/* Pool Header */}
       <Card className="mb-6">
         <CardContent className="p-4 sm:p-6">
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-5">
             {/* Top section - pool info and role badge */}
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
               <div className="min-w-0 flex-1">
@@ -185,8 +208,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
                   {pool.season_label && ` · ${pool.season_label}`}
                 </p>
                 <h1 className="mt-1 font-display text-4xl leading-[0.95] break-words sm:text-5xl">{pool.name}</h1>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <PoolStatusTag status={bowlTag?.status ?? pool.status} label={bowlTag?.label} />
+                <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
                   {pool.archived_at && (
                     <Badge variant="outline" className="shrink-0 border-field text-ink-muted">
                       Archived
@@ -203,9 +225,6 @@ export default async function PoolDetailPage({ params }: PageProps) {
                     </Badge>
                   )}
                 </div>
-                <p className="mt-2 text-sm text-ink-muted">
-                  {memberCount} member{memberCount !== 1 ? 's' : ''}
-                </p>
               </div>
 
               {/* Action buttons - right side on desktop, below on mobile */}
@@ -234,6 +253,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
                 {!isSuperAdmin && !isMember && !isPending && !isCommissioner && <JoinPoolButton poolId={id} />}
               </div>
             </div>
+            <PoolStatusStrip step={step} manage={isCommissioner && view && typeId ? { view, target: { poolId: id, poolType: pool.type, typeId } } : undefined} />
           </div>
         </CardContent>
       </Card>
@@ -243,7 +263,6 @@ export default async function PoolDetailPage({ params }: PageProps) {
       {pool.type === 'squares' && sqPoolData && sqPoolData.mode === 'single_game' ? (
         <SingleGameContent
           sqPoolId={sqPoolData.id}
-          poolId={pool.id}
           publicSlug={sqPoolData.public_slug}
           numbersLocked={sqPoolData.numbers_locked ?? false}
           reverseScoring={sqPoolData.reverse_scoring ?? false}
@@ -324,7 +343,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
                       <p className="text-sm font-medium">Draw Status</p>
                       <p className="text-sm text-muted-foreground">
                         {mmPoolData.draw_completed && mmPoolData.teams_linked
-                          ? `Completed ${mmPoolData.draw_completed_at ? new Date(mmPoolData.draw_completed_at).toLocaleDateString() : ''}`
+                          ? <>Completed {mmPoolData.draw_completed_at && <LocalTime at={mmPoolData.draw_completed_at} as="date" />}</>
                           : mmPoolData.draw_completed
                             ? 'Positions drawn, awaiting team linking'
                             : 'Not yet drawn'}
@@ -407,17 +426,6 @@ export default async function PoolDetailPage({ params }: PageProps) {
                       Manage Entries
                     </Link>
                   </Button>
-                  {/* Draw button: show when entries=64 and draw not done (works with 0 or 64 teams) */}
-                  {mmEntriesData.length === 64 && !mmPoolData.draw_completed && (mmPoolTeamsData.length === 0 || mmPoolTeamsData.length === 64) && (
-                    <RandomDrawButton
-                      mmPoolId={mmPoolData.id}
-                      poolId={id}
-                      entryCount={mmEntriesData.length}
-                      teamCount={mmPoolTeamsData.length}
-                      drawCompleted={mmPoolData.draw_completed}
-                      className="w-full"
-                    />
-                  )}
                   {/* ESPN Load Teams: show when draw done, no teams loaded yet */}
                   {mmPoolData.draw_completed && !mmPoolData.teams_linked && mmPoolTeamsData.length === 0 && (
                     <EspnLoadButton
@@ -455,17 +463,6 @@ export default async function PoolDetailPage({ params }: PageProps) {
                   {/* Super admin: seed mock teams for testing */}
                   {isSuperAdmin && mmPoolTeamsData.length < 64 && (
                     <DemoSeedButton mmPoolId={mmPoolData.id} variant="teams" className="w-full" />
-                  )}
-                  {/* Complete Pool: show once teams are linked and pool isn't already completed */}
-                  {mmPoolData.teams_linked && pool.status !== 'completed' && (
-                    <div className="pt-2 border-t">
-                      <MmCompletePoolButton
-                        poolId={id}
-                        allGamesFinal={mmGamesData.length > 0 && mmGamesData.every(g => g.status === 'final')}
-                        finalGamesCount={mmGamesData.filter(g => g.status === 'final').length}
-                        totalGamesCount={mmGamesData.length}
-                      />
-                    </div>
                   )}
                 </CardContent>
               </Card>
@@ -506,7 +503,6 @@ export default async function PoolDetailPage({ params }: PageProps) {
           seasonTotals={ndResult.ndSeasonTotals}
           finish={ndResult.ndFinish}
           isCommissioner={isCommissioner}
-          poolStatus={pool.status}
           viewerEmail={user?.email ?? null}
           appOrigin={siteOrigin()}
         />

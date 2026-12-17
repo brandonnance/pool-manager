@@ -4,6 +4,7 @@ import { memo, useLayoutEffect, useMemo, useRef, type JSX } from 'react'
 import { cn } from '@/lib/utils'
 import type { Board } from '@/lib/bowl/board'
 import { chipFor, matchEntries, ordinal, plain, type Chip } from '@/lib/bowl/board-view'
+import { useViewerZone } from '@/components/local-time'
 import { sheetHead, sheetStartGameId } from '@/lib/bowl/full-sheet-view'
 import type { Standing } from '@/lib/bowl/scoring'
 import { LiveDot } from './game-strip'
@@ -67,7 +68,8 @@ export function FullSheet({
   onToggleMine: (entryId: string) => void
   query: string
 }): JSX.Element {
-  const heads = useMemo(() => board.games.map(sheetHead), [board.games])
+  const timeZone = useViewerZone()
+  const heads = useMemo(() => board.games.map(g => sheetHead(g, timeZone)), [board.games, timeZone])
   const startId = useMemo(() => sheetStartGameId(board.games), [board.games])
 
   const rowViews = useMemo((): SheetRowView[] => {

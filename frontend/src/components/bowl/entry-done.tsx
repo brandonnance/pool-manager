@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { LocalTime } from '@/components/local-time'
 import { cn } from '@/lib/utils'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Stamp } from '@/components/brand/stamp'
@@ -15,7 +16,7 @@ export function EntryDone({
   emailed,
   champion,
   tiebreaker,
-  lockLabel,
+  lockAt,
   picks,
   onAnother,
   entriesHref,
@@ -25,7 +26,7 @@ export function EntryDone({
   emailed: boolean
   champion: string
   tiebreaker: number
-  lockLabel: string
+  lockAt: string
   picks: Array<{ game: string; team: string }>
   onAnother: () => void
   /** The entrant's own entries page, from the private link; the public page has none. */
@@ -55,7 +56,7 @@ export function EntryDone({
         ) : (
           <p>Your entry is saved, but the confirmation email didn&apos;t go out. The commissioner can re-send it.</p>
         )}
-        <p>Everyone&apos;s picks stay hidden until entries close on {lockLabel}.</p>
+        <p>Everyone&apos;s picks stay hidden until entries close on <LocalTime at={lockAt} />.</p>
         <p>
           Champion pick: <b>{champion}</b>. Tiebreaker: <b className="tabular-nums">{tiebreaker}</b> total points.
         </p>

@@ -12,7 +12,7 @@ export interface FocusSideView {
 
 export type FocusStateView =
   | { kind: 'score'; away: string; awayScore: number; home: string; homeScore: number; status: string; live: boolean }
-  /** `at`: 'Sun 7:00 PM' (Central); null while the time is TBD. */
+  /** `at`: 'Sun 7:00 PM CT'; null while the time is TBD. */
   | { kind: 'kickoff'; at: string | null }
   | { kind: 'status'; status: string }
 
@@ -47,7 +47,7 @@ export function FocusPanel({ view }: { view: FocusView }) {
             )}
           </>
         ) : state.kind === 'kickoff' ? (
-          state.at ? `Kicks off ${state.at} Central` : 'Kickoff time TBD'
+          state.at ? `Kicks off ${state.at}` : 'Kickoff time TBD'
         ) : (
           state.status
         )}

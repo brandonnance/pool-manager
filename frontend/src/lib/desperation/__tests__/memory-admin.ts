@@ -92,6 +92,9 @@ export function memoryAdmin(seed: Record<string, Row[]>) {
         },
         eq(column: string, value: unknown) { filters.push((r) => r[column] === value); return b },
         in(column: string, list: unknown[]) { filters.push((r) => list.includes(r[column])); return b },
+        /** Only `not(column, 'is', null)` */
+        not(column: string, _is: 'is', value: null) { filters.push((r) => (r[column] ?? null) !== value); return b },
+        limit(n: number) { window = [0, n - 1]; return b },
         // Only getEntryByToken's "last seen" throttle uses or(); it has no bearing on these tests.
         or() { return b },
         order(column: string, opts?: { ascending?: boolean }) { orders.push({ column, ascending: opts?.ascending !== false }); return b },

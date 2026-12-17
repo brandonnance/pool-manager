@@ -16,7 +16,7 @@ import { errorMessage, getPublicPool, getSheet, isBowlPoolOver } from '@/lib/bow
 import { refreshBowlPoolInBackground } from '@/lib/bowl/background-sync'
 import { loadBoard, type BoardLoad } from '@/lib/bowl/board'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
-import { fmtLockLabel } from '@/lib/bowl/format'
+import { LocalTime } from '@/components/local-time'
 import { entryState } from '@/lib/bowl/entry-rules'
 import { poolOver } from '@/lib/bowl/scoring'
 import { shareMetadata } from '@/lib/share-metadata'
@@ -79,7 +79,6 @@ export default async function BowlBusterPage({ params }: PageProps) {
     // Keep matchups, times and lines fresh while entries are open.
     refreshBowlPoolInBackground(bowlPool)
 
-    const lockLabel = fmtLockLabel(sheet.lockAt)
     return (
       <PublicShell
         kicker={kicker}
@@ -87,13 +86,13 @@ export default async function BowlBusterPage({ params }: PageProps) {
         width="xl"
         subtitle={
           <>
-            Entries close at the first kickoff: <b className="font-semibold text-ink">{lockLabel}</b>. Pick every game to
+            Entries close at the first kickoff: <b className="font-semibold text-ink"><LocalTime at={sheet.lockAt} /></b>. Pick every game to
             submit.
             <span className="mt-1 block text-sm">{entries(entryCount)} in so far</span>
           </>
         }
       >
-        <EntrySheet sheet={sheet} lockLabel={lockLabel} />
+        <EntrySheet sheet={sheet} lockAt={sheet.lockAt} />
       </PublicShell>
     )
   }

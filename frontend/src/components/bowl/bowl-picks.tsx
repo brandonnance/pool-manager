@@ -2,12 +2,13 @@ import { Fragment, useMemo } from 'react'
 import type { SheetGame } from '@/lib/bowl/entry-rules'
 import type { TeamSnap } from '@/lib/bowl/bracket'
 import { bowlDays, bowlPicked, kickoffLabel, targetId } from '@/lib/bowl/sheet-view'
+import { useViewerZone } from '@/components/local-time'
 import { TeamButton } from './team-button'
 
 const rankTag = (t: TeamSnap | null) => (t?.rank ? `#${t.rank}` : undefined)
 
 /**
- * Every bowl under its Central day heading, one column on phones and two from 700px.
+ * Every bowl under its day heading, in the viewer's time, one column on phones and two from 700px.
  * Tapping a team picks it; tapping the picked team again clears the game.
  */
 export function BowlPicks({
@@ -22,7 +23,8 @@ export function BowlPicks({
   /** The server's message for a game (game id -> message), shown under it. */
   errors?: Record<string, string>
 }) {
-  const days = useMemo(() => bowlDays(bowls), [bowls])
+  const timeZone = useViewerZone()
+  const days = useMemo(() => bowlDays(bowls, timeZone), [bowls, timeZone])
 
   return (
     <div className="grid grid-cols-1 min-[700px]:grid-cols-2 min-[700px]:gap-x-8">
@@ -32,7 +34,7 @@ export function BowlPicks({
             {day.label}
           </h3>
           {day.games.map(g => (
-            <BowlGame key={g.id} game={g} picks={picks} error={errors?.[g.id]} onPick={onPick} />
+            <BowlGame key={g.id} game={g} timeZone={timeZone} picks={picks} error={errors?.[g.id]} onPick={onPick} />
           ))}
         </Fragment>
       ))}
@@ -42,11 +44,13 @@ export function BowlPicks({
 
 function BowlGame({
   game,
+  timeZone,
   picks,
   error,
   onPick,
 }: {
   game: SheetGame
+  timeZone: string
   picks: Record<string, string>
   error?: string
   onPick: (gameId: string, teamId: string) => void
@@ -78,7 +82,7 @@ function BowlGame({
           <span id={nameId} className="font-bold text-ink">{game.name}</span>
           {!picked && <span className="font-bold text-stamp"> · pick one</span>}
         </p>
-        <span className="shrink-0 text-ink-muted tabular-nums">{kickoffLabel(game)}</span>
+        <span className="shrink-0 text-ink-muted tabular-nums">{kickoffLabel(game, timeZone)}</span>
       </div>
       {/* Away on the left, home on the right, as the matchup is written ("Away at Home"). */}
       <div className="grid grid-cols-2 gap-2">

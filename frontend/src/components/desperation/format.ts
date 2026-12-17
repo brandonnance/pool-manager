@@ -1,36 +1,7 @@
 /**
- * Client-safe formatting helpers for NFL Desperation UI.
- * Game times render in the viewer's local zone; the lock rule is always stated in CT.
+ * Client-safe formatting helpers for NFL Desperation UI. Dates and times are in lib/display-time.ts.
  */
 import { triangular } from '@/lib/desperation/scoring'
-
-export function fmtKickoff(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-}
-
-export function fmtKickoffLong(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  })
-}
-
-export function fmtLockCT(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', {
-    timeZone: 'America/Chicago',
-    weekday: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-  }) + ' CT'
-}
 
 /** "2h 14m", "45m", "0:32" (under a minute), or "" if past */
 export function fmtCountdown(msRemaining: number): string {

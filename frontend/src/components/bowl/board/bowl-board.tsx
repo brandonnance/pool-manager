@@ -9,7 +9,8 @@ import {
   boardColumns, chipFor, focusLines, gameCounts, gameStatusText, gameTitle, liveGames, matchEntries,
   movement, nextGames, pickSplit, plain, pollDelayMs, stackChips, winnerLines, type BoardColumn,
 } from '@/lib/bowl/board-view'
-import { fmtKickoffTime } from '@/lib/bowl/format'
+import { useViewerZone } from '@/components/local-time'
+import { fmtClockZone, fmtWeekdayClock } from '@/lib/display-time'
 import { eliminatedTeams, outcome, standings } from '@/lib/bowl/scoring'
 import { BoardTable, type ColumnView, type RowView, type SectionView } from './board-table'
 import { FocusPanel, type FocusSideView, type FocusView } from './focus-panel'
@@ -42,7 +43,7 @@ function useArrivedAt(board: Board): number | null {
   return at
 }
 
-function cardView(game: BoardGame, board: Board): GameCardView {
+function cardView(game: BoardGame, board: Board, timeZone: string): GameCardView {
   const split = pickSplit(game, board.entries)
   const both = split.home + split.away
   const side = (abbr: string | undefined, count: number, score: number | null): GameSideView => ({
@@ -54,7 +55,7 @@ function cardView(game: BoardGame, board: Board): GameCardView {
   return {
     id: game.id,
     title: gameTitle(game),
-    status: gameStatusText(game),
+    status: gameStatusText(game, timeZone),
     live: game.status === 'in_progress',
     upcoming: game.status === 'scheduled',
     sides: [side(game.away?.abbr, split.away, game.awayScore), side(game.home?.abbr, split.home, game.homeScore)],
@@ -73,7 +74,7 @@ function columnView({ game, wide }: BoardColumn): ColumnView {
   }
 }
 
-function focusView(game: BoardGame, board: Board, eliminated: ReadonlySet<string>, lines: FocusView['lines']): FocusView {
+function focusView(game: BoardGame, board: Board, eliminated: ReadonlySet<string>, lines: FocusView['lines'], timeZone: string): FocusView {
   const split = pickSplit(game, board.entries)
   const side = (team: BoardGame['home'], count: number): FocusSideView => {
     // What a pick on this team scores as things stand: the chip's own text, from scoring.ts.
@@ -83,10 +84,10 @@ function focusView(game: BoardGame, board: Board, eliminated: ReadonlySet<string
   const { home, away, homeScore, awayScore } = game
   const state: FocusView['state'] =
     game.status !== 'scheduled' && home && away && homeScore !== null && awayScore !== null
-      ? { kind: 'score', away: away.name, awayScore, home: home.name, homeScore, status: gameStatusText(game), live: game.status === 'in_progress' && !game.voided }
+      ? { kind: 'score', away: away.name, awayScore, home: home.name, homeScore, status: gameStatusText(game, timeZone), live: game.status === 'in_progress' && !game.voided }
       : game.status === 'scheduled' && !game.voided
-        ? { kind: 'kickoff', at: game.kickoffTbd || !game.kickoffAt ? null : gameStatusText(game) }
-        : { kind: 'status', status: gameStatusText(game) }
+        ? { kind: 'kickoff', at: game.kickoffTbd || !game.kickoffAt ? null : fmtWeekdayClock(game.kickoffAt, timeZone) }
+        : { kind: 'status', status: gameStatusText(game, timeZone) }
   return { title: gameTitle(game), state, sides: [side(away, split.away), side(home, split.home)], lines }
 }
 
@@ -94,6 +95,7 @@ function focusView(game: BoardGame, board: Board, eliminated: ReadonlySet<string
 export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
   const { board, stale } = useBoard(initial.slug, initial)
   const arrivedAt = useArrivedAt(board)
+  const timeZone = useViewerZone()
   const [tab, setTab] = useState<TabId>(TABS[0].id)
   const [focusId, setFocusId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -121,7 +123,7 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
   // it, so it ends by itself when that game goes final (the strip may be gone by then).
   const stripGames = useMemo(() => [...live, ...nextGames(board.games, 2, now)], [board, live, now])
   const focused = useMemo(() => (focusId ? stripGames.find(g => g.id === focusId) ?? null : null), [stripGames, focusId])
-  const cards = useMemo(() => stripGames.map(g => cardView(g, board)), [board, stripGames])
+  const cards = useMemo(() => stripGames.map(g => cardView(g, board, timeZone)), [board, stripGames, timeZone])
   const columns = useMemo(() => boardColumns(board.games, focused?.id ?? null, now), [board, focused, now])
   const columnViews = useMemo(() => columns.map(columnView), [columns])
   const stacked = stackChips(columns)
@@ -151,8 +153,8 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
   }, [board, rows, eliminated, columns, columnViews, stacked, live, mine])
 
   const focus = useMemo(
-    () => (focused ? focusView(focused, board, eliminated, focusLines(board, rows, focused, mine)) : null),
-    [focused, board, eliminated, rows, mine],
+    () => (focused ? focusView(focused, board, eliminated, focusLines(board, rows, focused, mine), timeZone) : null),
+    [focused, board, eliminated, rows, mine, timeZone],
   )
 
   const searching = query.trim() !== ''
@@ -177,7 +179,7 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
       <div className="text-ink-muted">
         <p>{`${entriesText(total)} · ${counts.final} of ${counts.total} games final · ${counts.live} live now`}</p>
         {syncedAt !== null && (stale || syncLate) && (
-          <p className="mt-1 text-sm">{`Scores last updated ${fmtKickoffTime(syncedAt)} Central.`}</p>
+          <p className="mt-1 text-sm">{`Scores last updated ${fmtClockZone(syncedAt, timeZone)}.`}</p>
         )}
       </div>
 

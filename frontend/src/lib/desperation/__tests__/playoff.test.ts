@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { seasonFinish, type FinishInput } from '../playoff'
+import { seasonFinish, seasonOver, type FinishInput } from '../playoff'
 
 type Score = FinishInput['scores'][number]
 const score = (entry_id: string, week_number: number, points: number, finalized = true): Score => ({ entry_id, week_number, points, finalized })
@@ -80,5 +80,17 @@ describe('seasonFinish', () => {
 
   it('is not decided when the schedule has no Week 17', () => {
     expect(finish({ weeks: [] })).toBeNull()
+  })
+})
+
+describe('seasonOver', () => {
+  const over = (...weeks: Array<[number, string]>) =>
+    seasonOver({ seasonWeek: 17, playoffWeek: 18, weeks: weeks.map(([week_number, status]) => ({ week_number, status })) as FinishInput['weeks'] })
+  it('needs both the last season week and the playoff week final', () => {
+    expect(over([17, 'final'], [18, 'final'])).toBe(true)
+    expect(over([17, 'final'], [18, 'open'])).toBe(false)
+    expect(over([17, 'in_progress'], [18, 'final'])).toBe(false)
+    expect(over([17, 'final'])).toBe(false)
+    expect(over()).toBe(false)
   })
 })

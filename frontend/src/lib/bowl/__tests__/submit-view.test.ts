@@ -8,6 +8,10 @@ import {
 } from '../submit-view'
 import { pool25, rows2025, rowsPlaceholders } from './helpers'
 
+// The viewer's zone in these tests
+const CT = 'America/Chicago'
+
+
 const sheet = buildSheet(pool25, 'P', rows2025, 0)
 const s = sheet.seeds
 const fullBracket: SlotPicks = {
@@ -15,7 +19,7 @@ const fullBracket: SlotPicks = {
   QFA: s[1].id, QFB: s[2].id, QFC: s[3].id, QFD: s[4].id,
   SFA: s[1].id, SFB: s[2].id, F: s[1].id,
 }
-const order = bowlDays(sheet.bowls).flatMap(d => d.games)
+const order = bowlDays(sheet.bowls, CT).flatMap(d => d.games)
 const full: Draft = {
   ...reconcileDraft(null, sheet),
   name: 'Pat', email: 'pat@example.com', entryName: 'Pat Picks', tiebreaker: '52',
@@ -123,11 +127,11 @@ describe('placeErrors and firstErrorTarget', () => {
       { code: 'missing_pick', gameId: order[3].id, message: 'm3' },
       { code: 'missing_pick', gameId: order[1].id, message: 'm1' },
     ], sheet)
-    expect(firstErrorTarget(errors, sheet)).toEqual({ kind: 'bowl', gameId: order[1].id })
-    expect(firstErrorTarget({ ...errors, games: {} }, sheet)).toEqual({ kind: 'slot', slot: 'R1C' })
-    expect(firstErrorTarget({ ...errors, games: {}, slots: {} }, sheet)).toEqual({ kind: 'field', field: 'tiebreaker' })
-    expect(firstErrorTarget({ ...errors, fields: { email: 'e', tiebreaker: 't' } }, sheet)).toEqual({ kind: 'field', field: 'email' })
-    expect(firstErrorTarget(NO_ERRORS, sheet)).toBeNull()
+    expect(firstErrorTarget(errors, sheet, CT)).toEqual({ kind: 'bowl', gameId: order[1].id })
+    expect(firstErrorTarget({ ...errors, games: {} }, sheet, CT)).toEqual({ kind: 'slot', slot: 'R1C' })
+    expect(firstErrorTarget({ ...errors, games: {}, slots: {} }, sheet, CT)).toEqual({ kind: 'field', field: 'tiebreaker' })
+    expect(firstErrorTarget({ ...errors, fields: { email: 'e', tiebreaker: 't' } }, sheet, CT)).toEqual({ kind: 'field', field: 'email' })
+    expect(firstErrorTarget(NO_ERRORS, sheet, CT)).toBeNull()
   })
 })
 
@@ -169,7 +173,7 @@ describe('normalEntryName', () => {
 
 describe('the done screen', () => {
   it('lists every bowl in display order, then the bracket, from the draft just sent', () => {
-    const { picks, champion } = donePicks(sheet, full)
+    const { picks, champion } = donePicks(sheet, full, CT)
     expect(picks).toHaveLength(sheet.bowls.length + 11)
     expect(picks[0]).toEqual({ game: order[0].name, team: order[0].away!.name })
     expect(picks.slice(sheet.bowls.length, sheet.bowls.length + 2)).toEqual([
@@ -181,7 +185,7 @@ describe('the done screen', () => {
   })
 
   it('no two rows of a full bracket share a label, and each First Round row names its seeds', () => {
-    const labels = donePicks(sheet, full).picks.map(p => p.game)
+    const labels = donePicks(sheet, full, CT).picks.map(p => p.game)
     expect(new Set(labels).size).toBe(labels.length)
     expect(labels.filter(l => l.startsWith('First Round'))).toEqual([
       'First Round · 8 vs 9', 'First Round · 5 vs 12', 'First Round · 7 vs 10', 'First Round · 6 vs 11',
@@ -190,7 +194,7 @@ describe('the done screen', () => {
 
   it('before ESPN fills a playoff slot, each row is named by its place in the bracket: eleven distinct labels', () => {
     const placeholders = buildSheet(pool25, 'P', rowsPlaceholders, 0)
-    const labels = labelPicks(placeholders, full).picks.slice(placeholders.bowls.length).map(p => p.game)
+    const labels = labelPicks(placeholders, full, CT).picks.slice(placeholders.bowls.length).map(p => p.game)
     expect(labels).toEqual([
       'First Round · 8 vs 9', 'First Round · 5 vs 12', 'First Round · 7 vs 10', 'First Round · 6 vs 11',
       "Quarterfinal · 1 seed's game", "Quarterfinal · 4 seed's game", "Quarterfinal · 2 seed's game", "Quarterfinal · 3 seed's game",
@@ -199,12 +203,12 @@ describe('the done screen', () => {
     ])
     expect(new Set(labels).size).toBe(11)
     // The done screen's recap (and the my-entries page) read the same labels.
-    expect(donePicks(placeholders, full).picks.slice(placeholders.bowls.length).map(p => p.game)).toEqual(labels)
+    expect(donePicks(placeholders, full, CT).picks.slice(placeholders.bowls.length).map(p => p.game)).toEqual(labels)
   })
 
   it('labelPicks is the same list with each row\'s round', () => {
-    const labelled = labelPicks(sheet, full)
-    expect(labelled.picks.map(({ game, team }) => ({ game, team }))).toEqual(donePicks(sheet, full).picks)
+    const labelled = labelPicks(sheet, full, CT)
+    expect(labelled.picks.map(({ game, team }) => ({ game, team }))).toEqual(donePicks(sheet, full, CT).picks)
     expect(labelled.champion).toBe('Indiana')
     const rounds = labelled.picks.map(p => p.round)
     expect(rounds.slice(0, sheet.bowls.length).every(r => r === 'bowl')).toBe(true)

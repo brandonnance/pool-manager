@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
+import { LocalTime } from '@/components/local-time'
 import { CreateOrgButton } from '@/components/orgs/create-org-button'
 
 export default async function OrgsPage() {
@@ -90,7 +91,7 @@ export default async function OrgsPage() {
                     {membership.role === 'super_admin' ? 'Super Admin' : membership.role}
                   </span>
                   <span className="text-sm text-ink-muted">
-                    {org.created_at ? new Date(org.created_at).toLocaleDateString() : ''}
+                    {org.created_at ? <LocalTime at={org.created_at} as="date" /> : ''}
                   </span>
                 </div>
               </Link>

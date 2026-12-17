@@ -2,7 +2,7 @@ import { BRAND_CARD, OG_CONTENT_TYPE, OG_SIZE, renderShareCard } from '@/lib/og/
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSheet, isBowlPoolOver } from '@/lib/bowl/server'
 import { normalizeSubmitSlug } from '@/lib/bowl/submit-slug'
-import { fmtLockLabel } from '@/lib/bowl/format'
+import { SITE_TIMEZONE, fmtMoment } from '@/lib/display-time'
 
 // The public page's card; the private entries pages point at it by URL (never with a token).
 // Only what the public page shows a signed-out visitor: name, season, open or locked, the lock,
@@ -29,7 +29,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
     stamp: locked ? (over ? 'Final' : 'Locked') : undefined,
     detail: locked
       ? `${found.entryCount} ${found.entryCount === 1 ? 'entry' : 'entries'}`
-      : open ? `Entries close ${fmtLockLabel(open.lockAt)}` : undefined,
+      : open ? `Entries close ${fmtMoment(open.lockAt, SITE_TIMEZONE)}` : undefined,
     motif: 'bracket',
   })
 }

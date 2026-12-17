@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { SheetGame } from '@/lib/bowl/entry-rules'
 import type { Seeds, Slot, SlotPicks } from '@/lib/bowl/bracket'
 import { bracketView, pickSlot, targetId, type BracketGameView } from '@/lib/bowl/sheet-view'
+import { useViewerZone } from '@/components/local-time'
 import { TeamButton } from './team-button'
 
 /** The tap behind a change: which game, which team. */
@@ -32,7 +33,8 @@ export function BracketPicker({
   /** The server's message for a bracket game, shown under it. */
   errors?: Partial<Record<Slot, string>>
 }) {
-  const rounds = useMemo(() => bracketView(seeds, playoff, picks), [seeds, playoff, picks])
+  const timeZone = useViewerZone()
+  const rounds = useMemo(() => bracketView(seeds, playoff, picks, timeZone), [seeds, playoff, picks, timeZone])
 
   return (
     <div className="min-[900px]:grid min-[900px]:grid-cols-4 min-[900px]:gap-x-5">

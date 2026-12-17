@@ -3,19 +3,14 @@ import { render, screen } from '@testing-library/react'
 import { PoolStatusTag } from '../pool-status-tag'
 
 describe('PoolStatusTag', () => {
-  it('renders each generic status as before when no label is given', () => {
-    const { rerender } = render(<PoolStatusTag status="open" />)
+  it('says the shared word for the step, each with its own look', () => {
+    const { rerender } = render(<PoolStatusTag step="accepting" />)
     expect(screen.getByText('Accepting entries')).toHaveClass('border-ledger/40', 'bg-ledger-tint', 'text-ledger')
-    rerender(<PoolStatusTag status="draft" />)
-    expect(screen.getByText('Draft')).toHaveClass('border-dashed')
-    rerender(<PoolStatusTag status="mystery" />)
-    expect(screen.getByText('mystery')).toBeInTheDocument()
-  })
-
-  it('a label replaces the words; the look still follows the status', () => {
-    render(<PoolStatusTag status="draft" label="Not open yet" />)
-    const tag = screen.getByText('Not open yet')
-    expect(tag).toHaveClass('border-dashed', 'text-ink-muted')
-    expect(screen.queryByText('Draft')).not.toBeInTheDocument()
+    rerender(<PoolStatusTag step="setup" />)
+    expect(screen.getByText('Setting up')).toHaveClass('border-dashed')
+    rerender(<PoolStatusTag step="playing" />)
+    expect(screen.getByText('In progress')).toHaveClass('border-ink')
+    rerender(<PoolStatusTag step="finished" />)
+    expect(screen.getByText('Finished')).toHaveClass('bg-paper-shade')
   })
 })

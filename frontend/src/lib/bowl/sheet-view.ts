@@ -5,7 +5,8 @@ import {
   SLOTS, firstRoundLabel, placeholderSlotLabel, pruneBracket, roundOf, slotTeams, type Seeds, type Slot, type SlotPicks, type TeamSnap,
 } from './bracket'
 import { validateSubmission, type Draft, type Sheet, type SheetGame, type SubmissionError } from './entry-rules'
-import { TBD_DATE_TIMEZONE, dayKey, fmtDayHeading, fmtKickoffTime, fmtShortDay } from './format'
+import { dayKey, fmtClockZone, fmtDayHeading, fmtShortDay } from '@/lib/display-time'
+import { dayZone } from './format'
 
 // ---- The bowls, by day ----
 
@@ -14,18 +15,17 @@ export interface BowlDay { key: string; label: string; games: SheetGame[] }
 const DATE_TBD_KEY = 'tbd'
 
 /**
- * Bowls under Central-time day headings, days in calendar order and games in kickoff
- * order within a day. A game with a date but no time yet sits under its ESPN date
- * (see TBD_DATE_TIMEZONE); games with no kickoff at all go last under "Date TBD".
+ * Bowls under the day they kick off in `timeZone`, days in calendar order and games in kickoff
+ * order within a day. A game with a date but no time yet sits under its ESPN date (`dayZone`); games with no kickoff at all go last under "Date TBD".
  */
-export function bowlDays(bowls: SheetGame[]): BowlDay[] {
+export function bowlDays(bowls: SheetGame[], timeZone: string): BowlDay[] {
   const byKey = new Map<string, BowlDay>()
   const ordered = [...bowls].sort((a, b) => instant(a) - instant(b))
   for (const g of ordered) {
-    const key = g.kickoff_at ? dayKey(g.kickoff_at, zoneOf(g)) : DATE_TBD_KEY
+    const key = g.kickoff_at ? dayKey(g.kickoff_at, dayZone(g.kickoff_tbd, timeZone)) : DATE_TBD_KEY
     let day = byKey.get(key)
     if (!day) {
-      day = { key, label: g.kickoff_at ? fmtDayHeading(g.kickoff_at, zoneOf(g)) : 'Date TBD', games: [] }
+      day = { key, label: g.kickoff_at ? fmtDayHeading(g.kickoff_at, dayZone(g.kickoff_tbd, timeZone)) : 'Date TBD', games: [] }
       byKey.set(key, day)
     }
     day.games.push(g)
@@ -36,13 +36,12 @@ export function bowlDays(bowls: SheetGame[]): BowlDay[] {
   )
 }
 
-/** "7:00 PM" Central, or "time TBD" when ESPN hasn't set one. */
-export function kickoffLabel(g: Pick<SheetGame, 'kickoff_at' | 'kickoff_tbd'>): string {
-  return g.kickoff_at && !g.kickoff_tbd ? fmtKickoffTime(g.kickoff_at) : 'time TBD'
+/** "7:00 PM CT", or "time TBD" when ESPN hasn't set one. */
+export function kickoffLabel(g: Pick<SheetGame, 'kickoff_at' | 'kickoff_tbd'>, timeZone: string): string {
+  return g.kickoff_at && !g.kickoff_tbd ? fmtClockZone(g.kickoff_at, timeZone) : 'time TBD'
 }
 
 const instant = (g: SheetGame) => (g.kickoff_at ? Date.parse(g.kickoff_at) : Number.POSITIVE_INFINITY)
-const zoneOf = (g: Pick<SheetGame, 'kickoff_tbd'>) => (g.kickoff_tbd ? TBD_DATE_TIMEZONE : undefined)
 
 /** Whether a bowl has a pick that is one of its two teams. */
 export function bowlPicked(bowlPicks: Record<string, string>, g: SheetGame): boolean {
@@ -67,12 +66,12 @@ export const PLAYOFF_ORDER: Slot[] = BRACKET_ROUNDS.flatMap(r => r.slots)
 const WAITING_ON = { r1: 'TBD', qf: 'Your Round 1 pick', sf: 'Your quarterfinal pick', final: 'Your semifinal pick' } as const
 
 /**
- * "Rose Bowl · Thu, Jan 1" (Central) once ESPN has put a game in the slot (it then has a date).
+ * "Rose Bowl · Thu, Jan 1" once ESPN has put a game in the slot (it then has a date).
  * Before that, the slot's place in the bracket (`placeholderSlotLabel`: "Quarterfinal · 1 seed's
  * game"), or "Championship" for the final.
  */
-export function slotLabel(slot: Slot, game: Pick<SheetGame, 'name' | 'kickoff_at' | 'kickoff_tbd'> | undefined): string {
-  const day = game?.kickoff_at ? fmtShortDay(game.kickoff_at, zoneOf(game)) : null
+export function slotLabel(slot: Slot, game: Pick<SheetGame, 'name' | 'kickoff_at' | 'kickoff_tbd'> | undefined, timeZone: string): string {
+  const day = game?.kickoff_at ? fmtShortDay(game.kickoff_at, dayZone(game.kickoff_tbd, timeZone)) : null
   // First Round games are told apart by their pairing (ESPN names them all alike).
   const pairing = firstRoundLabel(slot)
   if (pairing) return day ? `${pairing} · ${day}` : pairing
@@ -116,7 +115,7 @@ function lineFor(game: SheetGame | undefined, ids: [string | null, string | null
 }
 
 /** The bracket as laid out: each round's games with their label, both sides (seeded), the pick and the line. */
-export function bracketView(seeds: Seeds, playoff: SheetGame[], picks: SlotPicks): BracketRoundView[] {
+export function bracketView(seeds: Seeds, playoff: SheetGame[], picks: SlotPicks, timeZone: string): BracketRoundView[] {
   const known = seedTeams(seeds)
   return BRACKET_ROUNDS.map(({ title, slots }) => ({
     title,
@@ -132,7 +131,7 @@ export function bracketView(seeds: Seeds, playoff: SheetGame[], picks: SlotPicks
       const game = playoff.find(g => g.slot === slot)
       return {
         slot,
-        label: slotLabel(slot, game),
+        label: slotLabel(slot, game, timeZone),
         sides: [side(ids[0]), side(ids[1])],
         pick: pick && ids.includes(pick) ? pick : null,
         line: lineFor(game, ids),
@@ -227,8 +226,8 @@ export type SheetTarget =
   | { kind: 'field'; field: SheetField }
 
 /** The first bowl in display order without a pick, else the first open playoff game, else the first unfinished field. */
-export function firstUnpicked(draft: Draft, sheet: Sheet): SheetTarget | null {
-  for (const day of bowlDays(sheet.bowls)) {
+export function firstUnpicked(draft: Draft, sheet: Sheet, timeZone: string): SheetTarget | null {
+  for (const day of bowlDays(sheet.bowls, timeZone)) {
     for (const g of day.games) if (!bowlPicked(draft.bowlPicks, g)) return { kind: 'bowl', gameId: g.id }
   }
   const slot = PLAYOFF_ORDER.find(s => !draft.bracket[s])

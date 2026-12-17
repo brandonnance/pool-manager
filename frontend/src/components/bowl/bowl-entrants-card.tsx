@@ -16,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { confirmationStatus } from '@/lib/bowl/emails'
 import { EntrantManageDialog } from './entrant-manage-dialog'
-import { POOL_TIMEZONE } from '@/lib/desperation/schedule'
+import { LocalTime } from '@/components/local-time'
 import type { BowlDashboardData } from '@/lib/data/bowl'
 
 type Entrant = BowlDashboardData['entrants'][number]
@@ -59,14 +59,6 @@ function emailedLine(r: RunResult): string {
 
 const skippedLine = (n: number) => `${n} skipped: their confirmation email never went out. Fix the email first.`
 
-/** "Sat, Dec 12, 11:00 AM CT" */
-function fmtCT(iso: string): string {
-  const d = new Date(iso)
-  const day = d.toLocaleDateString('en-US', { timeZone: POOL_TIMEZONE, weekday: 'short', month: 'short', day: 'numeric' })
-  const time = d.toLocaleTimeString('en-US', { timeZone: POOL_TIMEZONE, hour: 'numeric', minute: '2-digit' })
-  return `${day}, ${time} CT`
-}
-
 /**
  * The stored error opens on tap, click and keyboard (a title attribute alone doesn't reach phones).
  * No hover handlers: a phone sends a mouse-enter just before the tap's click, so the tap would
@@ -97,12 +89,12 @@ function NotSent({ error, text = 'Email not sent' }: { error: string | null; tex
 /** The confirmation status wording, shared by the table and the phone list. */
 function Confirmation({ entrant: e }: { entrant: Entrant }) {
   if (confirmationStatus(e) === 'sent' && e.confirmation_sent_at) {
-    return <span>Email sent {fmtCT(e.confirmation_sent_at)}</span>
+    return <span>Email sent <LocalTime at={e.confirmation_sent_at} /></span>
   }
   return (
     <>
       <NotSent error={e.confirmation_error} />
-      {e.confirmation_sent_at && <p className="text-xs text-ink-muted">Last sent {fmtCT(e.confirmation_sent_at)}</p>}
+      {e.confirmation_sent_at && <p className="text-xs text-ink-muted">Last sent <LocalTime at={e.confirmation_sent_at} /></p>}
     </>
   )
 }

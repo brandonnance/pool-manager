@@ -64,7 +64,7 @@ export interface ShareCardProps {
   stamp?: string
   /** Quieter green tag for open states: OPEN TO JOIN */
   tag?: string
-  /** Plain status line next to the stamp/tag: "Week 3 · picks lock Sun 12:00 PM CT" */
+  /** Plain status line next to the stamp/tag: "Week 3 · picks lock Sun 1:00 PM ET" */
   detail?: string
   motif?: ShareMotif
 }

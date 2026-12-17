@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { rankByPoints } from '@/lib/desperation/scoring'
 import type { BoardPayload, BoardEntry } from '@/lib/desperation/types'
-import { fmtLockCT } from './format'
+import { useViewerZone } from '@/components/local-time'
+import { fmtWeekdayClock } from '@/lib/display-time'
 import type { WeekResult } from '@/lib/desperation/types'
 import { WeekStrip, CELL_STYLES } from './week-strip'
 import { PlayoffStandings } from './playoff-standings'
@@ -33,6 +34,7 @@ export function StandingsPanel({ board }: Props) {
     return rows.map((r) => ({ ...r, entry: byId.get(r.entryId)! }))
   }, [entries, seasonWeek])
 
+  const timeZone = useViewerZone()
   const me = entries.find((e) => e.isMe)
   const [open, setOpen] = useState<Set<string>>(() => new Set(me ? [me.id] : []))
   const toggle = (id: string) =>
@@ -45,7 +47,7 @@ export function StandingsPanel({ board }: Props) {
 
   const current = weeks.find((w) => w.week_number === currentWeek)
   const currentDone = current?.status === 'final'
-  const hiddenTitle = current ? `Hidden until ${fmtLockCT(current.lock_at)}` : 'Hidden until the week locks'
+  const hiddenTitle = current ? `Hidden until ${fmtWeekdayClock(current.lock_at, timeZone)}` : 'Hidden until the week locks'
 
   // rank | player | strip | season   (under lg the strip drops below the player name: 17 weeks leave no room beside it)
   const grid = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] lg:grid-cols-[2rem_minmax(0,1fr)_auto_3.5rem] items-center gap-x-2 sm:gap-x-3'

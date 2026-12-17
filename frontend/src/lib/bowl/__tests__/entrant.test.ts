@@ -313,8 +313,8 @@ describe('entrantEntries', () => {
 
   it("labels each entry's picks exactly as the done screen does, with each game's round", () => {
     const [one, two] = entrantEntries(rows, picks, sheet, true)
-    const doneOne = donePicks(sheet, { bowlPicks: bowlPicksOf('away'), bracket: bracketOne })
-    const doneTwo = donePicks(sheet, { bowlPicks: bowlPicksOf('home'), bracket: bracketTwo })
+    const doneOne = donePicks(sheet, { bowlPicks: bowlPicksOf('away'), bracket: bracketOne }, 'America/New_York')
+    const doneTwo = donePicks(sheet, { bowlPicks: bowlPicksOf('home'), bracket: bracketTwo }, 'America/New_York')
 
     expect(one.picks.map(({ game, team }) => ({ game, team }))).toEqual(doneOne.picks)
     expect(one.champion).toBe(doneOne.champion)

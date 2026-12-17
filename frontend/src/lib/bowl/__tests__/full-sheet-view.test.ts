@@ -3,6 +3,10 @@ import type { BoardGame } from '../board'
 import type { Round } from '../bracket'
 import { roundTag, sheetHead, sheetStartGameId } from '../full-sheet-view'
 
+// The viewer's zone in these tests
+const CT = 'America/Chicago'
+
+
 const team = (id: string, abbr: string) => ({ id, abbr, name: `Team ${abbr}`, rank: null, logo: null })
 const H = team('h', 'HOM')
 const A = team('a', 'AWY')
@@ -26,7 +30,7 @@ describe('roundTag', () => {
 
 describe('sheetHead', () => {
   it('a final game: away then home with scores, the winner marked, Final', () => {
-    const head = sheetHead(bg({ id: 'q', name: 'Orange Bowl', round: 'qf', slot: 'QFA', status: 'final', homeScore: 17, awayScore: 15 }))
+    const head = sheetHead(bg({ id: 'q', name: 'Orange Bowl', round: 'qf', slot: 'QFA', status: 'final', homeScore: 17, awayScore: 15 }), CT)
     expect(head).toEqual({
       id: 'q',
       title: 'Orange Bowl',
@@ -35,25 +39,25 @@ describe('sheetHead', () => {
       status: 'Final',
       live: false,
     })
-    expect(sheetHead(bg({ status: 'final', homeScore: 3, awayScore: 10 })).sides.map(s => s.won)).toEqual([true, false])
+    expect(sheetHead(bg({ status: 'final', homeScore: 3, awayScore: 10 }), CT).sides.map(s => s.won)).toEqual([true, false])
   })
 
   it('a final tie marks no winner', () => {
-    expect(sheetHead(bg({ status: 'final', homeScore: 7, awayScore: 7 })).sides.map(s => s.won)).toEqual([false, false])
+    expect(sheetHead(bg({ status: 'final', homeScore: 7, awayScore: 7 }), CT).sides.map(s => s.won)).toEqual([false, false])
   })
 
   it('a live game: scores, no winner yet, the period and clock', () => {
-    const head = sheetHead(bg({ status: 'in_progress', homeScore: 27, awayScore: 7, period: 3, clock: '4:12' }))
+    const head = sheetHead(bg({ status: 'in_progress', homeScore: 27, awayScore: 7, period: 3, clock: '4:12' }), CT)
     expect(head.sides).toEqual([{ text: 'AWY 7', won: false }, { text: 'HOM 27', won: false }])
     expect(head.status).toBe('Q3 4:12')
     expect(head.live).toBe(true)
     expect(head.tag).toBeNull()
-    expect(sheetHead(bg({ status: 'in_progress', homeScore: 0, awayScore: 0, period: 2, clock: '0:00' })).status).toBe('Half')
+    expect(sheetHead(bg({ status: 'in_progress', homeScore: 0, awayScore: 0, period: 2, clock: '0:00' }), CT).status).toBe('Half')
   })
 
-  it('an upcoming game: the teams without scores and its date in Central', () => {
+  it('an upcoming game: the teams without scores and its date where the viewer is', () => {
     // 7:00 PM Central on Dec 27 is already Dec 28 in UTC.
-    const head = sheetHead(bg({ round: 'sf', slot: 'SFA', name: 'Peach Bowl', kickoffAt: '2026-12-28T01:00:00Z' }))
+    const head = sheetHead(bg({ round: 'sf', slot: 'SFA', name: 'Peach Bowl', kickoffAt: '2026-12-28T01:00:00Z' }), CT)
     expect(head.sides).toEqual([{ text: 'AWY', won: false }, { text: 'HOM', won: false }])
     expect(head.status).toBe('12/27')
     expect(head.tag).toBe('Semi')
@@ -61,8 +65,8 @@ describe('sheetHead', () => {
   })
 
   it('a time-TBD game keeps its own date; no kickoff reads Date TBD; a missing team reads TBD', () => {
-    expect(sheetHead(bg({ kickoffAt: '2027-01-01T05:00:00Z', kickoffTbd: true })).status).toBe('1/1')
-    const open = sheetHead(bg({ round: 'final', slot: 'F', name: 'National Championship', home: null, away: null, kickoffAt: null }))
+    expect(sheetHead(bg({ kickoffAt: '2027-01-01T05:00:00Z', kickoffTbd: true }), CT).status).toBe('1/1')
+    const open = sheetHead(bg({ round: 'final', slot: 'F', name: 'National Championship', home: null, away: null, kickoffAt: null }), CT)
     expect(open.status).toBe('Date TBD')
     expect(open.sides).toEqual([{ text: 'TBD', won: false }, { text: 'TBD', won: false }])
     expect(open.tag).toBe('Final')
@@ -70,15 +74,15 @@ describe('sheetHead', () => {
   })
 
   it('a voided game reads Void, keeps any score and marks no winner', () => {
-    const head = sheetHead(bg({ voided: true, status: 'final', homeScore: 21, awayScore: 3 }))
+    const head = sheetHead(bg({ voided: true, status: 'final', homeScore: 21, awayScore: 3 }), CT)
     expect(head.status).toBe('Void')
     expect(head.sides).toEqual([{ text: 'AWY 3', won: false }, { text: 'HOM 21', won: false }])
     expect(head.live).toBe(false)
-    expect(sheetHead(bg({ voided: true, status: 'in_progress', homeScore: 7, awayScore: 0, period: 1, clock: '9:00' })).live).toBe(false)
+    expect(sheetHead(bg({ voided: true, status: 'in_progress', homeScore: 7, awayScore: 0, period: 1, clock: '9:00' }), CT).live).toBe(false)
   })
 
   it("title: a playoff slot's place in the bracket until it is scheduled", () => {
-    expect(sheetHead(bg({ round: 'qf', slot: 'QFA', kickoffAt: null, name: 'Quarterfinal' })).title).toBe("Quarterfinal · 1 seed's game")
+    expect(sheetHead(bg({ round: 'qf', slot: 'QFA', kickoffAt: null, name: 'Quarterfinal' }), CT).title).toBe("Quarterfinal · 1 seed's game")
   })
 })
 

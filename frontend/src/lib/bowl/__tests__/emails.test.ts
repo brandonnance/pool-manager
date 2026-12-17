@@ -11,7 +11,7 @@ describe('confirmationEmail', () => {
   it('subject and contents', () => {
     const { subject, html } = confirmationEmail(base)
     expect(subject).toBe('Your Bowl Buster entry: Hail Mary Hank')
-    for (const s of ['https://x.test/bowls/b/e/abc', 'Pop-Tarts Bowl', 'BYU', 'Indiana', '52', 'Dec 12', '11:00 AM']) expect(html).toContain(s)
+    for (const s of ['https://x.test/bowls/b/e/abc', 'Pop-Tarts Bowl', 'BYU', 'Indiana', '52', 'Dec 12', '12:00 PM ET']) expect(html).toContain(s)
   })
   it('says the same link becomes the way to the leaderboard once picks lock', () => {
     const { html } = confirmationEmail(base)
@@ -135,7 +135,7 @@ describe('repickNoticeEmail', () => {
     const { subject, html } = repickNoticeEmail(input, url)
     expect(subject).toBe('Pick needed: Bowl Buster Test')
     expect(html).not.toContain('<b>x</b>')
-    for (const s of ['&lt;b&gt;x&lt;/b&gt;', 'Pop-Tarts Bowl: Iowa State vs Miami &amp; Co', 'Second', 'D: E vs F', 'Sat, Dec 12 at 11:00 AM Central', 'Make my picks']) expect(html).toContain(s)
+    for (const s of ['&lt;b&gt;x&lt;/b&gt;', 'Pop-Tarts Bowl: Iowa State vs Miami &amp; Co', 'Second', 'D: E vs F', 'Sat, Dec 12 at 12:00 PM ET', 'Make my picks']) expect(html).toContain(s)
     expect(html.split(url)).toHaveLength(2)
   })
 })

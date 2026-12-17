@@ -1,29 +1,20 @@
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { STEP_LABEL, type PoolStep } from '@/lib/pools/pool-step'
 
-const LABELS: Record<string, string> = {
-  draft: 'Draft',
-  open: 'Accepting entries',
-  locked: 'In progress',
-  completed: 'Completed',
+/** How each step looks: the same box on the pool page's strip. */
+export const STEP_LOOK: Record<PoolStep, string> = {
+  setup: 'border-dashed border-field text-ink-muted',
+  accepting: 'border-ledger/40 bg-ledger-tint text-ledger',
+  playing: 'border-ink text-ink',
+  finished: 'border-rule bg-paper-shade text-ink-muted',
 }
 
-const STYLES: Record<string, string> = {
-  draft: 'border-dashed border-field text-ink-muted',
-  open: 'border-ledger/40 bg-ledger-tint text-ledger',
-  locked: 'border-ink text-ink',
-  completed: 'border-rule bg-paper-shade text-ink-muted',
-}
-
-/**
- * One pool-status vocabulary for the dashboard, org pages, and pool pages. `label`, when given,
- * replaces the words (a pool type whose real state is not its generic status); the look still
- * follows `status`.
- */
-export function PoolStatusTag({ status, className, label }: { status: string; className?: string; label?: string }) {
+/** One pool-status vocabulary for the dashboard, org pages, and pool pages. */
+export function PoolStatusTag({ step, className }: { step: PoolStep; className?: string }) {
   return (
-    <Badge variant="outline" className={cn(STYLES[status], className)}>
-      {label ?? LABELS[status] ?? status}
+    <Badge variant="outline" className={cn(STEP_LOOK[step], className)}>
+      {STEP_LABEL[step]}
     </Badge>
   )
 }

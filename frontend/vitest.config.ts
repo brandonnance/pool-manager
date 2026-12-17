@@ -2,6 +2,10 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
+// The tests' viewer sits in Central time, so a time left in Eastern (what the server shows) or in
+// the machine's own zone is caught.
+process.env.TZ = 'America/Chicago'
+
 export default defineConfig({
   plugins: [react()],
   test: {

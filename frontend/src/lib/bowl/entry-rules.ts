@@ -25,31 +25,8 @@ export function beforeLock(pool: Pick<BowlPoolRow, 'lock_at'>, poolStatus: strin
   return poolStatus === 'open' && !!pool.lock_at && now.getTime() < Date.parse(pool.lock_at)
 }
 
-/** How each entry state reads: the one map behind the settings card and the pool page's header tag. */
-export const ENTRY_STATE_LABEL: Record<EntryState, string> = {
-  open: 'Accepting entries',
-  not_open: 'Not open yet',
-  locked: 'Locked',
-}
-
 /** Why the commissioner can't finish the pool yet. */
 export const NOT_OVER_ERROR = 'The pool is not over yet. Every game must be final or voided.'
-
-/**
- * The pool page's header tag for a Bowl Buster pool. Its generic status is 'open' from creation,
- * so the tag shows the entry state instead, in the settings card's words, with the look of the
- * generic status that means the same thing (not open yet looks like a draft).
- */
-export function bowlStatusTag(
-  pool: Pick<BowlPoolRow, 'entries_open' | 'lock_at'>,
-  poolStatus: string,
-  now: Date,
-): { status: 'draft' | 'open' | 'locked' | 'completed'; label: string } {
-  // A finished pool (the commissioner marked it done) reads Final, with the generic completed look.
-  if (poolStatus === 'completed') return { status: 'completed', label: 'Final' }
-  const state = entryState(pool, poolStatus, now)
-  return { status: state === 'not_open' ? 'draft' : state, label: ENTRY_STATE_LABEL[state] }
-}
 
 /** Plain-language reasons entries can't be opened yet. Empty = OK to open. */
 export function openEntriesBlockers(pool: BowlPoolRow, games: BowlGameRow[], now: Date): string[] {

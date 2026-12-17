@@ -49,7 +49,7 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
     expect(screen.getByText(/the games will be added here/i)).toBeInTheDocument()
   })
 
-  it('still says so after numbers are locked, and offers no Complete Pool button', () => {
+  it('still says so after numbers are locked', () => {
     render(
       <PlayoffContent
         {...baseProps}
@@ -61,8 +61,6 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
       />
     )
     expect(screen.getByText(/the games will be added here/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /complete pool/i })).not.toBeInTheDocument()
-    expect(screen.getByText(/can be completed once its games are added/i)).toBeInTheDocument()
   })
 
   it('promises neither bowls nor the playoff before games are loaded, and shows the playoff legend', () => {

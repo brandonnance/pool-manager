@@ -5,19 +5,16 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { formatSlugInput, validateSlugFormat } from '@/lib/slug'
 import { squaresEventName } from '@/lib/squares/labels'
-import { lockNumbers } from '@/lib/squares/pool-controls'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Copy, ExternalLink, Lock, Edit2, Check, X, Trophy, CheckCircle2 } from 'lucide-react'
+import { Copy, ExternalLink, Edit2, Check, X } from 'lucide-react'
 
 interface PoolSettingsProps {
   sqPoolId: string
-  poolId: string
   publicSlug: string | null
   numbersLocked: boolean
   reverseScoring: boolean
@@ -30,8 +27,6 @@ interface PoolSettingsProps {
   poolStatus: string
   onBulkAssignClick: () => void
   isSuperAdmin?: boolean
-  allGamesFinal?: boolean
-  finalGamesCount?: number
   totalGamesCount?: number
   /** A game is being played or finished: reverse scoring can no longer change */
   anyGameStarted?: boolean
@@ -48,7 +43,6 @@ const RANDOM_NAMES = [
 
 export function PoolSettings({
   sqPoolId,
-  poolId,
   publicSlug,
   numbersLocked,
   reverseScoring,
@@ -59,14 +53,10 @@ export function PoolSettings({
   poolStatus,
   onBulkAssignClick,
   isSuperAdmin = false,
-  allGamesFinal = false,
-  finalGamesCount = 0,
   totalGamesCount = 0,
   anyGameStarted = false,
 }: PoolSettingsProps) {
   const router = useRouter()
-  const [isLocking, setIsLocking] = useState(false)
-  const [isCompleting, setIsCompleting] = useState(false)
   const [isUpdatingSlug, setIsUpdatingSlug] = useState(false)
   const [isUpdatingReverse, setIsUpdatingReverse] = useState(false)
   const [isAutoFilling, setIsAutoFilling] = useState(false)
@@ -98,33 +88,6 @@ export function PoolSettings({
     } catch {
       setError('Failed to copy to clipboard')
     }
-  }
-
-  const handleLockNumbers = async () => {
-    if (numbersLocked) return
-    if (
-      !confirm(
-        'Lock the numbers? This draws the row and column numbers for everyone to see. It cannot be undone and the numbers cannot be drawn again.'
-      )
-    ) {
-      return
-    }
-
-    setIsLocking(true)
-    setError(null)
-
-    const result = await lockNumbers(createClient(), { sqPoolId, poolId })
-    if (!result.ok) {
-      setError(result.error)
-      setIsLocking(false)
-      // Locked from another tab or by another commissioner: show that grid
-      if (result.alreadyLocked) router.refresh()
-      return
-    }
-
-    // Don't set isLocking to false - let the page refresh with new numbersLocked state
-    // which will show the "Locked" badge instead of the button
-    router.refresh()
   }
 
   const handleUpdateSlug = async () => {
@@ -254,30 +217,6 @@ export function PoolSettings({
     router.refresh()
   }
 
-  const handleComplete = async () => {
-    if (!confirm('Are you sure you want to complete this pool? This will finalize the grid and no more scores can be entered.')) {
-      return
-    }
-
-    setIsCompleting(true)
-    setError(null)
-
-    const supabase = createClient()
-
-    const { error: updateError } = await supabase
-      .from('pools')
-      .update({ status: 'completed' })
-      .eq('id', poolId)
-
-    if (updateError) {
-      setError(updateError.message)
-      setIsCompleting(false)
-      return
-    }
-
-    router.refresh()
-  }
-
   const isCompleted = poolStatus === 'completed'
 
   // Completed pools show a read-only archive view
@@ -285,12 +224,9 @@ export function PoolSettings({
     return (
       <Card>
         <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-            <Trophy className="size-5 text-ink" />
-            <CardTitle className="text-base">Pool Complete</CardTitle>
-          </div>
+          <CardTitle className="text-base">Pool Settings</CardTitle>
           <CardDescription>
-            This pool has been finalized. No further changes can be made.
+            The pool is finished. Nothing here can change any more.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -474,35 +410,6 @@ export function PoolSettings({
           </p>
         </div>
 
-        {/* Lock Numbers */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>Grid Numbers</Label>
-              <p className="text-xs text-muted-foreground">
-                {numbersLocked
-                  ? 'Numbers have been assigned'
-                  : 'Lock to randomly assign row/column numbers'}
-              </p>
-            </div>
-            {numbersLocked ? (
-              <Badge variant="default" className="gap-1">
-                <Lock className="size-3" />
-                Locked
-              </Badge>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleLockNumbers}
-                disabled={isLocking}
-              >
-                {isLocking ? 'Locking...' : 'Lock Numbers'}
-              </Button>
-            )}
-          </div>
-        </div>
-
         {/* Reverse Scoring */}
         <div className="flex items-center justify-between">
           <div>
@@ -547,36 +454,6 @@ export function PoolSettings({
             <p className="text-xs text-muted-foreground mt-1 text-center">
               Fills empty squares with random names
             </p>
-          </div>
-        )}
-
-        {/* Complete Pool */}
-        {poolStatus === 'locked' && (
-          <div className="pt-2 border-t">
-            {allGamesFinal ? (
-              <Button
-                onClick={handleComplete}
-                disabled={isCompleting}
-                className="w-full"
-              >
-                <CheckCircle2 className="size-4 mr-1.5" />
-                {isCompleting ? 'Completing...' : 'Complete Pool'}
-              </Button>
-            ) : totalGamesCount === 0 ? (
-              <div className="text-sm text-muted-foreground bg-muted rounded-md p-3">
-                <p className="font-medium">No games yet</p>
-                <p className="text-xs mt-1">
-                  The pool can be completed once its games are added and final.
-                </p>
-              </div>
-            ) : (
-              <div className="text-sm text-muted-foreground bg-muted rounded-md p-3">
-                <p className="font-medium">Games in progress</p>
-                <p className="text-xs mt-1">
-                  {finalGamesCount} of {totalGamesCount} games final
-                </p>
-              </div>
-            )}
           </div>
         )}
 
