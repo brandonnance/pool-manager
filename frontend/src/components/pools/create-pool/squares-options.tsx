@@ -1,0 +1,103 @@
+'use client'
+
+import type { UseFormReturn } from 'react-hook-form'
+import type { CreatePoolValues } from '@/lib/form-schemas'
+import { BOWL_SEASON_EVENT_TYPE } from '@/lib/squares/event-types'
+import { Input } from '@/components/ui/input'
+import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
+import { cn } from '@/lib/utils'
+
+type EventType = CreatePoolValues['squaresEventType']
+type ScoringMode = CreatePoolValues['scoringMode']
+
+const GAMES: { value: EventType; name: string; line: string }[] = [
+  { value: 'nfl_playoffs', name: 'NFL playoffs', line: 'All 13 playoff games' },
+  { value: 'march_madness', name: 'March Madness', line: 'All 63 tournament games' },
+  { value: 'single_game', name: 'One game', line: 'The Super Bowl or any single game' },
+  { value: BOWL_SEASON_EVENT_TYPE, name: 'College football', line: 'The playoff, or every bowl too' },
+]
+
+const SCORING: { value: ScoringMode; name: string; line: string }[] = [
+  { value: 'quarter', name: 'After each quarter', line: 'Q1, half, Q3 and final' },
+  { value: 'score_change', name: 'Every score', line: 'A winner each time the score changes' },
+  { value: 'hybrid', name: 'Both', line: 'Every score, plus each quarter' },
+]
+
+function Choice({ chosen, name, line, onClick }: { chosen: boolean; name: string; line: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={chosen}
+      onClick={onClick}
+      className={cn(
+        'flex min-h-11 flex-col items-start rounded-lg border p-3 text-left transition-colors',
+        chosen ? 'border-primary bg-primary/10' : 'border-border hover:border-ink'
+      )}
+    >
+      <span className="text-sm font-medium">{name}</span>
+      <span className="text-xs text-muted-foreground">{line}</span>
+    </button>
+  )
+}
+
+/** Step 2 for Squares: which games, and for one game, its name, teams and how winners are picked */
+export function SquaresOptions({ form }: { form: UseFormReturn<CreatePoolValues> }) {
+  const eventType = form.watch('squaresEventType')
+  const scoringMode = form.watch('scoringMode')
+
+  return (
+    <div className="space-y-4">
+      <fieldset className="space-y-2">
+        <legend className="mb-2 text-sm font-medium">Which games?</legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {GAMES.map((g) => (
+            <Choice key={g.value} chosen={eventType === g.value} name={g.name} line={g.line}
+              onClick={() => form.setValue('squaresEventType', g.value)} />
+          ))}
+        </div>
+        {eventType === BOWL_SEASON_EVENT_TYPE && (
+          <p className="text-xs text-muted-foreground">
+            People can sign up right away. You choose the playoff alone or every bowl as well when you
+            load the games from ESPN afterward.
+          </p>
+        )}
+      </fieldset>
+
+      {eventType === 'single_game' && (
+        <>
+          <FormField control={form.control} name="gameName" render={({ field }) => (
+            <FormItem>
+              <FormLabel>Game</FormLabel>
+              <FormControl><Input placeholder="Super Bowl LXI" {...field} /></FormControl>
+              <FormMessage />
+            </FormItem>
+          )} />
+          <div className="grid grid-cols-2 gap-3">
+            <FormField control={form.control} name="awayTeam" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Away team</FormLabel>
+                <FormControl><Input placeholder="Not known yet" {...field} /></FormControl>
+              </FormItem>
+            )} />
+            <FormField control={form.control} name="homeTeam" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Home team</FormLabel>
+                <FormControl><Input placeholder="Not known yet" {...field} /></FormControl>
+              </FormItem>
+            )} />
+          </div>
+          <p className="-mt-2 text-xs text-muted-foreground">You can add the teams later.</p>
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium">How winners are picked</legend>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {SCORING.map((s) => (
+                <Choice key={s.value} chosen={scoringMode === s.value} name={s.name} line={s.line}
+                  onClick={() => form.setValue('scoringMode', s.value)} />
+              ))}
+            </div>
+          </fieldset>
+        </>
+      )}
+    </div>
+  )
+}

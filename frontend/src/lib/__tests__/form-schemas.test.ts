@@ -3,7 +3,6 @@ import { createPoolSchema } from '../form-schemas'
 
 const base = {
   name: 'Bowl Season Squares',
-  seasonLabel: '',
   poolType: 'squares' as const,
   reverseScoring: true,
   scoringMode: 'quarter' as const,
@@ -20,5 +19,19 @@ describe('createPoolSchema squares event type', () => {
 
   it('rejects an event type the database would refuse', () => {
     expect(createPoolSchema.safeParse({ ...base, squaresEventType: 'bowl_season' }).success).toBe(false)
+  })
+})
+
+describe('createPoolSchema link', () => {
+  const squares = { ...base, squaresEventType: 'nfl_playoffs' as const }
+  it('says in plain words what is wrong with a link', () => {
+    const short = createPoolSchema.safeParse({ ...squares, publicSlug: 'ab' })
+    expect(short.success ? '' : short.error.issues[0].message).toBe('A link needs at least 3 letters or numbers.')
+    const odd = createPoolSchema.safeParse({ ...squares, publicSlug: 'Big Pool' })
+    expect(odd.success ? '' : odd.error.issues[0].message).toBe('A link can use only small letters, numbers and dashes.')
+  })
+
+  it('has no season label', () => {
+    expect(Object.keys(createPoolSchema.shape)).not.toContain('seasonLabel')
   })
 })

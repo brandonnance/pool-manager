@@ -32,7 +32,6 @@ const slugRegex = /^[a-z0-9-]+$/
 
 export const createPoolSchema = z.object({
   name: z.string().min(1, 'Pool name is required').trim(),
-  seasonLabel: z.string().trim().optional().or(z.literal('')),
   poolType: z.enum(['squares', 'golf', 'march_madness', 'nfl_desperation', 'bowl_buster']),
   reverseScoring: z.boolean(),
   // Database values (sq_pools_event_type_check). 'custom' is the bowl-season pool:
@@ -50,13 +49,13 @@ export const createPoolSchema = z.object({
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['publicSlug'],
-        message: 'Slug must be at least 3 characters',
+        message: 'A link needs at least 3 letters or numbers.',
       })
     } else if (!slugRegex.test(data.publicSlug)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['publicSlug'],
-        message: 'Slug can only contain lowercase letters, numbers, and hyphens',
+        message: 'A link can use only small letters, numbers and dashes.',
       })
     }
   }

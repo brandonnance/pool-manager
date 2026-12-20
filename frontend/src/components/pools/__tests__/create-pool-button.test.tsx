@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CreatePoolButton } from '../create-pool-button'
+import { getEnabledPoolTypes } from '@/lib/site-settings'
 import { makeFakeSupabase } from './fake-supabase'
 
 const mockPush = vi.fn()
@@ -27,21 +28,31 @@ vi.mock('@/lib/slug', async (importOriginal) => ({
 // jsdom has no ResizeObserver, which the Switch in the form needs
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 
-async function createPool(poolType: 'squares' | 'nfl_desperation', options: { singleGame?: boolean } = {}) {
+const CARD = { squares: /^squares/i, nfl_desperation: /^nfl desperation/i, bowl_buster: /^bowl buster/i }
+
+/** Opens the window and presses the card for this kind of pool */
+async function openAt(poolType: keyof typeof CARD) {
   const user = userEvent.setup()
   render(<CreatePoolButton orgId="org-1" />)
   await user.click(screen.getByRole('button', { name: /^create pool$/i }))
-  if (poolType === 'nfl_desperation') {
-    await user.click(await screen.findByRole('button', { name: /nfl desperation/i }))
-  }
+  await user.click(await screen.findByRole('button', { name: CARD[poolType] }))
+  return user
+}
+
+async function submit(user: ReturnType<typeof userEvent.setup>) {
+  // the link is checked 500ms after typing; the button waits for it
+  const button = screen.getByRole('button', { name: /^create pool$/i })
+  await waitFor(() => expect(button).not.toBeDisabled())
+  await user.click(button)
+}
+
+async function createPool(poolType: keyof typeof CARD, options: { singleGame?: boolean; name?: string } = {}) {
+  const user = await openAt(poolType)
   if (options.singleGame) {
-    await user.click(await screen.findByRole('button', { name: /single game/i }))
+    await user.click(await screen.findByRole('button', { name: /^one game/i }))
   }
-  await user.type(await screen.findByLabelText(/pool name/i), 'Test Pool')
-  // the slug is checked 500ms after typing; the submit button waits for it
-  const submit = screen.getByRole('button', { name: /^create pool$/i, hidden: false })
-  await waitFor(() => expect(submit).not.toBeDisabled())
-  await user.click(submit)
+  await user.type(await screen.findByLabelText(/pool name/i), options.name ?? 'Test Pool')
+  await submit(user)
 }
 
 const POOL_ROW = { data: { id: 'pool-1' }, error: null }
@@ -134,6 +145,7 @@ describe('CreatePoolButton', () => {
       expect.stringMatching(/^pools:insert\(.*"type":"nfl_desperation".*"status":"open".*\)\.select\.single$/),
       expect.stringMatching(/^nd_pools:insert\(\{"pool_id":"pool-1","season_year":\d+,"public_slug":"test-pool"\}\)$/),
     ])
+    expect(fake.calls[0]).not.toContain('season_label')
   })
 
   it('nfl_desperation: a failing nd_pools insert shows the error and deletes nothing', async () => {
@@ -144,6 +156,119 @@ describe('CreatePoolButton', () => {
     expect(fake.calls.some(c => c.includes(':delete'))).toBe(false)
   })
 })
+
+describe('the two steps', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    fake = makeFakeSpy()
+  })
+
+  it('asks what kind of pool first, and shows a type that is switched off as Coming soon', async () => {
+    vi.mocked(getEnabledPoolTypes).mockResolvedValueOnce({
+      squares: true, golf: false, march_madness: false, nfl_desperation: true, bowl_buster: true,
+    })
+    const user = userEvent.setup()
+    render(<CreatePoolButton orgId="org-1" />)
+    await user.click(screen.getByRole('button', { name: /^create pool$/i }))
+
+    expect(await screen.findByText('What kind of pool?')).toBeInTheDocument()
+    const golf = screen.getByRole('button', { name: /^golf/i })
+    expect(golf).toBeDisabled()
+    expect(golf).toHaveTextContent('Coming soon')
+    expect(screen.getByRole('button', { name: /^march madness blind draw/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: CARD.bowl_buster })).not.toBeDisabled()
+    expect(screen.queryByLabelText(/pool name/i)).not.toBeInTheDocument()
+  })
+
+  it('then shows only that kind of pool, with Back to the cards', async () => {
+    const user = await openAt('bowl_buster')
+    expect(screen.getByRole('heading', { name: 'Bowl Buster' })).toBeInTheDocument()
+    expect(screen.queryByText(/which games/i)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /back/i }))
+    expect(screen.getByText('What kind of pool?')).toBeInTheDocument()
+  })
+
+  it('asks no season label and no reverse scoring, and a squares pool still counts reverse winners', async () => {
+    await openAt('squares')
+    expect(screen.getByText(/which games/i)).toBeInTheDocument()
+    expect(screen.queryByText(/season/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/reverse/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/slug/i)).not.toBeInTheDocument()
+
+    await createPoolFromHere('Test Pool')
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/pools/pool-1'))
+    expect(fake.calls[0]).not.toContain('season_label')
+    expect(fake.calls.find(c => c.startsWith('sq_pools:insert'))).toContain('"reverse_scoring":true')
+  })
+
+  it('shows the link as the whole address, filled in from the name', async () => {
+    const user = await openAt('bowl_buster')
+    await user.type(screen.getByLabelText(/pool name/i), 'Test Pool')
+    expect(screen.getByText(`${window.location.host}/bowls/test-pool`)).toBeInTheDocument()
+    expect(screen.getByText(/players fill out their picks/i)).toBeInTheDocument()
+  })
+
+  it('keeps a link the commissioner changed when they then change the name', async () => {
+    fake = makeFakeSupabase({ 'pools:insert': POOL_ROW })
+    const user = await openAt('bowl_buster')
+    await user.type(screen.getByLabelText(/pool name/i), 'Test Pool')
+    await user.click(screen.getByRole('button', { name: /^change/i }))
+    const link = screen.getByLabelText(/link for players/i)
+    await user.clear(link)
+    await user.type(link, 'office-bowls')
+    await user.type(screen.getByLabelText(/pool name/i), ' Again')
+
+    expect(link).toHaveValue('office-bowls')
+    await submit(user)
+    await waitFor(() => expect(mockPush).toHaveBeenCalled())
+    expect(fake.calls.find(c => c.startsWith('bowl_pools:insert'))).toContain('"public_slug":"office-bowls"')
+  })
+
+  it('says to add a link when the name gives none, for a pool that needs one, and makes nothing', async () => {
+    const user = await openAt('bowl_buster')
+    await user.type(screen.getByLabelText(/pool name/i), '!!!')
+    expect(screen.getByLabelText(/link for players/i)).toHaveValue('')
+    await submit(user)
+
+    expect(await screen.findByText(/add a link for players/i)).toBeInTheDocument()
+    expect(fake.calls).toEqual([])
+  })
+
+  it('makes a squares pool with no link when the name gives none, as before', async () => {
+    await createPool('squares', { name: '!!!' })
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/pools/pool-1'))
+    expect(fake.calls.find(c => c.startsWith('sq_pools:insert'))).toContain('"public_slug":null')
+  })
+
+  it('follows the new kind of pool after Back', async () => {
+    const user = await openAt('squares')
+    await user.click(screen.getByRole('button', { name: /^one game/i }))
+    await user.click(screen.getByRole('button', { name: /back/i }))
+    await user.click(screen.getByRole('button', { name: CARD.nfl_desperation }))
+    await user.type(screen.getByLabelText(/pool name/i), 'Test Pool')
+
+    expect(screen.getByText(`${window.location.host}/desperation/test-pool`)).toBeInTheDocument()
+    expect(screen.queryByText(/which games/i)).not.toBeInTheDocument()
+  })
+
+  it('starts again at the cards, empty, when closed and opened again', async () => {
+    const user = await openAt('bowl_buster')
+    await user.type(screen.getByLabelText(/pool name/i), 'Half Done')
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
+    await user.click(screen.getByRole('button', { name: /^create pool$/i }))
+
+    expect(await screen.findByText('What kind of pool?')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: CARD.bowl_buster }))
+    expect(screen.getByLabelText(/pool name/i)).toHaveValue('')
+  })
+})
+
+async function createPoolFromHere(name: string) {
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText(/pool name/i), name)
+  await submit(user)
+}
 
 function makeFakeSpy() {
   return makeFakeSupabase({
