@@ -231,12 +231,23 @@ describe('BowlGamesCard: held changes, the Include dialogs and voids', () => {
     expect(screen.getAllByRole('button', { name: 'Void' })).toHaveLength(bowls.length * 2) // table + phone list
   })
 
+  it('warns that voiding a finished bowl changes the standings, and says nothing of it for one still to play', () => {
+    vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
+    for (const [status, warned] of [['final', true], ['scheduled', false]] as const) {
+      const [, games] = withBowl({ status, pending_change: null })
+      render(<BowlGamesCard bowlPool={pool25} games={games} entryCount={2} />)
+      fireEvent.click(screen.getAllByRole('button', { name: 'Void' })[0])
+      expect(within(dialog()).queryByText(/already final, so the standings will change/) !== null).toBe(warned)
+      cleanup()
+    }
+  })
+
   it('voids a bowl with a reason of 3 to 120 characters', async () => {
     vi.setSystemTime(new Date('2026-12-13T12:00:00Z'))
     const fetchMock = mockFetch()
     render(<BowlGamesCard bowlPool={pool25} games={rows2025} entryCount={2} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Void' })[0])
-    expect(within(dialog()).getByText('The game is voided: it scores 0 for everyone.')).toBeInTheDocument()
+    expect(within(dialog()).getByText(/^The game is voided: it scores 0 for everyone\. The leaderboard shows everyone the reason\./)).toBeInTheDocument()
     expect(within(dialog()).queryByText(/people will see/)).not.toBeInTheDocument()
     fireEvent.change(within(dialog()).getByLabelText('Reason'), { target: { value: 'no' } })
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Void game' }))

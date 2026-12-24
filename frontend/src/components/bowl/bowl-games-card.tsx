@@ -440,7 +440,7 @@ export function BowlGamesCard({ bowlPool, games, entryCount }: Props) {
                   ? dialog.included
                     ? { title: `Add ${g.name}?`, body: `${entryCount === 1 ? 'The 1 entry' : `All ${entryCount} entries`} will owe a pick for ${g.name}. You can email them from the Entries tab.`, action: 'Add game' }
                     : { title: `Drop ${g.name}?`, body: `Everyone's pick for ${g.name} is deleted. This can't be undone.`, action: 'Drop game' }
-                  : { title: `Void ${g.name}?`, body: 'The game is voided: it scores 0 for everyone.', action: 'Void game' }
+                  : { title: `Void ${g.name}?`, body: `The game is voided: it scores 0 for everyone. The leaderboard shows everyone the reason.${g.status === 'final' ? ' This game is already final, so the standings will change.' : ''}`, action: 'Void game' }
             return (
               <AlertDialogContent>
                 <AlertDialogHeader>

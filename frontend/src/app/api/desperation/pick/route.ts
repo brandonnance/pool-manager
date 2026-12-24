@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `Week ${week.week_number} isn't open for picks yet` }, { status: 403 })
     }
 
-    const weekGames = await getFreshWeekGames(admin, week)
+    const weekGames = await getFreshWeekGames(admin, week, { ownTurn: true })
     const game = weekGames.find((g) => g.id === found.id)
     if (!game) return NextResponse.json({ error: 'Game not found' }, { status: 404 })
 

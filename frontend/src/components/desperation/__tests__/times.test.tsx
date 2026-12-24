@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { inviteEmail } from '@/lib/desperation/emails'
 import type { NdGame, NdWeek } from '@/lib/desperation/types'
@@ -13,6 +13,10 @@ const game = {
 } as NdGame
 
 describe('times a player reads', () => {
+  // Before the lock, whatever day the tests run on
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-24T00:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+
   it('the picks page: kickoff and lock in the viewer\'s own time', () => {
     render(<PicksPanel week={week} games={[game]} picks={{}} saving={new Set()} now={Date.parse('2026-12-24T00:00:00Z')} onPick={() => {}} />)
     expect(screen.getByRole('heading', { name: 'Thu, Dec 24 at 7:15 PM CT' })).toBeInTheDocument()

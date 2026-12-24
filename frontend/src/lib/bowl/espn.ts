@@ -1,7 +1,7 @@
 // ESPN college-football postseason scoreboard: fetch + map each event to a plain game record.
 // Pure mapping (no database); a later sync task consumes MappedBowlGame.
 
-import { mapEspnStatus } from '@/lib/desperation/schedule'
+import { mapEspnStatus, settledStatus } from '@/lib/desperation/schedule'
 import type { Round, Seeds, TeamSnap } from './bracket'
 
 export interface MappedBowlGame {
@@ -120,12 +120,14 @@ export function mapBowlEvent(event: unknown): MappedBowlGame | null {
   const round = roundOf(headline)
 
   const statusRec = isRecord(comp.status) ? comp.status : {}
-  const typeName = isRecord(statusRec.type) ? str(statusRec.type.name) : null
-  const mapped = mapEspnStatus(typeName ?? 'STATUS_SCHEDULED')
+  const type = isRecord(statusRec.type) ? statusRec.type : {}
+  const mapped = mapEspnStatus(str(type.name) ?? 'STATUS_SCHEDULED', str(type.state))
   const canceled = mapped === 'canceled'
+  const live = mapped === 'in_progress' || mapped === 'final'
+  const homeScore = live ? num(home.score) : null
+  const awayScore = live ? num(away.score) : null
   const status: MappedBowlGame['status'] =
-    mapped === 'postponed' || mapped === 'canceled' ? 'scheduled' : mapped
-  const live = status === 'in_progress' || status === 'final'
+    mapped === 'postponed' || mapped === 'canceled' ? 'scheduled' : settledStatus(mapped, homeScore, awayScore)
 
   const odds = Array.isArray(comp.odds) && isRecord(comp.odds[0]) ? comp.odds[0] : null
   const provider = odds && isRecord(odds.provider) ? str(odds.provider.name) : null
@@ -138,8 +140,8 @@ export function mapBowlEvent(event: unknown): MappedBowlGame | null {
     kickoff_tbd: comp.timeValid === false,
     home_team: mapTeam(home),
     away_team: mapTeam(away),
-    home_score: live ? num(home.score) : null,
-    away_score: live ? num(away.score) : null,
+    home_score: homeScore,
+    away_score: awayScore,
     status,
     canceled,
     period: num(statusRec.period),

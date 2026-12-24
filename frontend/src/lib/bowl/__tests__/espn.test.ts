@@ -103,6 +103,18 @@ describe('bowl ESPN mapping', () => {
       expect(g).toMatchObject({ period: 3, clock: '7:42' })
     })
 
+    it('a final with a score missing is still being played: its result is not known', () => {
+      const e = withStatus(clone(fx25, '401779840'), 'STATUS_FINAL')
+      delete e.competitions[0].competitors[1].score
+      expect(mapOk(e).status).toBe('in_progress')
+    })
+
+    it('a status it does not know follows whether ESPN says the game has started', () => {
+      const e = clone(fx25, '401779840')
+      e.competitions[0].status.type = { name: 'STATUS_SOMETHING_NEW', state: 'in' }
+      expect(mapOk(e)).toMatchObject({ status: 'in_progress', home_score: 24 })
+    })
+
     it('scheduled ignores placeholder scores', () => {
       const e = withStatus(ev26(), 'STATUS_SCHEDULED')
       for (const c of e.competitions[0].competitors) c.score = '0'

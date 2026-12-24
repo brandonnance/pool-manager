@@ -48,6 +48,33 @@ describe('planSync', () => {
     expect(u.pending_change).toMatchObject({ kind: 'team_change', away_team: { abbr: 'GT' } })
     expect(u.home_score).toBe(25) // scores still sync
   })
+  it('a stored final score stays when ESPN\'s reply has no score for it; a corrected one replaces it', () => {
+    const say = (over: Partial<MappedBowlGame>) => popUpdate(planSync(pool(), rows2025, y25.map(g => (g.espn_event_id === POP_TARTS ? { ...g, ...over } : g)), NOW, 5))
+    for (const status of ['in_progress', 'scheduled'] as const) {
+      const u = say({ status, home_score: null, away_score: null, period: null, clock: null })
+      for (const key of ['status', 'home_score', 'away_score', 'period', 'clock']) expect(u).not.toHaveProperty(key)
+    }
+    expect(say({ home_score: 28 })).toMatchObject({ status: 'final', home_score: 28 })
+  })
+  it('a canceled game does not keep the final score it had', () => {
+    const gone = y25.map(g => (g.espn_event_id === POP_TARTS ? { ...g, canceled: true, status: 'scheduled' as const, home_score: null, away_score: null } : g))
+    expect(popUpdate(planSync(pool(), rows2025, gone, NOW, 5))).toMatchObject({ status: 'scheduled', home_score: null, away_score: null })
+  })
+  it('a running score stays when a reply leaves it out', () => {
+    const rows = rows2025.map(r => (r.espn_event_id === POP_TARTS ? { ...r, status: 'in_progress', home_score: 14, away_score: 7 } : r))
+    const blank = y25.map(g => (g.espn_event_id === POP_TARTS ? { ...g, status: 'in_progress' as const, home_score: null, away_score: 7 } : g))
+    const u = popUpdate(planSync(pool(), rows, blank, NOW, 5))
+    expect(u).toMatchObject({ status: 'in_progress' })
+    expect(u).not.toHaveProperty('home_score')
+    expect(u).not.toHaveProperty('away_score')
+  })
+  it('a playoff row taking another game does not keep the score of the one it gave up', () => {
+    const sfa = rows2025.find(r => r.bracket_slot === 'SFA')!
+    const sfb = rows2025.find(r => r.bracket_slot === 'SFB')!
+    const rows = rows2025.map(r => (r.id === sfa.id ? { ...r, espn_event_id: sfb.espn_event_id } : r.id === sfb.id ? { ...r, espn_event_id: sfa.espn_event_id } : r))
+    const unscored = y25.map(g => (g.espn_event_id === sfa.espn_event_id ? { ...g, status: 'in_progress' as const, home_score: null, away_score: null } : g))
+    expect(planSync(pool25, rows, unscored, NOW, 5).updates.find(u => u.id === sfa.id)!.patch).toMatchObject({ status: 'in_progress', home_score: null, away_score: null })
+  })
   it('canceled is held as pending, even with no entries; a known line survives a sync without one', () => {
     const rows = rows2025.map(r => ({ ...r, odds_details: 'BYU -3', odds_provider: 'DraftKings' }))
     const canceled = y25.map(g => g.espn_event_id === POP_TARTS ? { ...g, canceled: true } : g)
@@ -480,6 +507,45 @@ describe('syncBowlPool', () => {
     const w = stub.writes.find(x => x.table === 'bowl_games' && x.where.id === popRow.id)!.values as Record<string, unknown>
     expect(w).toMatchObject({ pending_change: { kind: 'team_change' } })
     expect(w).not.toHaveProperty('away_team')
+  })
+  it('a reply listing none of the pool\'s games is a failed check: nothing is added or changed', async () => {
+    const elsewhere = rows2025.map((r, i) => (r.espn_event_id ? { ...r, espn_event_id: `other-${i}` } : r))
+    const stub = recordingAdmin({ pool: pool25, games: elsewhere, entryCount: 5 })
+    const r = await syncBowlPool(stub as never, pool25.id, espn)
+    expect(r).toEqual({ ok: false, error: "ESPN listed none of the pool's games" })
+    expect(stub.writes.filter(w => w.table === 'bowl_games')).toEqual([])
+  })
+  describe('writes only the rows ESPN changed', () => {
+    /** A row as the database hands it back: jsonb keys in its own order, timestamps with +00:00. */
+    const asStored = (r: BowlGameRow): BowlGameRow => {
+      const reversed = (v: unknown) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse()) : v)
+      return {
+        ...r, home_team: reversed(r.home_team) as never, away_team: reversed(r.away_team) as never,
+        kickoff_at: r.kickoff_at && r.kickoff_at.replace('.000Z', '+00:00'), last_synced_at: '2026-12-01T00:00:00+00:00',
+      }
+    }
+    const stored = rows2025.map(asStored)
+    const gameWrites = (stub: ReturnType<typeof recordingAdmin>) => stub.writes.filter(w => w.table === 'bowl_games')
+
+    it('nothing changed: no game is written, and the pool is still stamped as checked', async () => {
+      const stub = recordingAdmin({ pool: pool25, games: stored, entryCount: 5 })
+      expect(await syncBowlPool(stub as never, pool25.id, espn)).toEqual({ ok: true, games: stored.length, pending: 0 })
+      expect(gameWrites(stub)).toEqual([])
+      expect(stub.writes.at(-1)).toMatchObject({ table: 'bowl_pools', values: { last_synced_at: expect.any(String), last_sync_error: null } })
+    })
+    it.each<[string, Partial<BowlGameRow>, Partial<BowlGameRow>]>([
+      ['a score', { home_score: 3, status: 'in_progress' }, { home_score: 25, status: 'final' }],
+      ['the clock', { clock: '4:12' }, { clock: popEspn.clock }],
+      ['a kickoff', { kickoff_at: '2025-12-01T00:00:00+00:00' }, { kickoff_at: popEspn.kickoff_at }],
+      ['a team', { away_team: null }, { away_team: popEspn.away_team as never }],
+      ['a held change ESPN took back', { pending_change: OLD_PENDING as never }, { pending_change: null }],
+    ])('%s changed on one game: that game alone is written', async (_what, before, after) => {
+      const games = stored.map(r => (r.id === popRow.id ? { ...r, ...before } : r))
+      const stub = recordingAdmin({ pool: pool25, games, entryCount: 5 })
+      expect(await syncBowlPool(stub as never, pool25.id, espn)).toMatchObject({ ok: true })
+      expect(gameWrites(stub).map(w => w.where.id)).toEqual([popRow.id])
+      expect(gameWrites(stub)[0].values).toMatchObject(after)
+    })
   })
   it('writes followed seeds only while they are unconfirmed, in the same statement as that check', async () => {
     const stub = recordingAdmin({ pool: pool({ id: 'p1' }), games: rows2025 })

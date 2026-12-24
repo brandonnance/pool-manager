@@ -19,7 +19,7 @@ import type { Database, Json } from '@/types/database'
 import { createClient as createSessionClient } from '@/lib/supabase/server'
 import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/permissions'
 import { fetchPostseason, mapBowlEvent, type MappedBowlGame } from './espn'
-import { asSeeds, countedScoreGames, detachedSlotPatch, planSync, type BowlPoolRow } from './sync'
+import { asSeeds, changesRow, countedScoreGames, detachedSlotPatch, planSync, type BowlPoolRow } from './sync'
 import { SLOTS, roundOf, seedsComplete, type Slot, type SlotPicks } from './bracket'
 import { buildConfirmationInput } from './emails'
 import { sendConfirmation } from './send'
@@ -130,6 +130,14 @@ export async function syncBowlPool(
     // The entry count decides whether a team change is applied or held: no count, no sync;
     // a count that comes back null is unknown and read as having entries.
     if (countErr) throw new Error(errorMessage(countErr))
+    // A reply about other games must not pass for "nothing new", nor add its games to the pool.
+    const listed = new Set(mapped.map(g => g.espn_event_id))
+    const linked = (existing ?? []).filter(r => r.espn_event_id)
+    if (linked.length > 0 && !linked.some(r => listed.has(r.espn_event_id!))) {
+      const error = "ESPN listed none of the pool's games"
+      await recordError(admin, bowlPoolId, error)
+      return { ok: false, error }
+    }
     const plan = planSync(pool, existing ?? [], mapped, now, entryCountOrSome(count))
 
     if (plan.inserts.length > 0) {
@@ -151,7 +159,10 @@ export async function syncBowlPool(
       const { error } = await admin.from('bowl_games').update(detachedSlotPatch(roundOf(row.bracket_slot as Slot))).eq('id', u.id)
       if (error) throw new Error(errorMessage(error))
     }
+    // Only the rows ESPN changed, each written whole (a row let go above is one of them: its event changed).
     for (const u of plan.updates) {
+      const row = rowById.get(u.id)
+      if (row && !changesRow(row, u.patch)) continue
       const { error } = await admin.from('bowl_games').update(u.patch).eq('id', u.id)
       if (error) throw new Error(errorMessage(error))
     }

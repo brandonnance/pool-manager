@@ -47,6 +47,8 @@ const NO_STORE = { 'Cache-Control': 'no-store' }
 
 export const NOT_SYNCABLE_ERROR = "This pool's games are not synced from ESPN one by one."
 
+export const NO_SCORE_ERROR = 'ESPN has no score for this game right now. Nothing was changed.'
+
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => null)) as { sqGameId?: unknown } | null
   const sqGameId = body?.sqGameId
@@ -58,7 +60,7 @@ export async function POST(request: NextRequest) {
   const lookup = await createClient()
   const { data: game } = await lookup
     .from('sq_games')
-    .select('id, sq_pool_id, espn_game_id, pays_halftime, halftime_home_score, halftime_away_score')
+    .select('id, sq_pool_id, espn_game_id, status, pays_halftime, halftime_home_score, halftime_away_score')
     .eq('id', sqGameId)
     .maybeSingle()
   if (!game?.sq_pool_id) return NextResponse.json({ error: 'Game not found' }, { status: 404 })
@@ -84,6 +86,11 @@ export async function POST(request: NextRequest) {
   }
   if (!snapshot) {
     return NextResponse.json({ error: `Game ${game.espn_game_id} not found in ESPN data` }, { status: 404 })
+  }
+
+  // A finished game never goes back to being played on a reply that has no score for it
+  if (game.status === 'final' && snapshot.status === 'in_progress' && (snapshot.homeScore === null || snapshot.awayScore === null)) {
+    return NextResponse.json({ error: NO_SCORE_ERROR }, { status: 502 })
   }
 
   const result = await applyEspnScore(createAdminClient(), await liveSyncGame(ctx.supabase, ctx.sqPool.id, game), snapshot)

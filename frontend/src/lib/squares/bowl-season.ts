@@ -369,8 +369,11 @@ export function planScoreRefresh(
       set('home_team', home)
       set('away_team', away)
       set('status', espn.status)
-      set('home_score', espn.home_score)
-      set('away_score', espn.away_score)
+      // A reply that leaves a score out never blanks the one we hold
+      if (espn.home_score !== null && espn.away_score !== null) {
+        set('home_score', espn.home_score)
+        set('away_score', espn.away_score)
+      }
       set('current_period', espn.period)
       set('current_clock', espn.clock)
       PERIOD_SCORE_KEYS.forEach(fill)

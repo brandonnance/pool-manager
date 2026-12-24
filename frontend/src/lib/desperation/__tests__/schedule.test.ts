@@ -52,6 +52,13 @@ describe('mapEspnStatus', () => {
     expect(mapEspnStatus('STATUS_CANCELED')).toBe('canceled')
     expect(mapEspnStatus('SOMETHING_NEW')).toBe('scheduled')
   })
+
+  it('a status it does not know goes by what ESPN says about the game: started means being played, never final', () => {
+    expect(mapEspnStatus('STATUS_SOMETHING_NEW', 'pre')).toBe('scheduled')
+    expect(mapEspnStatus('STATUS_SOMETHING_NEW', 'in')).toBe('in_progress')
+    expect(mapEspnStatus('STATUS_SOMETHING_NEW', 'post')).toBe('in_progress')
+    expect(mapEspnStatus('STATUS_POSTPONED', 'post')).toBe('postponed')
+  })
 })
 
 describe('mapEspnEvent', () => {
@@ -112,6 +119,14 @@ describe('mapEspnEvent', () => {
     ev.competitions[0].competitors[1].score = '20'
     const g = mapEspnEvent(ev, 2026, 1)!
     expect(g).toMatchObject({ status: 'final', winner: 'tie', qualifies: false })
+  })
+
+  it.each([['27', undefined], [undefined, undefined], ['', '20']])('a final game with scores %s and %s is not over yet: the score cannot be read', (home, away) => {
+    const ev = JSON.parse(JSON.stringify(base)) as EspnEvent
+    ev.competitions[0].status.type = { id: '3', name: 'STATUS_FINAL', state: 'post', completed: true }
+    ev.competitions[0].competitors[0].score = home
+    ev.competitions[0].competitors[1].score = away
+    expect(mapEspnEvent(ev, 2026, 1)!).toMatchObject({ status: 'in_progress', winner: null, qualifies: false })
   })
 
   it('flags neutral-site games and uses country when state is absent', () => {

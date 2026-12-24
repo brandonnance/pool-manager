@@ -93,6 +93,7 @@ function world(over: Partial<World> = {}): World {
       grid_size: 10,
       reverse_scoring: true,
       scores_synced_at: null,
+      scores_failed_at: null,
     },
     games: [gameRow()],
     squares: grid(),
@@ -105,6 +106,8 @@ function world(over: Partial<World> = {}): World {
 function fakeStore(w: World) {
   const updates: Array<{ id: string; patch: GamePatch }> = []
   const replaced: Array<{ gameId: string; winners: WinnerInsert[] }> = []
+  /** Each write of "the last check failed at", null when it worked again */
+  const marks: Array<string | null> = []
   const store: ScoreStore = {
     getPool: async () => w.pool,
     getGames: async () => w.games,
@@ -112,6 +115,10 @@ function fakeStore(w: World) {
       if (w.lastClaim && now.getTime() - w.lastClaim.getTime() < intervalMs) return false
       w.lastClaim = now
       return true
+    },
+    markFailed: async (_id, at) => {
+      marks.push(at)
+      w.pool = { ...w.pool!, scores_failed_at: at }
     },
     updateGame: async (id, patch) => {
       updates.push({ id, patch })
@@ -127,7 +134,7 @@ function fakeStore(w: World) {
       ]
     },
   }
-  return { store, updates, replaced }
+  return { store, updates, replaced, marks }
 }
 
 const deps = (games: PostseasonGame[]) => {
@@ -185,7 +192,7 @@ describe('refreshBowlSeasonScores', () => {
     const run = async (lastSynced: string) => {
       const w = world({ games: [tbd] })
       w.pool = { ...w.pool!, numbers_locked: false, scores_synced_at: lastSynced }
-      const d = deps([])
+      const d = deps([espnGame({ home_team: 'TBD', away_team: 'TBD', game_time: tbd.game_time! })])
       const result = await refreshBowlSeasonScores(fakeStore(w).store, 'sq1', d)
       return { reason: result.reason, calls: d.fetchGames.mock.calls.length }
     }
@@ -316,6 +323,76 @@ describe('refreshBowlSeasonScores', () => {
     })
     expect(result).toEqual({ reason: 'espn_failed', gamesUpdated: 0, winnersUpdated: 1 })
     expect(replaced[0].gameId).toBe('done')
+  })
+})
+
+describe('a reply that leaves the score out', () => {
+  it('College Football: the running score stays', async () => {
+    const { store, updates } = fakeStore(world({ games: [gameRow({ status: 'in_progress', home_score: 17, away_score: 10 })] }))
+    await refreshBowlSeasonScores(store, 'sq1', deps([espnGame({ status: 'in_progress', home_score: null, away_score: null, period: 4 })]))
+    expect(updates).toHaveLength(1)
+    expect(updates[0].patch).not.toHaveProperty('home_score')
+    expect(updates[0].patch).not.toHaveProperty('away_score')
+  })
+
+  it('NFL playoffs: the running score stays', async () => {
+    const { store, updates } = fakeStore(nflWorld([nflGame({ status: 'in_progress', home_score: 17, away_score: 10 })]))
+    await refreshBowlSeasonScores(store, 'sq1', byId({ '401': snapshot({ homeScore: null, awayScore: 10 }) }))
+    expect(updates).toHaveLength(1)
+    expect(updates[0].patch).not.toHaveProperty('home_score')
+    expect(updates[0].patch).not.toHaveProperty('away_score')
+  })
+
+  it('a pool that cannot be read says so in the log, never silently', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: null, error: { message: 'column does not exist' } }) }
+    expect(await supabaseScoreStore({ from: () => chain } as never).getPool('sq1')).toBeNull()
+    expect(log.mock.calls.flat().join(' ')).toContain('column does not exist')
+    log.mockRestore()
+  })
+})
+
+describe('a check that failed is kept until one works', () => {
+  const live = { status: 'in_progress' as const, home_score: 7, away_score: 3 }
+  const later = (w: World) => { w.lastClaim = null }
+
+  it('College Football: marked when ESPN is down, cleared by the next good reply, and written only when it changes', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const w = world()
+    const { store, marks } = fakeStore(w)
+    const down = { now: () => NOW, fetchGames: async () => { throw new Error('ESPN 503') } }
+    await refreshBowlSeasonScores(store, 'sq1', down)
+    expect(marks).toEqual([NOW.toISOString()])
+    later(w)
+    await refreshBowlSeasonScores(store, 'sq1', deps([espnGame(live)]))
+    later(w)
+    await refreshBowlSeasonScores(store, 'sq1', deps([espnGame(live)]))
+    expect(marks).toEqual([NOW.toISOString(), null])
+    vi.restoreAllMocks()
+  })
+
+  it.each([['nothing', []], ['none of the pool\'s games', [espnGame({ espn_game_id: '999' })]]])(
+    'College Football: a reply listing %s is a failed check', async (_what, games) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { store, updates, marks } = fakeStore(world())
+      expect(await refreshBowlSeasonScores(store, 'sq1', deps(games))).toMatchObject({ reason: 'espn_failed' })
+      expect(updates).toEqual([])
+      expect(marks).toEqual([NOW.toISOString()])
+      vi.restoreAllMocks()
+    })
+
+  it('a view that only settles winners, without asking ESPN, leaves the mark alone', async () => {
+    const w = world({ games: [gameRow({ status: 'final', home_score: 20, away_score: 17 })] })
+    w.pool = { ...w.pool!, scores_failed_at: '2026-12-19T17:00:00.000Z' }
+    const { store, marks } = fakeStore(w)
+    await refreshBowlSeasonScores(store, 'sq1', { now: () => NOW, fetchGames: vi.fn() })
+    expect(marks).toEqual([])
+  })
+
+  it('NFL playoffs: marked when ESPN does not know a game', async () => {
+    const { store, marks } = fakeStore(nflWorld([nflGame({ status: 'in_progress' })]))
+    await refreshBowlSeasonScores(store, 'sq1', byId({}))
+    expect(marks).toEqual([NOW.toISOString()])
   })
 })
 

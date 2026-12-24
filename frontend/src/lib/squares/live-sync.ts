@@ -103,7 +103,7 @@ export function espnTeams(score: Pick<EspnGameSnapshot, 'homeTeam' | 'awayTeam'>
  * started (or is postponed or canceled) gets no score or status, only ESPN's
  * kickoff time (never a null one, so a stored time is never cleared). The
  * halftime score is kept only on a game that pays halftime and only once the
- * half is over; a period score ESPN does not give yet is left as it is, never blanked.
+ * half is over; a score or period score ESPN does not give is left as it is, never blanked.
  */
 export function espnScorePatch(
   score: EspnGameSnapshot,
@@ -119,10 +119,12 @@ export function espnScorePatch(
   const patch: GamePatch = {
     ...teams,
     status: score.status,
-    home_score: score.homeScore,
-    away_score: score.awayScore,
     current_period: score.period,
     current_clock: score.clock,
+  }
+  if (score.homeScore !== null && score.awayScore !== null) {
+    patch.home_score = score.homeScore
+    patch.away_score = score.awayScore
   }
   const halfOver = score.status === 'final' || score.isHalftime || (score.period ?? 0) > 2
   if (paysHalftime && halfOver && score.halftimeHomeScore !== null && score.halftimeAwayScore !== null) {

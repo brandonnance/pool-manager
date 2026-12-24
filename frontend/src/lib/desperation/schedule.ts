@@ -149,7 +149,11 @@ export interface EspnScoreboard {
   events: EspnEvent[]
 }
 
-export function mapEspnStatus(name: string): GameStatus {
+/**
+ * ESPN's status name as ours. A name we don't know goes by `state`, ESPN's own word for where the game
+ * is: once it has started it is being played, never final, so an unknown word can't settle a result.
+ */
+export function mapEspnStatus(name: string, state?: string | null): GameStatus {
   switch (name) {
     case 'STATUS_FINAL':
     case 'STATUS_FINAL_OVERTIME':
@@ -167,9 +171,15 @@ export function mapEspnStatus(name: string): GameStatus {
     case 'STATUS_FORFEIT':
       return 'canceled'
     case 'STATUS_SCHEDULED':
-    default:
       return 'scheduled'
+    default:
+      return state === 'in' || state === 'post' ? 'in_progress' : 'scheduled'
   }
+}
+
+/** ESPN calls the game final but a score is missing: nobody can say who won, so it is not over yet. */
+export function settledStatus<S extends string>(status: S, homeScore: number | null, awayScore: number | null): S | 'in_progress' {
+  return status === 'final' && (homeScore === null || awayScore === null) ? 'in_progress' : status
 }
 
 export interface MappedGame {
@@ -214,9 +224,10 @@ export function mapEspnEvent(event: EspnEvent, seasonYear: number, weekNumber: n
   const away = comp.competitors.find((c) => c.homeAway === 'away')
   if (!home || !away) return null
 
-  const status = mapEspnStatus(comp.status?.type?.name ?? 'STATUS_SCHEDULED')
-  const homeScore = parseScore(home.score, status)
-  const awayScore = parseScore(away.score, status)
+  const said = mapEspnStatus(comp.status?.type?.name ?? 'STATUS_SCHEDULED', comp.status?.type?.state)
+  const homeScore = parseScore(home.score, said)
+  const awayScore = parseScore(away.score, said)
+  const status = settledStatus(said, homeScore, awayScore)
 
   let winner: Winner | null = null
   if (status === 'final' && homeScore !== null && awayScore !== null) {

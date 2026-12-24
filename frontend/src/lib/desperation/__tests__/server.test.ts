@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { getDesperationData } from '@/lib/data/desperation'
-import { buildBoard, getFreshWeeks, recomputeWeekScores, shouldLazySync, syncScoresWeek, type EntryContext } from '../server'
+import { buildBoard, getFreshWeekGames, getFreshWeeks, recomputeWeekScores, shouldLazySync, syncScheduleWeek, syncScoresWeek, type EntryContext } from '../server'
 import type { NdGame, NdWeek } from '../types'
 import { POOLS, SEASON, espnEvent, espnReply, memoryAdmin, ndEntry, ndGame, ndPick, ndScore, ndWeek, pad, type Row } from './memory-admin'
 
@@ -106,6 +106,134 @@ describe('finishing a week', () => {
   it('a finished week is never refreshed again by a visit', () => {
     const { tables } = finishedWeek()
     expect(shouldLazySync(storedGames(tables), 'final')).toBe(false)
+  })
+})
+
+describe('a broken reply from ESPN', () => {
+  /** Week 7: g1 is over and stored, g2 is being played. ESPN answers with whatever `events` says. */
+  function playing(events: (g1: Row, g2: Row) => unknown[]) {
+    const world = finishedWeek()
+    const [g1, g2] = world.tables.nd_games
+    Object.assign(g2, { status: 'in_progress', winner: null, qualifies: false, home_score: 17, away_score: 10 })
+    vi.stubGlobal('fetch', vi.fn(async () => espnReply(events(g1, g2))))
+    return { ...world, g1, g2 }
+  }
+  const noScore = { state: 'STATUS_FINAL', home: null, away: null }
+  const over = { state: 'STATUS_FINAL', home: 20, away: 10 }
+
+  it('a game called final with no score does not close the week or score anyone zero for good', async () => {
+    const { admin, tables } = playing((g1, g2) => [espnEvent(g1, over), espnEvent(g2, noScore)])
+    await syncScoresWeek(admin, SEASON, 7)
+    expect(tables.nd_weeks[0].status).toBe('in_progress')
+    expect(tables.nd_week_scores.some((r) => r.finalized)).toBe(false)
+    expect(shouldLazySync(tables.nd_games as unknown as NdGame[], 'in_progress', new Date(NOW.getTime() + 60_000))).toBe(true)
+  })
+
+  it.each([
+    ['final with no score', noScore],
+    ['not started', {}],
+  ])('a stored result stays when ESPN now says %s', async (_what, reply) => {
+    const { admin, g1 } = playing((a, b) => [espnEvent(a, reply), espnEvent(b, over)])
+    await syncScoresWeek(admin, SEASON, 7)
+    expect(g1).toMatchObject({ status: 'final', winner: 'home', qualifies: true, home_score: 20, away_score: 10 })
+    await syncScheduleWeek(admin, SEASON, 7)
+    expect(g1).toMatchObject({ status: 'final', winner: 'home', qualifies: true, home_score: 20, away_score: 10 })
+  })
+
+  it('a corrected score, and a cancellation, still replace a stored result', async () => {
+    const { admin, g1, g2 } = playing((a, b) => [espnEvent(a, { state: 'STATUS_FINAL', home: 10, away: 13 }), espnEvent(b, { state: 'STATUS_CANCELED' })])
+    Object.assign(g2, { status: 'final', winner: 'home', qualifies: true })
+    await syncScoresWeek(admin, SEASON, 7)
+    expect(g1).toMatchObject({ status: 'final', winner: 'away', home_score: 10, away_score: 13 })
+    expect(g2).toMatchObject({ status: 'canceled', winner: null })
+  })
+
+  it('a postponement replaces a stored result too', async () => {
+    const { admin, g1 } = playing((a, b) => [espnEvent(a, { state: 'STATUS_POSTPONED' }), espnEvent(b, over)])
+    await syncScoresWeek(admin, SEASON, 7)
+    expect(g1).toMatchObject({ status: 'postponed', winner: null })
+  })
+
+  it('the running score stays on screen when a reply leaves it out', async () => {
+    const { admin, g2 } = playing((a, b) => [espnEvent(a, over), espnEvent(b, noScore)])
+    await syncScoresWeek(admin, SEASON, 7)
+    expect(g2).toMatchObject({ status: 'in_progress', home_score: 17, away_score: 10, winner: null })
+  })
+
+  it('a score that could not be saved is a failed check, not a good one', async () => {
+    const { admin, tables, fail } = playing((a, b) => [espnEvent(a, over), espnEvent(b, over)])
+    fail({ table: 'nd_games', op: 'update', after: 1, times: 1 })
+    await expect(syncScoresWeek(admin, SEASON, 7)).rejects.toThrow('nd_games update failed')
+    expect(tables.nd_weeks[0]).toMatchObject({ status: 'in_progress', sync_failed_at: NOW.toISOString() })
+  })
+
+  it('loading the schedule after the last game scores the week before calling it final', async () => {
+    const { admin, tables } = playing((a, b) => [espnEvent(a, over), espnEvent(b, over)])
+    await syncScheduleWeek(admin, SEASON, 7)
+    expect(tables.nd_weeks[0].status).toBe('final')
+    expect(pointsOf(tables.nd_week_scores)).toEqual({ e001: 3, e002: 0, e003: 0 })
+    expect(tables.nd_week_scores.every((r) => r.finalized)).toBe(true)
+  })
+
+  it('loading the schedule leaves the week unfinished when it cannot be scored', async () => {
+    const { admin, tables, fail } = playing((a, b) => [espnEvent(a, over), espnEvent(b, over)])
+    fail({ table: 'nd_picks', op: 'select' })
+    await expect(syncScheduleWeek(admin, SEASON, 7)).rejects.toThrow()
+    expect(tables.nd_weeks[0].status).toBe('in_progress')
+  })
+
+  it.each([['no games', () => []], ['only games this week does not have', () => [espnEvent(ndGame('other', 7))]]])(
+    'a reply with %s is a failed check: nothing is saved', async (_what, events) => {
+      const { admin, tables, g2 } = playing(events)
+      await expect(syncScoresWeek(admin, SEASON, 7)).rejects.toThrow("none of the week's games")
+      expect(g2).toMatchObject({ status: 'in_progress', home_score: 17 })
+      expect(tables.nd_week_scores).toEqual([])
+    })
+})
+
+describe('one visitor at a time asks ESPN', () => {
+  function playing() {
+    const world = finishedWeek()
+    const [g1, g2] = world.tables.nd_games
+    Object.assign(g2, { status: 'in_progress', winner: null, qualifies: false })
+    const fetch = vi.fn(async () => espnReply([espnEvent(g1, { state: 'STATUS_FINAL', home: 20, away: 10 }), espnEvent(g2, { state: 'STATUS_IN_PROGRESS', home: 7, away: 3 })]))
+    vi.stubGlobal('fetch', fetch)
+    return { ...world, fetch, week: world.tables.nd_weeks[0] as unknown as NdWeek }
+  }
+  const later = (seconds: number) => vi.setSystemTime(new Date(NOW.getTime() + seconds * 1000))
+
+  it('a burst of visits makes one call, and the others get the stored games at once', async () => {
+    const { admin, week, fetch } = playing()
+    const seen = await Promise.all(Array.from({ length: 5 }, () => getFreshWeekGames(admin, week)))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(seen.every((games) => games.length === 2)).toBe(true)
+    later(50)
+    await getFreshWeekGames(admin, week)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('while ESPN is down, one visit in 45 seconds waits for it, and the failure is kept until a check works', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { admin, week, fetch, tables } = playing()
+    const answer = fetch.getMockImplementation()!
+    fetch.mockImplementation(async () => { throw new Error('down') })
+    await getFreshWeekGames(admin, week)
+    later(30)
+    expect(await getFreshWeekGames(admin, week)).toHaveLength(2)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(tables.nd_weeks[0].sync_failed_at).toBe(NOW.toISOString())
+    fetch.mockImplementation(answer)
+    later(50)
+    await getFreshWeekGames(admin, week)
+    expect(tables.nd_weeks[0].sync_failed_at).toBeNull()
+  })
+
+  it('a claim that cannot be written does not stop the scores', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { admin, week, fetch, fail } = playing()
+    fail({ table: 'nd_weeks', op: 'update', times: 1 })
+    await getFreshWeekGames(admin, week)
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -103,6 +103,14 @@ describe('a game whose kickoff moved after the schedule was loaded', () => {
     return fetchMock
   }
 
+  it('cannot be picked even while another visit is the one asking ESPN', async () => {
+    const [sat, sun] = week18('2026-11-12T23:38:47.000Z')
+    world.tables.nd_weeks[0].sync_claimed_at = new Date(SATURDAY_5PM.getTime() - 5_000).toISOString()
+    espnSays([espnEvent(sat, { date: SATURDAY_3_30PM, state: 'STATUS_IN_PROGRESS', home: 7, away: 3 }), espnEvent(sun, { date: SUNDAY_NOON })])
+    expect((await pick('sat', 'home')).status).toBe(409)
+    expect(savedPicks()).toEqual({})
+  })
+
   it('cannot be picked once it has really started', async () => {
     const [sat, sun] = week18('2026-11-12T23:38:47.000Z')
     espnSays([espnEvent(sat, { date: SATURDAY_3_30PM, state: 'STATUS_IN_PROGRESS', home: 7, away: 3 }), espnEvent(sun, { date: SUNDAY_NOON })])

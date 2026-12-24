@@ -114,6 +114,23 @@ describe('getSiteHome', () => {
     expect((await load()).needs.map((n) => n.text)).toContain('1 square is still open.')
   })
 
+  it('says so when the last ESPN check failed, for Squares and Desperation too; a finished week is past caring', async () => {
+    const failed = async () => (await load()).scores.filter((c) => c.problem).map((c) => c.poolId)
+    expect(await failed()).toEqual([])
+    rows.sq_pools[0].scores_failed_at = '2026-12-17T17:00:00Z'
+    rows.nd_weeks[1].sync_failed_at = '2026-12-17T17:30:00Z'
+    expect(await failed()).toEqual(['s', 'n'])
+    // Every game over (the last score typed in by hand): there is nothing left to check
+    const before = rows.sq_games
+    rows.sq_games = before.map((g) => ({ ...g, status: 'final' }))
+    expect(await failed()).toEqual(['n'])
+    rows.sq_games = before
+    rows.sq_pools[0].scores_failed_at = null
+    rows.nd_weeks[1].sync_failed_at = null
+    rows.nd_weeks[0].sync_failed_at = '2026-09-14T17:30:00Z'
+    expect(await failed()).toEqual([])
+  })
+
   it('says when each pool was last checked with ESPN, and which one failed', async () => {
     rows.bowl_pools[0].last_sync_error = 'ESPN answered 500'
     expect((await load()).scores).toEqual([

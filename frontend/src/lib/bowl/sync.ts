@@ -153,31 +153,60 @@ function seedsEqual(a: Partial<Seeds>, b: Partial<Seeds>): boolean {
   return true
 }
 
+/** Equal as the database holds them: a jsonb value comes back with its keys in another order. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every(k => k in b && sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+}
+
+/**
+ * Does a planned update say anything the row does not hold already? `last_synced_at` alone does not
+ * count (`bowl_pools.last_synced_at` is the time that is read), so a sync writes only the games ESPN
+ * changed: rewriting all 45 took 2 to 5 seconds of a viewer's wait on every live refresh.
+ */
+export function changesRow(row: BowlGameRow, patch: GameUpdate): boolean {
+  return Object.entries(patch).some(([key, value]) => {
+    if (key === 'last_synced_at') return false
+    const stored = row[key as keyof BowlGameRow]
+    if (key === 'kickoff_at' && typeof stored === 'string' && typeof value === 'string') {
+      return Date.parse(stored) !== Date.parse(value)
+    }
+    return !sameJson(stored, value)
+  })
+}
+
 interface Stored {
   home: TeamSnap | null
   away: TeamSnap | null
   pending: PendingChange | null
   included: boolean
   voided: boolean
+  /** The row holds both scores: of a finished game, or of one being played */
+  scored: 'final' | 'running' | null
 }
-const NOTHING_STORED: Stored = { home: null, away: null, pending: null, included: true, voided: false }
+const NOTHING_STORED: Stored = { home: null, away: null, pending: null, included: true, voided: false, scored: null }
 const storedOf = (r: BowlGameRow): Stored => ({
   home: asTeam(r.home_team),
   away: asTeam(r.away_team),
   pending: asPending(r.pending_change),
   included: r.included,
   voided: r.voided,
+  scored: r.home_score === null || r.away_score === null ? null : r.status === 'final' ? 'final' : r.status === 'in_progress' ? 'running' : null,
 })
 
 interface SyncedFields {
   name: string
   kickoff_at: string
   kickoff_tbd: boolean
-  home_score: number | null
-  away_score: number | null
-  status: string
-  period: number | null
-  clock: string | null
+  home_score?: number | null
+  away_score?: number | null
+  status?: string
+  period?: number | null
+  clock?: string | null
   last_synced_at: string
   pending_change: Json | null
   home_team?: Json
@@ -217,6 +246,18 @@ function syncedFields(g: MappedBowlGame, stored: Stored, nowIso: string, applyCh
     clock: g.clock,
     last_synced_at: nowIso,
     pending_change: null,
+  }
+  // A reply with no score for a game that has one is a broken reply, not news: the final result stays
+  // whole, and a game still being played keeps its running score.
+  const scoreless = !g.canceled && (g.home_score === null || g.away_score === null)
+  if (scoreless && (stored.scored === 'final' || (stored.scored === 'running' && g.status === 'in_progress'))) {
+    delete out.home_score
+    delete out.away_score
+    if (stored.scored === 'final') {
+      delete out.status
+      delete out.period
+      delete out.clock
+    }
   }
   if (g.odds_details !== null) out.odds_details = g.odds_details
   if (g.odds_provider !== null) out.odds_provider = g.odds_provider
@@ -403,7 +444,7 @@ export function planSync(
       // as a team change), over the row let go of its old game, in one update.
       const freed = slotRow !== undefined && gaveUp.has(slotRow.id)
       if (slotRow && (slotRow.espn_event_id === null || freed)) {
-        const stored = freed ? { ...storedOf(slotRow), home: null, away: null, pending: null } : storedOf(slotRow)
+        const stored = freed ? { ...storedOf(slotRow), home: null, away: null, pending: null, scored: null } : storedOf(slotRow)
         updates.push({
           id: slotRow.id,
           patch: {

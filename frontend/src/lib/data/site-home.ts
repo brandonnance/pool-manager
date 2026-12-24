@@ -77,7 +77,7 @@ function must<T>(what: string, { data, error }: { data: T; error: { message: str
 
 async function squaresFacts(admin: Admin, pool: PoolRow, now: Date): Promise<Facts> {
   const sq = must('squares pool', await admin.from('sq_pools')
-    .select('id, public_slug, numbers_locked, grid_size, mode, event_type, scores_synced_at').eq('pool_id', pool.id).single())
+    .select('id, public_slug, numbers_locked, grid_size, mode, event_type, scores_synced_at, scores_failed_at').eq('pool_id', pool.id).single())
   const [gamesRes, squaresRes] = await Promise.all([
     admin.from('sq_games').select('game_name, away_team, home_team, status, game_time, included').eq('sq_pool_id', sq.id),
     admin.from('sq_squares').select('participant_name, verified').eq('sq_pool_id', sq.id),
@@ -94,7 +94,7 @@ async function squaresFacts(admin: Admin, pool: PoolRow, now: Date): Promise<Fac
     needs: [...numbersNeed({ step, numbersLocked, games }, now), ...squaresNeeds({ step, hasLink: !!sq.public_slug, numbersLocked, gridSize, squares, games }, now)],
     moments: squaresMoments(games, now),
     publicPath: sq.public_slug && `/view/${sq.public_slug}`,
-    check: refreshesScoresOnView(sq, pool.status) ? { at: sq.scores_synced_at, problem: false } : undefined,
+    check: refreshesScoresOnView(sq, pool.status) ? { at: sq.scores_synced_at, problem: !!sq.scores_failed_at && games.some((g) => g.status !== 'final') } : undefined,
   }
 }
 
@@ -120,13 +120,14 @@ async function bowlFacts(admin: Admin, pool: PoolRow, now: Date): Promise<Facts>
 async function desperationFacts(admin: Admin, pool: PoolRow, now: Date): Promise<Facts> {
   const nd = must('Desperation pool', await admin.from('nd_pools').select('id, public_slug, season_year').eq('pool_id', pool.id).single())
   const [weeksRes, playersRes, checkedRes] = await Promise.all([
-    admin.from('nd_weeks').select('id, season_year, week_number, lock_at, first_kickoff_at, last_kickoff_at, status, finalized_at')
+    admin.from('nd_weeks').select('id, season_year, week_number, lock_at, first_kickoff_at, last_kickoff_at, status, finalized_at, sync_failed_at')
       .eq('season_year', nd.season_year).order('week_number'),
     admin.from('nd_entries').select('active, invite_sent_at, last_seen_at').eq('nd_pool_id', nd.id),
     admin.from('nd_games').select('last_synced_at').eq('season_year', nd.season_year)
       .order('last_synced_at', { ascending: false, nullsFirst: false }).limit(1),
   ])
-  const weeks = must('Desperation weeks', weeksRes) as NdWeek[]
+  const weekRows = must('Desperation weeks', weeksRes)
+  const weeks = weekRows as NdWeek[]
   const players = must('Desperation players', playersRes)
   const active = players.filter((p) => p.active)
   const step = desperationStep(pool.status, weeks, now)
@@ -136,7 +137,7 @@ async function desperationFacts(admin: Admin, pool: PoolRow, now: Date): Promise
     needs: desperationNeeds({ step, weeks, players }, now),
     moments: desperationMoments(weeks, now),
     publicPath: `/desperation/${nd.public_slug}`,
-    check: { at: must('Desperation games', checkedRes)[0]?.last_synced_at ?? null, problem: false },
+    check: { at: must('Desperation games', checkedRes)[0]?.last_synced_at ?? null, problem: weekRows.some((w) => w.status !== 'final' && !!w.sync_failed_at) },
     unsent: active.filter((p) => !p.invite_sent_at && !p.last_seen_at).length,
   }
 }

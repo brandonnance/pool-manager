@@ -7,11 +7,11 @@
  *
  * - Statuses go through `mapEspnStatus`: between periods, delayed, suspended and
  *   halftime are in progress; postponed and canceled read as scheduled (with
- *   `canceled` set for canceled).
+ *   `canceled` set for canceled). A final with a score missing is still in progress.
  * - A period's score is settled once the game has moved past it: final, a later
  *   period, or (for the half) ESPN's halftime status.
  */
-import { mapEspnStatus } from '@/lib/desperation/schedule'
+import { mapEspnStatus, settledStatus } from '@/lib/desperation/schedule'
 
 export type Rec = Record<string, unknown>
 
@@ -113,11 +113,15 @@ export function mapCompetition(comp: unknown, options: CompetitionOptions): Comp
   if (!home || !away) return null
 
   const statusRec = isRecord(comp.status) ? comp.status : {}
-  const typeName = (isRecord(statusRec.type) ? str(statusRec.type.name) : null) ?? 'STATUS_SCHEDULED'
-  const mapped = mapEspnStatus(typeName)
+  const type = isRecord(statusRec.type) ? statusRec.type : {}
+  const typeName = str(type.name) ?? 'STATUS_SCHEDULED'
+  const mapped = mapEspnStatus(typeName, str(type.state))
   const canceled = mapped === 'canceled'
-  const status: CompetitionCore['status'] = mapped === 'postponed' || mapped === 'canceled' ? 'scheduled' : mapped
-  const started = status === 'in_progress' || status === 'final'
+  const started = mapped === 'in_progress' || mapped === 'final'
+  const homeScore = started ? num(home.score) : null
+  const awayScore = started ? num(away.score) : null
+  const status: CompetitionCore['status'] =
+    mapped === 'postponed' || mapped === 'canceled' ? 'scheduled' : settledStatus(mapped, homeScore, awayScore)
   const listed = Math.max(lineScores(home).length, lineScores(away).length)
   const period =
     num(statusRec.period) ?? (options.periodFromLineScores && started && listed > 0 ? listed : null)
@@ -135,8 +139,8 @@ export function mapCompetition(comp: unknown, options: CompetitionOptions): Comp
   return {
     homeTeam: teamName(home, options.teamName),
     awayTeam: teamName(away, options.teamName),
-    homeScore: started ? num(home.score) : null,
-    awayScore: started ? num(away.score) : null,
+    homeScore,
+    awayScore,
     q1HomeScore: at(home, 1),
     q1AwayScore: at(away, 1),
     halftimeHomeScore: at(home, 2),

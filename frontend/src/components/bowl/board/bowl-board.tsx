@@ -181,6 +181,11 @@ export function BowlBoard({ initial }: { initial: Board }): JSX.Element {
         {syncedAt !== null && (stale || syncLate) && (
           <p className="mt-1 text-sm">{`Scores last updated ${fmtClockZone(syncedAt, timeZone)}.`}</p>
         )}
+        {board.games.filter(g => g.voided).map(g => (
+          <p key={g.id} className="mt-1 max-w-[70ch] break-words text-sm">
+            {`${gameTitle(g)} was voided: it scores 0 for everyone.${g.voidReason ? ` Reason: ${g.voidReason}` : ''}`}
+          </p>
+        ))}
       </div>
 
       {final && <WinnerBanner headline={final.headline} detail={final.detail} />}

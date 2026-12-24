@@ -10,10 +10,10 @@ import type { Database } from '@/types/database'
 import { createClient as createSessionClient } from '@/lib/supabase/server'
 import { checkSuperAdmin, checkOrgAdmin, checkPoolCommissioner } from '@/lib/permissions'
 import { fetchEspnWeek } from './espn'
-import { mapEspnEvent, computeWeekLockAt, pickCurrentWeek, joinWeekFor } from './schedule'
+import { mapEspnEvent, computeWeekLockAt, pickCurrentWeek, joinWeekFor, type MappedGame } from './schedule'
 import type { JoinClosedReason } from './join'
 export { pickCurrentWeek }
-import { scoreWeek, isTerminal, sumSeasonPoints } from './scoring'
+import { scoreWeek, gameQualifies, isTerminal, sumSeasonPoints } from './scoring'
 import { seasonFinish } from './playoff'
 import { isWeekLocked } from './visibility'
 import { readAll } from './read'
@@ -189,6 +189,23 @@ export async function getWeekGames(admin: Admin, seasonYear: number, week: numbe
 // ESPN sync
 // ---------------------------------------------------------------------------
 
+type StoredResult = Pick<NdGame, 'status' | 'home_score' | 'away_score' | 'period' | 'clock' | 'winner'>
+
+/**
+ * ESPN's game, with what is stored kept when the reply has no score for a game that is already decided
+ * (its result) or being played (its running score): that is a broken reply, not news. A corrected score,
+ * a cancellation or a postponement is news.
+ */
+function keepResult(g: MappedGame, stored: StoredResult | undefined): MappedGame {
+  const scoreless = g.home_score === null || g.away_score === null
+  if (scoreless && g.status === 'in_progress' && stored?.status === 'in_progress') {
+    return { ...g, home_score: stored.home_score, away_score: stored.away_score }
+  }
+  if (!stored?.winner || stored.status !== 'final' || !scoreless || g.status === 'canceled' || g.status === 'postponed') return g
+  const { status, home_score, away_score, period, clock, winner } = stored
+  return { ...g, status, home_score, away_score, period, clock, winner, qualifies: gameQualifies({ status, winner }) }
+}
+
 /**
  * Import/refresh a week's schedule from ESPN. Upserts nd_weeks + nd_games.
  * If ESPN moved a game to a different week (Rule 8), picks on it are deleted.
@@ -221,14 +238,16 @@ export async function syncScheduleWeek(admin: Admin, seasonYear: number, week: n
   // Detect games that moved weeks so their picks can be cleared (Rule 8)
   const { data: existing } = await admin
     .from('nd_games')
-    .select('id, espn_game_id, week_number')
+    .select('id, espn_game_id, week_number, status, home_score, away_score, period, clock, winner')
     .eq('season_year', seasonYear)
     .in('espn_game_id', mapped.map((g) => g.espn_game_id))
   const moved = (existing ?? []).filter((e) => e.week_number !== week)
+  const stored = new Map((existing ?? []).map((e) => [e.espn_game_id, e as StoredResult]))
 
   const now = new Date().toISOString()
+  const kept = mapped.map((g) => keepResult(g, stored.get(g.espn_game_id)))
   const { error: gamesErr } = await admin.from('nd_games').upsert(
-    mapped.map((g) => ({ ...g, last_synced_at: now })),
+    kept.map((g) => ({ ...g, last_synced_at: now })),
     { onConflict: 'season_year,espn_game_id' }
   )
   if (gamesErr) throw new Error(`nd_games upsert: ${gamesErr.message}`)
@@ -237,6 +256,16 @@ export async function syncScheduleWeek(admin: Admin, seasonYear: number, week: n
     await admin.from('nd_picks').delete().in('game_id', moved.map((m) => m.id))
   }
 
+  // A finished week is never looked at again, so it is scored before it can be called final here, and
+  // again when this reply changed a result
+  const { data: weekRow } = await admin.from('nd_weeks').select('status').eq('season_year', seasonYear).eq('week_number', week).single()
+  const changed = kept.some((g) => {
+    const was = stored.get(g.espn_game_id)
+    return was?.status !== g.status || was?.winner !== g.winner
+  })
+  if (kept.some((g) => g.status !== 'scheduled') && (weekRow?.status !== 'final' || changed)) {
+    await recomputeWeekScores(admin, seasonYear, week)
+  }
   await refreshWeekStatus(admin, seasonYear, week)
   return { games: mapped.length, movedGames: moved.length }
 }
@@ -244,6 +273,7 @@ export async function syncScheduleWeek(admin: Admin, seasonYear: number, week: n
 /**
  * Refresh live scores for a week from ESPN, then recompute scores + week status.
  * Throttled: returns { synced: false } if the week was synced within the last 20s.
+ * Throws when it fails, and leaves the time on the week (`nd_weeks.sync_failed_at`) until a check works.
  */
 export async function syncScoresWeek(admin: Admin, seasonYear: number, week: number, opts: { force?: boolean } = {}) {
   const games = await getWeekGames(admin, seasonYear, week)
@@ -254,6 +284,29 @@ export async function syncScoresWeek(admin: Admin, seasonYear: number, week: num
     return { synced: false, reason: 'throttled' as const }
   }
 
+  let updated: number
+  try {
+    updated = await refreshScores(admin, seasonYear, week, games)
+  } catch (e) {
+    await markSync(admin, seasonYear, week, new Date().toISOString())
+    throw e
+  }
+  await markSync(admin, seasonYear, week, null)
+  return { synced: true, reason: 'ok' as const, updated }
+}
+
+/** When the week's last check failed, or null once one works. Only a note for the home page: never throws. */
+async function markSync(admin: Admin, seasonYear: number, week: number, failedAt: string | null) {
+  try {
+    const { error } = await admin.from('nd_weeks').update({ sync_failed_at: failedAt }).eq('season_year', seasonYear).eq('week_number', week)
+    if (error) console.error('[nd/sync] could not note the check:', error.message)
+  } catch (e) {
+    console.error('[nd/sync] could not note the check:', e)
+  }
+}
+
+/** Ask ESPN, save the scores, then work out the week. Returns how many games were saved. */
+async function refreshScores(admin: Admin, seasonYear: number, week: number, games: NdGame[]): Promise<number> {
   const board = await fetchEspnWeek(seasonYear, week)
   const now = new Date().toISOString()
   const byEspn = new Map(games.map((g) => [g.espn_game_id, g]))
@@ -261,8 +314,11 @@ export async function syncScoresWeek(admin: Admin, seasonYear: number, week: num
   const updates = (board.events ?? [])
     .map((e) => mapEspnEvent(e, seasonYear, week))
     .filter((g): g is NonNullable<typeof g> => g !== null && byEspn.has(g.espn_game_id))
+    .map((g) => keepResult(g, byEspn.get(g.espn_game_id)))
+  // An empty or unreadable reply must not pass for "nothing new"
+  if (updates.length === 0) throw new Error(`ESPN listed none of the week's games (${seasonYear} week ${week})`)
 
-  await Promise.all(
+  const saves = await Promise.all(
     updates.map((g) =>
       admin
         .from('nd_games')
@@ -288,7 +344,10 @@ export async function syncScoresWeek(admin: Admin, seasonYear: number, week: num
 
   await recomputeWeekScores(admin, seasonYear, week)
   await refreshWeekStatus(admin, seasonYear, week)
-  return { synced: true, reason: 'ok' as const, updated: updates.length }
+  // The week is worked out from what did save; the next check tries the rest again
+  const unsaved = saves.find((r) => r.error)?.error
+  if (unsaved) throw new Error(`nd_games update: ${unsaved.message}`)
+  return updates.length
 }
 
 /**
@@ -309,13 +368,33 @@ export function shouldLazySync(games: NdGame[], weekStatus: NdWeek['status'], no
 }
 
 /**
- * A week's games, refreshed from ESPN first when that is due. A failed refresh never fails the
- * caller: whatever is stored is served.
+ * Take the week's turn to ask ESPN. One conditional update, so of a burst of visits only one asks and
+ * waits; and since a turn lasts as long as a refresh is good for, a slow or broken ESPN keeps one visitor
+ * waiting per 45 seconds, not everyone. A turn that cannot be written is taken anyway: the scores matter more.
  */
-export async function getFreshWeekGames(admin: Admin, week: NdWeek): Promise<NdGame[]> {
+async function claimSync(admin: Admin, week: NdWeek, now: Date): Promise<boolean> {
+  const cutoff = new Date(now.getTime() - LAZY_SYNC_STALE_MS).toISOString()
+  const { data, error } = await admin
+    .from('nd_weeks')
+    .update({ sync_claimed_at: now.toISOString() })
+    .eq('season_year', week.season_year)
+    .eq('week_number', week.week_number)
+    .or(`sync_claimed_at.is.null,sync_claimed_at.lt.${cutoff}`)
+    .select('id')
+  if (error) console.error('[nd/sync] claim failed:', error.message)
+  return !!error || (data?.length ?? 0) > 0
+}
+
+/**
+ * A week's games, refreshed from ESPN first when that is due and nobody else is at it. A failed
+ * refresh never fails the caller: whatever is stored is served. `ownTurn` asks ESPN even while someone
+ * else is at it: a pick is judged on the kickoff time, so it never settles for the stored one.
+ */
+export async function getFreshWeekGames(admin: Admin, week: NdWeek, opts: { ownTurn?: boolean } = {}): Promise<NdGame[]> {
   const games = await getWeekGames(admin, week.season_year, week.week_number)
   if (!shouldLazySync(games, week.status)) return games
   try {
+    if (!(await claimSync(admin, week, new Date())) && !opts.ownTurn) return games
     await syncScoresWeek(admin, week.season_year, week.week_number)
   } catch (e) {
     console.error('[nd/sync] refresh failed', e)

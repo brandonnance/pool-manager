@@ -40,6 +40,7 @@ export function memoryAdmin(seed: Record<string, Row[]>) {
       let op: Op = 'select'
       let columns = '*'
       let counted = false
+      let returning = false
       let values: Row = {}
       let incoming: Row[] = []
       let conflict: string[] = []
@@ -49,8 +50,9 @@ export function memoryAdmin(seed: Record<string, Row[]>) {
       const run = (): { data: Row[] | null; error: { message: string } | null; count?: number | null } => {
         if (failing(table, op)) return { data: null, error: { message: `${table} ${op} failed` } }
         if (op === 'update') {
-          for (const r of matching()) Object.assign(r, values)
-          return { data: null, error: null }
+          const changed = matching()
+          for (const r of changed) Object.assign(r, values)
+          return { data: returning ? changed.map((r) => ({ ...r })) : null, error: null }
         }
         if (op === 'delete') {
           const gone = new Set(matching())
@@ -86,7 +88,7 @@ export function memoryAdmin(seed: Record<string, Row[]>) {
       }
 
       const b = {
-        select(cols = '*', opts?: { count?: 'exact' }) { columns = cols; counted = opts?.count === 'exact'; return b },
+        select(cols = '*', opts?: { count?: 'exact' }) { columns = cols; counted = opts?.count === 'exact'; returning = op !== 'select'; return b },
         update(patch: Row) { op = 'update'; values = patch; return b },
         delete() { op = 'delete'; return b },
         insert(rows: Row | Row[]) { op = 'insert'; incoming = Array.isArray(rows) ? rows : [rows]; return b },
@@ -101,8 +103,12 @@ export function memoryAdmin(seed: Record<string, Row[]>) {
         /** Only `not(column, 'is', null)` */
         not(column: string, _is: 'is', value: null) { filters.push((r) => (r[column] ?? null) !== value); return b },
         limit(n: number) { window = [0, n - 1]; return b },
-        // Only getEntryByToken's "last seen" throttle uses or(); it has no bearing on these tests.
-        or() { return b },
+        /** Only `<column>.is.null,<column>.lt.<time>`: a claim, or the "last seen" throttle */
+        or(either: string) {
+          const [, column, before] = /^(\w+)\.is\.null,\1\.lt\.(.+)$/.exec(either)!
+          filters.push((r) => r[column] == null || Date.parse(String(r[column])) < Date.parse(before))
+          return b
+        },
         order(column: string, opts?: { ascending?: boolean }) { orders.push({ column, ascending: opts?.ascending !== false }); return b },
         range(from: number, to: number) { window = [from, to]; return b },
         async maybeSingle() {
@@ -185,15 +191,17 @@ export const POOLS: Record<string, Row[]> = {
 // ---------------------------------------------------------------------------
 
 /** ESPN's scoreboard entry for a stored game, with whatever ESPN now says differently. */
-export function espnEvent(game: Row, now: { date?: string; state?: string; home?: number; away?: number } = {}) {
+export function espnEvent(game: Row, now: { date?: string; state?: string; home?: number | null; away?: number | null } = {}) {
   const date = now.date ?? String(game.kickoff_at)
+  /** Null: ESPN sends no score at all */
+  const score = (n: number | null | undefined) => (n === null ? undefined : String(n ?? 0))
   return {
     id: game.espn_game_id, date, name: 'Away at Home', shortName: 'AWY @ HOM',
     competitions: [{
       id: game.espn_game_id, date,
       competitors: [
-        { homeAway: 'home', team: { id: '1', abbreviation: 'HOM', displayName: 'Home' }, score: String(now.home ?? 0) },
-        { homeAway: 'away', team: { id: '2', abbreviation: 'AWY', displayName: 'Away' }, score: String(now.away ?? 0) },
+        { homeAway: 'home', team: { id: '1', abbreviation: 'HOM', displayName: 'Home' }, score: score(now.home) },
+        { homeAway: 'away', team: { id: '2', abbreviation: 'AWY', displayName: 'Away' }, score: score(now.away) },
       ],
       status: { clock: 0, displayClock: '0:00', period: 0, type: { id: '1', name: now.state ?? 'STATUS_SCHEDULED', state: 'pre', completed: false } },
     }],

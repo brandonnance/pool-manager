@@ -1924,6 +1924,8 @@ export type Database = {
           lock_at: string
           season_year: number
           status: string
+          sync_claimed_at: string | null
+          sync_failed_at: string | null
           updated_at: string
           week_number: number
         }
@@ -1939,6 +1941,8 @@ export type Database = {
           lock_at: string
           season_year: number
           status?: string
+          sync_claimed_at?: string | null
+          sync_failed_at?: string | null
           updated_at?: string
           week_number: number
         }
@@ -1954,6 +1958,8 @@ export type Database = {
           lock_at?: string
           season_year?: number
           status?: string
+          sync_claimed_at?: string | null
+          sync_failed_at?: string | null
           updated_at?: string
           week_number?: number
         }
@@ -2273,6 +2279,7 @@ export type Database = {
           q3_payout: number | null
           reverse_scoring: boolean | null
           row_numbers: number[] | null
+          scores_failed_at: string | null
           scores_synced_at: string | null
           scoring_mode: string | null
           win_moments: string[]
@@ -2295,6 +2302,7 @@ export type Database = {
           q3_payout?: number | null
           reverse_scoring?: boolean | null
           row_numbers?: number[] | null
+          scores_failed_at?: string | null
           scores_synced_at?: string | null
           scoring_mode?: string | null
           win_moments?: string[]
@@ -2317,6 +2325,7 @@ export type Database = {
           q3_payout?: number | null
           reverse_scoring?: boolean | null
           row_numbers?: number[] | null
+          scores_failed_at?: string | null
           scores_synced_at?: string | null
           scoring_mode?: string | null
           win_moments?: string[]

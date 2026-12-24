@@ -117,6 +117,9 @@ const chipIn = (cell: HTMLElement) => cell.firstElementChild as HTMLElement
 
 beforeEach(() => {
   localStorage.clear()
+  // The board goes by the time: a test that used today's date would start failing on some later day.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
   // The board polls its route; no test reaches the network.
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
 })
@@ -132,6 +135,22 @@ describe('BowlBoard', () => {
   it('sums up the entries and games under the title', () => {
     renderBoard()
     expect(screen.getByText('25 entries · 1 of 4 games final · 2 live now')).toBeInTheDocument()
+  })
+
+  it('says which games were voided and why, on both tabs, and nothing when none were', async () => {
+    const board = makeBoard()
+    const { unmount } = renderBoard(board)
+    expect(screen.queryByText(/was voided/)).not.toBeInTheDocument()
+    unmount()
+    const voided = (id: string, voidReason: string | null) => (g: Board['games'][number]) => (g.id === id ? { ...g, voided: true, voidReason } : g)
+    renderBoard({ ...board, games: board.games.map(voided('gator', 'Lightning, no result')).map(voided('sun', null)) })
+    const both = () => {
+      expect(screen.getByText('Gator Bowl was voided: it scores 0 for everyone. Reason: Lightning, no result')).toBeVisible()
+      expect(screen.getByText('Sun Bowl was voided: it scores 0 for everyone.')).toBeVisible()
+    }
+    both()
+    await userEvent.click(screen.getByRole('tab', { name: 'The full sheet' }))
+    both()
   })
 
   it('opens on the Leaderboard tab, with its note', () => {

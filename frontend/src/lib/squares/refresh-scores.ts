@@ -46,6 +46,8 @@ export interface PoolForRefresh {
   reverse_scoring: boolean
   /** When this pool's refresh slot was last taken; null if never */
   scores_synced_at: string | null
+  /** When the last ESPN check failed; null once one works */
+  scores_failed_at: string | null
 }
 
 export interface RecordedWinner {
@@ -60,6 +62,8 @@ export interface ScoreStore {
   getGames(sqPoolId: string): Promise<BowlGameRow[]>
   /** Atomically take this pool's refresh slot; false if someone took it within the interval */
   claim(sqPoolId: string, now: Date, intervalMs: number): Promise<boolean>
+  /** Note that the last ESPN check failed at this time, or null that it worked */
+  markFailed(sqPoolId: string, at: string | null): Promise<void>
   updateGame(gameId: string, patch: GamePatch): Promise<void>
   getSquares(sqPoolId: string): Promise<WinnerSquare[]>
   getWinners(gameIds: string[]): Promise<RecordedWinner[]>
@@ -143,6 +147,11 @@ export async function refreshBowlSeasonScores(
   } else if (espnDue) {
     try {
       const espnGames = await fetchGames(postseasonSeasonYear(now))
+      // An empty or unreadable reply must not pass for "nothing new"
+      const listed = new Set(espnGames.map((g) => g.espn_game_id))
+      if (!games.some((g) => g.espn_game_id && listed.has(g.espn_game_id))) {
+        throw new Error("ESPN listed none of the pool's games")
+      }
       const updates = planScoreRefresh(games, espnGames)
       for (const { id, patch } of updates) {
         await store.updateGame(id, patch)
@@ -155,6 +164,10 @@ export async function refreshBowlSeasonScores(
       console.error('Squares score refresh: ESPN fetch failed', error)
       espnFailed = true
     }
+  }
+
+  if (espnDue && (espnFailed || pool.scores_failed_at !== null)) {
+    await store.markFailed(sqPoolId, espnFailed ? now.toISOString() : null)
   }
 
   let winnersUpdated = 0
@@ -236,11 +249,12 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
 
   return {
     async getPool(sqPoolId) {
-      const { data: sqPool } = await admin
+      const { data: sqPool, error } = await admin
         .from('sq_pools')
-        .select('id, pool_id, event_type, mode, numbers_locked, row_numbers, col_numbers, grid_size, reverse_scoring, scores_synced_at')
+        .select('id, pool_id, event_type, mode, numbers_locked, row_numbers, col_numbers, grid_size, reverse_scoring, scores_synced_at, scores_failed_at')
         .eq('id', sqPoolId)
         .maybeSingle()
+      if (error) console.error('Squares score refresh: could not read the pool:', error.message)
       if (!sqPool) return null
       const { data: pool } = await admin.from('pools').select('status').eq('id', sqPool.pool_id).maybeSingle()
       return {
@@ -254,6 +268,7 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
         grid_size: toGridSize(sqPool.grid_size),
         reverse_scoring: sqPool.reverse_scoring ?? false,
         scores_synced_at: sqPool.scores_synced_at ?? null,
+        scores_failed_at: sqPool.scores_failed_at ?? null,
       }
     },
 
@@ -281,6 +296,12 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
         .select('id')
       check(error, 'claiming the refresh')
       return (data?.length ?? 0) > 0
+    },
+
+    async markFailed(sqPoolId, at) {
+      // Only a note for the home page: failing to write it must not cost anyone their winner
+      const { error } = await admin.from('sq_pools').update({ scores_failed_at: at }).eq('id', sqPoolId)
+      if (error) console.error('Squares score refresh: could not note the check:', error.message)
     },
 
     async updateGame(gameId, patch) {

@@ -160,6 +160,18 @@ describe('mapEspnSummary', () => {
     })
   })
 
+  it('reads a final with a score missing as still being played, so it is asked about again', () => {
+    const body = nflFinalReply()
+    delete (body.header.competitions[0].competitors[1] as { score?: string }).score
+    expect(mapEspnSummary(body, 'nfl')).toMatchObject({ status: 'in_progress', homeScore: 10, awayScore: null })
+  })
+
+  it('follows whether ESPN says the game has started when the status is one it does not know', () => {
+    const body = nflFinalReply()
+    ;(body.header.competitions[0] as Record<string, unknown>).status = { type: { name: 'STATUS_SOMETHING_NEW', state: 'in' } }
+    expect(mapEspnSummary(body, 'nfl')).toMatchObject({ status: 'in_progress', homeScore: 10, awayScore: 17 })
+  })
+
   it('names a team ESPN has not filled in yet TBD', () => {
     const body = nflFinalReply()
     body.header.competitions[0].competitors[0].team = { id: '-1', abbreviation: 'TBD', displayName: 'TBD' }

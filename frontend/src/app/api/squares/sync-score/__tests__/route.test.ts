@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import nflFinal from '@/lib/squares/__tests__/fixtures/espn-summary-nfl-final.json'
 import ncaabFinal from '@/lib/squares/__tests__/fixtures/espn-summary-ncaab-final.json'
-import { liveNflReply } from '@/lib/squares/__tests__/fixtures/espn-summary-live'
+import { liveNflReply, nflFinalReply } from '@/lib/squares/__tests__/fixtures/espn-summary-live'
 
 const GAME_ID = '11111111-1111-4111-8111-111111111111'
 const SQ_POOL_ID = '22222222-2222-4222-8222-222222222222'
@@ -150,6 +150,17 @@ describe('POST /api/squares/sync-score: who may ask', () => {
   it('answers 403 to a commissioner whose membership is still pending', async () => {
     tables.pool_memberships = [{ pool_id: POOL_ID, user_id: USER_ID, role: 'commissioner', status: 'pending' }]
     expect((await post({ sqGameId: GAME_ID })).status).toBe(403)
+  })
+
+  it('keeps a finished game as it is when ESPN\'s reply has no score for it', async () => {
+    Object.assign(tables.sq_games[0], { status: 'final', home_score: 10, away_score: 17 })
+    const body = nflFinalReply()
+    delete (body.header.competitions[0].competitors[1] as { score?: string }).score
+    espnReplies(body)
+    const response = await post({ sqGameId: GAME_ID })
+    expect(response.status).toBe(502)
+    expect((await response.json()).error).toBe("ESPN has no score for this game right now. Nothing was changed.")
+    expect(writes).toEqual([])
   })
 
   it('saves as the site, so the change history never says the commissioner typed ESPN\'s score', async () => {

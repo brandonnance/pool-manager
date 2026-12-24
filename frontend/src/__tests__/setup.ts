@@ -1,5 +1,9 @@
 import '@testing-library/jest-dom'
 import { vi } from 'vitest'
+import { configure } from '@testing-library/react'
+
+// findBy and waitFor give up after a second by default; the machine that tests a deploy can be slower
+configure({ asyncUtilTimeout: 5_000 })
 
 // Mock next/navigation
 vi.mock('next/navigation', () => ({
