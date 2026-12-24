@@ -62,6 +62,7 @@ import { WhoRunsCard } from '@/components/pools/who-runs-card'
 import { getPoolPeople } from '@/lib/data/pool-people'
 import { playersNeedNoAccount } from '@/lib/pools/pool-people'
 import { bowlStep, storedStep } from '@/lib/pools/pool-step'
+import { toGridSize } from '@/lib/squares/grid-size'
 import { bowlView, desperationView, drawView, golfView, squaresView, type StatusView } from '@/lib/pools/status-view'
 import { Button } from '@/components/ui/button'
 
@@ -158,7 +159,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
   const ndPoolData = ndResult?.ndPoolData ?? null
   let view: StatusView | null = null
   if (sqPoolData) {
-    view = squaresView({ ...base, numbersLocked: sqPoolData.numbers_locked ?? false, named: publicSquares.filter(s => s.participant_name).length, games: sqGamesData }, now)
+    view = squaresView({ ...base, numbersLocked: sqPoolData.numbers_locked ?? false, gridSize: toGridSize(sqPoolData.grid_size), named: publicSquares.filter(s => s.participant_name).length, games: sqGamesData }, now)
   } else if (bowlData) {
     view = bowlView({ ...base, ...bowlData }, now)
   } else if (ndResult && ndPoolData) {
@@ -290,6 +291,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
           reverseScoring={sqPoolData.reverse_scoring ?? false}
           rowNumbers={sqPoolData.row_numbers}
           colNumbers={sqPoolData.col_numbers}
+          gridSize={toGridSize(sqPoolData.grid_size)}
           mode={sqPoolData.mode}
           scoringMode={sqPoolData.scoring_mode}
           poolStatus={pool.status}
@@ -310,6 +312,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
           reverseScoring={sqPoolData.reverse_scoring ?? false}
           rowNumbers={sqPoolData.row_numbers}
           colNumbers={sqPoolData.col_numbers}
+          gridSize={toGridSize(sqPoolData.grid_size)}
           mode={sqPoolData.mode}
           eventType={sqPoolData.event_type ?? 'nfl_playoffs'}
           poolStatus={pool.status}

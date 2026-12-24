@@ -39,7 +39,6 @@ export {
   winningRoundFor,
   calculateWinningSquarePosition,
   findWinningSquare,
-  findWinningSquares,
   buildScoreChangeWinningRoundsMap,
   buildPlayoffWinningRoundsMap,
   buildQuarterModeWinningRoundsMap,

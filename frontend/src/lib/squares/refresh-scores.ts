@@ -29,6 +29,7 @@ import { fetchPostseason, postseasonSeasonYear, type PostseasonGame } from './es
 import { fetchEspnGameById, type EspnGameSnapshot, type EspnSport } from './espn-game'
 import { isBowlSeason, linksGamesToEspnById, perGameEspnSport } from './event-types'
 import { computeGameWinners, countingScores, sameWinners, type WinnerSquare } from './game-winners'
+import { toGridSize, type GridSize } from './grid-size'
 import { espnScorePatch } from './live-sync'
 import type { WinnerInsert } from './winners'
 
@@ -41,6 +42,7 @@ export interface PoolForRefresh {
   numbers_locked: boolean
   row_numbers: number[] | null
   col_numbers: number[] | null
+  grid_size: GridSize
   reverse_scoring: boolean
   /** When this pool's refresh slot was last taken; null if never */
   scores_synced_at: string | null
@@ -164,6 +166,7 @@ export async function refreshBowlSeasonScores(
         squares,
         rowNumbers: pool.row_numbers!,
         colNumbers: pool.col_numbers!,
+        gridSize: pool.grid_size,
         reverseScoring: pool.reverse_scoring,
         ...countingScores(game),
       })
@@ -235,7 +238,7 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
     async getPool(sqPoolId) {
       const { data: sqPool } = await admin
         .from('sq_pools')
-        .select('id, pool_id, event_type, mode, numbers_locked, row_numbers, col_numbers, reverse_scoring, scores_synced_at')
+        .select('id, pool_id, event_type, mode, numbers_locked, row_numbers, col_numbers, grid_size, reverse_scoring, scores_synced_at')
         .eq('id', sqPoolId)
         .maybeSingle()
       if (!sqPool) return null
@@ -248,6 +251,7 @@ export function supabaseScoreStore(admin: SupabaseClient<Database>): ScoreStore 
         numbers_locked: sqPool.numbers_locked ?? false,
         row_numbers: sqPool.row_numbers,
         col_numbers: sqPool.col_numbers,
+        grid_size: toGridSize(sqPool.grid_size),
         reverse_scoring: sqPool.reverse_scoring ?? false,
         scores_synced_at: sqPool.scores_synced_at ?? null,
       }

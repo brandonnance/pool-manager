@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { replaceGameWinners, type WinnerInsert } from '@/lib/squares/winners'
 import { addScoreChange, markGameFinal, reopenGame } from '@/lib/squares/score-changes'
 import { winnersForScore } from '@/lib/squares/game-winners'
+import { type GridSize } from '@/lib/squares/grid-size'
 import { validateScoreChange, validateScoreValue, validateStageProgression } from '@/lib/squares'
 import type { SqGame, SqWinner, ScoreChange } from './types'
 
@@ -24,6 +25,7 @@ export function ScoreEntry({
   squares,
   rowNumbers,
   colNumbers,
+  gridSize,
   scoreChanges,
   onWinnersCreated,
   onWinnersReplaced,
@@ -38,6 +40,7 @@ export function ScoreEntry({
   squares: Square[]
   rowNumbers: number[]
   colNumbers: number[]
+  gridSize: GridSize
   scoreChanges: ScoreChange[]
   onWinnersCreated: (winners: SqWinner[]) => void
   onWinnersReplaced: (payout: number, winners: SqWinner[]) => void
@@ -119,45 +122,7 @@ export function ScoreEntry({
     setIsOpen(true)
   }
 
-  const getWinnerName = (homeScore: number, awayScore: number, isReverse: boolean) => {
-    const homeDigit = homeScore % 10
-    const awayDigit = awayScore % 10
-
-    let rowIndex: number
-    let colIndex: number
-
-    if (isReverse) {
-      rowIndex = rowNumbers.findIndex((n) => n === awayDigit)
-      colIndex = colNumbers.findIndex((n) => n === homeDigit)
-    } else {
-      rowIndex = rowNumbers.findIndex((n) => n === homeDigit)
-      colIndex = colNumbers.findIndex((n) => n === awayDigit)
-    }
-
-    const square = squares.find((s) => s.row_index === rowIndex && s.col_index === colIndex)
-    return square?.participant_name ?? 'Unclaimed'
-  }
-
-  const getSquareId = (homeScore: number, awayScore: number, isReverse: boolean) => {
-    const homeDigit = homeScore % 10
-    const awayDigit = awayScore % 10
-
-    let rowIndex: number
-    let colIndex: number
-
-    if (isReverse) {
-      rowIndex = rowNumbers.findIndex((n) => n === awayDigit)
-      colIndex = colNumbers.findIndex((n) => n === homeDigit)
-    } else {
-      rowIndex = rowNumbers.findIndex((n) => n === homeDigit)
-      colIndex = colNumbers.findIndex((n) => n === awayDigit)
-    }
-
-    const square = squares.find((s) => s.row_index === rowIndex && s.col_index === colIndex)
-    return square?.id ?? null
-  }
-
-  const grid = { squares, rowNumbers, colNumbers, reverseScoring }
+  const grid = { squares, rowNumbers, colNumbers, gridSize, reverseScoring }
 
   /**
    * Save one score change with its winners and the game score: all of it or
@@ -376,45 +341,19 @@ export function ScoreEntry({
     //      (payout stores the change_order for grouping)
     const homeScore = lastScoreChange.home_score
     const awayScore = lastScoreChange.away_score
-    const homeDigit = homeScore % 10
-    const awayDigit = awayScore % 10
-    const winType = `hybrid_${quarter}`
-    const reverseWinType = `hybrid_${quarter}_reverse`
-
-    const forwardWinnerName = getWinnerName(homeScore, awayScore, false)
-    const forwardRowIndex = rowNumbers.findIndex((n) => n === homeDigit)
-    const forwardColIndex = colNumbers.findIndex((n) => n === awayDigit)
-    const forwardSquare = squares.find((s) => s.row_index === forwardRowIndex && s.col_index === forwardColIndex)
-    const newWinners: SqWinner[] = []
-
-    if (forwardSquare?.id) {
-      newWinners.push({
-        id: crypto.randomUUID(),
-        sq_game_id: game.id,
-        square_id: forwardSquare.id,
-        win_type: winType,
-        payout: lastScoreChange.change_order,
-        winner_name: forwardWinnerName,
-      })
-    }
-
-    if (reverseScoring) {
-      const reverseWinnerName = getWinnerName(homeScore, awayScore, true)
-      const reverseRowIndex = rowNumbers.findIndex((n) => n === awayDigit)
-      const reverseColIndex = colNumbers.findIndex((n) => n === homeDigit)
-      const reverseSquare = squares.find((s) => s.row_index === reverseRowIndex && s.col_index === reverseColIndex)
-
-      if (reverseSquare?.id) {
-        newWinners.push({
-          id: crypto.randomUUID(),
-          sq_game_id: game.id,
-          square_id: reverseSquare.id,
-          win_type: reverseWinType,
-          payout: lastScoreChange.change_order,
-          winner_name: reverseWinnerName,
-        })
-      }
-    }
+    const newWinners: SqWinner[] = winnersForScore(
+      { home: homeScore, away: awayScore },
+      grid,
+      { forward: `hybrid_${quarter}`, reverse: `hybrid_${quarter}_reverse` },
+      lastScoreChange.change_order
+    ).map((w) => ({
+      id: crypto.randomUUID(),
+      sq_game_id: game.id,
+      square_id: w.square_id,
+      win_type: w.win_type,
+      payout: lastScoreChange.change_order,
+      winner_name: w.winner_name,
+    }))
 
     const { error: swapError } = await replaceGameWinners(
       supabase,

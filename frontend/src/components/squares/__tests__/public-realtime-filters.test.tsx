@@ -71,6 +71,7 @@ function gamesList(ids: string[], refreshesScores?: boolean) {
       initialSquares={[]}
       rowNumbers={digits}
       colNumbers={digits}
+      gridSize={10}
       reverseScoring={false}
       scoringMode="score_change"
       eventType="nfl_playoffs"
@@ -89,6 +90,7 @@ function grid(ids: string[]) {
       initialWinners={[]}
       rowNumbers={digits}
       colNumbers={digits}
+      gridSize={10}
       numbersLocked
       reverseScoring={false}
       homeTeamLabel="Home"

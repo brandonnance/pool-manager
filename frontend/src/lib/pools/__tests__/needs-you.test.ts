@@ -18,7 +18,7 @@ describe('unverifiedPeople', () => {
 
 describe('squaresNeeds', () => {
   const facts = (over: Partial<SquaresNeedsFacts> = {}): SquaresNeedsFacts => ({
-    step: 'accepting', hasLink: true, numbersLocked: false, squares: squares(100), games: [], ...over,
+    step: 'accepting', hasLink: true, numbersLocked: false, gridSize: 10, squares: squares(100), games: [], ...over,
   })
 
   it('an empty grid asks for names', () => {
@@ -28,6 +28,10 @@ describe('squaresNeeds', () => {
     expect(squaresNeeds(facts({ squares: squares(71) }), NOW)).toEqual([{ text: '29 squares are still open.', action: 'See the grid', tab: 'entries' }])
     expect(lines(squaresNeeds(facts({ squares: squares(99) }), NOW))).toEqual(['1 square is still open.'])
     expect(squaresNeeds(facts({ step: 'playing', numbersLocked: true, squares: squares(99) }), NOW)).toEqual([])
+  })
+  it('counts to 25 on a 5×5 grid', () => {
+    expect(lines(squaresNeeds(facts({ gridSize: 5, squares: squares(24) }), NOW))).toEqual(['1 square is still open.'])
+    expect(squaresNeeds(facts({ gridSize: 5, squares: squares(25) }), NOW)).toEqual([])
   })
   it('asks for the people not verified, with the list narrowed to them', () => {
     expect(squaresNeeds(facts({ squares: [...squares(99), person('Zed', false)] }), NOW))

@@ -10,6 +10,7 @@ import { joinWeekFor, pickCurrentWeek } from '@/lib/desperation/schedule'
 import { seasonOver } from '@/lib/desperation/playoff'
 import type { NdWeek } from '@/lib/desperation/types'
 import { gameCounts } from '@/lib/squares/bowl-season'
+import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
 import { bowlStep, desperationStep, drawStep, squaresStep, storedStep, type PoolStep } from './pool-step'
 
 /** A line of text. `at` is an instant: the strip shows it in the viewer's own time zone. */
@@ -37,7 +38,6 @@ export interface StatusView {
   alt: StatusAction | null
 }
 
-const SQUARES_ON_GRID = 100
 const DRAW_SPOTS = 64
 const RIGHT_SCORE = 'Finish it when the last score looks right.'
 
@@ -80,6 +80,7 @@ export interface SquaresFacts {
   status: string
   archived: boolean
   numbersLocked: boolean
+  gridSize: GridSize
   /** Squares with a name on them */
   named: number
   games: Array<{ status: string | null; game_time: string | null; included?: boolean | null }>
@@ -94,8 +95,8 @@ export function squaresView(pool: SquaresFacts, now: Date): StatusView {
     const first = pool.games.filter((g) => g.included !== false && g.game_time).map((g) => g.game_time!).sort((a, b) => Date.parse(a) - Date.parse(b))[0]
     const next: StatusText = ['You draw the numbers, and that locks the grid.']
     if (first) next.push(...(Date.parse(first) > now.getTime() ? [' First game: ', { at: first }, '.'] : [' The first game has already started.']))
-    const open = SQUARES_ON_GRID - pool.named
-    return view(step, `${pool.named} of ${SQUARES_ON_GRID} squares are taken. The numbers are hidden.`, next, {
+    const open = squaresOn(pool.gridSize) - pool.named
+    return view(step, `${pool.named} of ${squaresOn(pool.gridSize)} squares are taken. The numbers are hidden.`, next, {
       main: {
         kind: 'lock', label: 'Lock the numbers',
         confirm: `This draws the numbers for everyone to see. They can never be drawn again.${open > 0 ? ` ${count(open, 'square')} ${isAre(open)} still open.` : ''}`,

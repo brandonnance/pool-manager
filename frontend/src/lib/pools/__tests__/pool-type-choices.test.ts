@@ -16,6 +16,10 @@ describe('poolTypeCards', () => {
     expect(cards.find(c => c.type === 'bowl_buster')?.available).toBe(false)
   })
 
+  it('does not promise a 10×10 grid: a squares pool can be 5×5 too', () => {
+    expect(poolTypeCards(LIVE)[0].line).toBe('A grid of squares; the score picks the winner')
+  })
+
   it('gives every card one plain line', () => {
     for (const card of poolTypeCards(LIVE)) expect(card.line.length).toBeGreaterThan(10)
   })

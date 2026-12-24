@@ -45,7 +45,7 @@ const game = (id: string, over = {}) => ({
 const winner = (id: string, name: string, gameId = 'g1') => ({ id, sq_game_id: gameId, square_id: 's0', win_type: 'normal', payout: null, winner_name: name })
 const manage = { header: <h1>Office Squares</h1>, step: 'accepting' as const, details: <p>The name card</p>, whoRuns: <p>The people card</p>, asked: 0 }
 const base = {
-  sqPoolId: 'sq-1', poolId: 'p1', publicSlug: 'office', numbersLocked: false, reverseScoring: false, rowNumbers: null, colNumbers: null,
+  sqPoolId: 'sq-1', poolId: 'p1', publicSlug: 'office', numbersLocked: false, reverseScoring: false, rowNumbers: null, colNumbers: null, gridSize: 10 as const,
   mode: 'full_playoff', eventType: 'nfl_playoffs', poolStatus: 'draft', squares, games: [game('g1'), game('g2')], winners: [], manage,
 }
 const locked = { numbersLocked: true, rowNumbers: digits, colNumbers: digits, poolStatus: 'locked', manage: { ...manage, step: 'playing' as const } }
@@ -246,7 +246,7 @@ describe('Squares: a single game', () => {
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Overview', 'Grid2', 'Games', 'Settings'])
     expect((await open(/Grid/)).getByText('People on the grid')).toBeInTheDocument()
     expect((await open(/Games/)).getByText('Eagles at Chiefs. The score sheet opens here once the numbers are locked.')).toBeInTheDocument()
-    expect((await open(/Settings/)).getByText('Single Game, quarter scoring')).toBeInTheDocument()
+    expect((await open(/Settings/)).getByText('Single Game, quarter scoring, 10×10 grid')).toBeInTheDocument()
   })
   it('has the score sheet once the numbers are locked', async () => {
     render(<SingleGameContent {...single} {...locked} />)
@@ -256,5 +256,58 @@ describe('Squares: a single game', () => {
     render(<SingleGameContent {...single} {...locked} manage={null} />)
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     expect(screen.getByText('Wins')).toBeInTheDocument()
+  })
+})
+
+describe('Squares: a 5×5 grid', () => {
+  const at = (i: number, name: string | null) => ({ id: `f${i}`, row_index: Math.floor(i / 5), col_index: i % 5, participant_name: name, verified: true })
+  const five = { gridSize: 5 as const, squares: Array.from({ length: 24 }, (_, i) => at(i, `Person ${i}`)) }
+  const drawn = [7, 2, 0, 9, 4, 1, 8, 3, 6, 5]
+
+  it('draws 25 squares and counts to 25 everywhere', async () => {
+    show({ ...five, isSuperAdmin: true })
+    expect(panel().getByText('1 square is still open.')).toBeInTheDocument()
+    const p = await open(/Grid/)
+    expect(p.getAllByRole('button', { name: /click to (assign|edit)/i })).toHaveLength(25)
+    expect(p.getByText('available').textContent).toBe('1 available')
+    expect(p.getAllByText('?')).toHaveLength(10)
+    expect(p.queryByRole('button', { name: 'Zoom' })).not.toBeInTheDocument()
+    const s = await open(/Settings/)
+    expect(s.getByText('NFL Playoffs, 5×5 grid')).toBeInTheDocument()
+    await userEvent.click(s.getByRole('button', { name: /made-up names/i }))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('the 1 open square')
+  })
+
+  it('heads each row and column with its two digits', async () => {
+    show({ ...five, ...locked, rowNumbers: drawn, colNumbers: digits })
+    const p = await open(/Grid/)
+    for (const head of ['2 · 7', '0 · 9', '1 · 4', '3 · 8', '5 · 6', '0 · 1', '2 · 3', '4 · 5', '6 · 7', '8 · 9']) expect(p.getByText(head)).toBeInTheDocument()
+  })
+
+  it('names the winner of a game by its own rows and columns', async () => {
+    show({ ...five, ...locked, rowNumbers: drawn, games: [game('g1', { status: 'final', home_score: 27, away_score: 13 })] })
+    // 7 is on the first row, 3 on the second column
+    expect((await open(/Games/)).getByText('Person 1')).toBeInTheDocument()
+  })
+
+  it('offers only its own open squares to add people to, and nothing once it is full', async () => {
+    const { unmount } = show(five)
+    await userEvent.click((await open(/Grid/)).getByRole('button', { name: 'Add people' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add people' }))
+    expect(dialog.getAllByTitle(/^Square \d\d - /)).toHaveLength(25)
+    expect(dialog.getAllByTitle(/click to select/i)).toHaveLength(1)
+    unmount()
+    window.history.replaceState(null, '', '/pools/p1')
+    show({ ...five, squares: Array.from({ length: 25 }, (_, i) => at(i, `Person ${i}`)) })
+    expect((await open(/Grid/)).queryByRole('button', { name: 'Add people' })).not.toBeInTheDocument()
+  })
+
+  it('a 10×10 keeps its 100 squares, single digits and Zoom', async () => {
+    show(locked)
+    const p = await open(/Grid/)
+    expect(p.getAllByRole('button', { name: /click to (assign|edit)/i })).toHaveLength(100)
+    expect(p.getByRole('button', { name: 'Zoom' })).toBeInTheDocument()
+    expect(p.queryByText(/ · /)).not.toBeInTheDocument()
+    expect((await open(/Settings/)).getByText('NFL Playoffs, 10×10 grid')).toBeInTheDocument()
   })
 })

@@ -96,6 +96,7 @@ beforeEach(() => {
         numbers_locked: false,
         row_numbers: null,
         col_numbers: null,
+        grid_size: 10,
         reverse_scoring: false,
       },
     ],

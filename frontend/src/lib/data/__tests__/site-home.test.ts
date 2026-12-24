@@ -46,7 +46,7 @@ beforeEach(() => {
       { pool_id: 's', user_id: 'me', role: 'commissioner', status: 'approved' },
       { pool_id: 's', user_id: 'pat', role: 'commissioner', status: 'approved' },
     ],
-    sq_pools: [{ id: 'sq', pool_id: 's', public_slug: 'cfp', numbers_locked: false, mode: 'playoff', event_type: 'custom', scores_synced_at: '2026-12-17T17:00:00Z' }],
+    sq_pools: [{ id: 'sq', pool_id: 's', public_slug: 'cfp', numbers_locked: false, grid_size: 10, mode: 'playoff', event_type: 'custom', scores_synced_at: '2026-12-17T17:00:00Z' }],
     sq_games: [{ sq_pool_id: 'sq', game_name: 'First Round', away_team: 'Indiana', home_team: 'BYU', status: 'scheduled', game_time: '2026-12-19T01:00:00Z', included: true }],
     sq_squares: Array.from({ length: 71 }, (_, i) => ({ sq_pool_id: 'sq', participant_name: `P${i}`, verified: true })),
     bowl_pools: [{ id: 'bp', pool_id: 'b', public_slug: 'bowls26', entries_open: true, lock_at: '2026-12-16T02:00:00Z', last_synced_at: '2026-12-17T17:24:00Z', last_sync_error: null }],
@@ -105,6 +105,13 @@ describe('getSiteHome', () => {
       { step: 'playing', figures: '1 entry, 1 of 2 games final', publicPath: '/bowls/bowls26', runBy: ['you', 'Drew'], next: { text: 'Boca Raton Bowl' } },
       { step: 'playing', figures: '1 player', publicPath: '/desperation/curlee', next: { text: 'Week 15 starts' } },
     ])
+  })
+
+  it('counts a 5×5 grid to 25', async () => {
+    rows.sq_pools[0].grid_size = 5
+    rows.sq_squares = rows.sq_squares.slice(0, 24)
+    expect((await onlyPool('s')).figures).toBe('24 of 25 squares filled')
+    expect((await load()).needs.map((n) => n.text)).toContain('1 square is still open.')
   })
 
   it('says when each pool was last checked with ESPN, and which one failed', async () => {

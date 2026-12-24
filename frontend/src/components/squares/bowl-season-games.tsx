@@ -6,6 +6,7 @@ import { Globe } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { type GridSize } from '@/lib/squares/grid-size'
 import { cn } from '@/lib/utils'
 import { gameCounts, hasKickedOff, hasTbdTeam, isIncluded, type LoadScope } from '@/lib/squares/bowl-season'
 import { BowlGameDays, BowlGameSummary, type BowlGrid, type BowlListGame } from './bowl-game-list'
@@ -28,6 +29,7 @@ interface BowlSeasonGamesProps {
   squares: Square[]
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  gridSize: GridSize
 }
 
 /** The two ways to load games, the playoff first: it is the default. */
@@ -58,6 +60,7 @@ export function BowlSeasonGames({
   squares,
   rowNumbers,
   colNumbers,
+  gridSize,
 }: BowlSeasonGamesProps) {
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
@@ -77,7 +80,7 @@ export function BowlSeasonGames({
   const scope: LoadScope = chosenScope ?? (hasBowls ? 'all' : 'playoff')
 
   const counts = gameCounts(games)
-  const grid: BowlGrid = { squares, rowNumbers, colNumbers, reverseScoring, numbersLocked }
+  const grid: BowlGrid = { squares, rowNumbers, colNumbers, gridSize, reverseScoring, numbersLocked }
 
   const loadGames = async () => {
     setIsLoading(true)
@@ -196,6 +199,7 @@ export function BowlSeasonGames({
                   squares={squares}
                   rowNumbers={rowNumbers}
                   colNumbers={colNumbers}
+                  gridSize={gridSize}
                 />
               )}
             </div>
@@ -219,6 +223,7 @@ function GameControls({
   squares,
   rowNumbers,
   colNumbers,
+  gridSize,
 }: {
   game: BowlSeasonGame
   /** Kicked off: the two switches can no longer change */
@@ -228,6 +233,7 @@ function GameControls({
   squares: Square[]
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  gridSize: GridSize
 }) {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
@@ -303,6 +309,7 @@ function GameControls({
             squares={squares}
             rowNumbers={rowNumbers!}
             colNumbers={colNumbers!}
+            gridSize={gridSize}
             triggerClassName="min-h-11 px-4 text-sm"
           />
         )}

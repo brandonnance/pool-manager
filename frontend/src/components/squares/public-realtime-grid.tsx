@@ -13,6 +13,8 @@ import { sheetHeadingClass } from '@/components/brand/public-shell'
 import { buildWinningRoundsMap } from '@/lib/squares'
 import type { Winner, Game } from '@/lib/squares'
 import { onPoolGameRows } from '@/lib/squares/realtime-filter'
+import { type GridSize } from '@/lib/squares/grid-size'
+import { liveWinningSquareIds as findLiveSquares } from '@/lib/squares/winner-calculation'
 
 interface PublicRealtimeGridProps {
   sqPoolId: string
@@ -21,6 +23,7 @@ interface PublicRealtimeGridProps {
   initialWinners: Winner[]
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  gridSize: GridSize
   numbersLocked: boolean
   reverseScoring: boolean
   homeTeamLabel: string
@@ -43,6 +46,7 @@ export function PublicRealtimeGrid({
   initialWinners,
   rowNumbers,
   colNumbers,
+  gridSize,
   numbersLocked,
   reverseScoring,
   homeTeamLabel,
@@ -85,52 +89,12 @@ export function PublicRealtimeGrid({
   )
 
   // Calculate live winning squares from in-progress games
-  const liveWinningSquareIds = useMemo(() => {
-    if (!numbersLocked || !rowNumbers || !colNumbers) return new Set<string>()
-
-    const liveIds = new Set<string>()
-
-    // Create a map of squares by position for quick lookup
-    const squaresByPosition = new Map<string, Square>()
-    for (const sq of squares) {
-      squaresByPosition.set(`${sq.row_index}-${sq.col_index}`, sq)
-    }
-
-    // Check each in-progress game
-    for (const game of games) {
-      if (game.status !== 'in_progress') continue
-      if (game.home_score === null || game.away_score === null) continue
-
-      const homeDigit = game.home_score % 10
-      const awayDigit = game.away_score % 10
-
-      // Find row/col indices that match these digits
-      const homeRowIdx = rowNumbers.indexOf(homeDigit)
-      const awayColIdx = colNumbers.indexOf(awayDigit)
-
-      if (homeRowIdx !== -1 && awayColIdx !== -1) {
-        // Forward scoring square
-        const forwardSquare = squaresByPosition.get(`${homeRowIdx}-${awayColIdx}`)
-        if (forwardSquare?.id) {
-          liveIds.add(forwardSquare.id)
-        }
-
-        // Reverse scoring square (if enabled)
-        if (reverseScoring) {
-          const reverseHomeRowIdx = rowNumbers.indexOf(awayDigit)
-          const reverseAwayColIdx = colNumbers.indexOf(homeDigit)
-          if (reverseHomeRowIdx !== -1 && reverseAwayColIdx !== -1) {
-            const reverseSquare = squaresByPosition.get(`${reverseHomeRowIdx}-${reverseAwayColIdx}`)
-            if (reverseSquare?.id) {
-              liveIds.add(reverseSquare.id)
-            }
-          }
-        }
-      }
-    }
-
-    return liveIds
-  }, [squares, games, numbersLocked, rowNumbers, colNumbers, reverseScoring])
+  const liveWinningSquareIds = useMemo(
+    () => (numbersLocked
+      ? findLiveSquares(squares, games, { rowNumbers, colNumbers, gridSize, reverseScoring })
+      : new Set<string>()),
+    [squares, games, numbersLocked, rowNumbers, colNumbers, gridSize, reverseScoring]
+  )
 
   // Subscribe to pool changes (for numbers_locked updates)
   useEffect(() => {
@@ -366,6 +330,7 @@ export function PublicRealtimeGrid({
           <div className="space-y-4">
             <PublicParticipantList
               squares={squares}
+              gridSize={gridSize}
               selectedParticipantName={selectedParticipantName}
               onSelectParticipant={setSelectedParticipantName}
             />
@@ -374,6 +339,7 @@ export function PublicRealtimeGrid({
               squares={squares}
               rowNumbers={rowNumbers}
               colNumbers={colNumbers}
+              gridSize={gridSize}
               numbersLocked={numbersLocked}
               isCommissioner={false}
               winningSquareRounds={winningSquareRounds}

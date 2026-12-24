@@ -157,6 +157,7 @@ export interface SquareCellProps {
   isHighlighted?: boolean // Highlight squares for selected participant (public view)
   isLoading?: boolean
   mobileInitials?: boolean // Below sm, show initials instead of (truncated) full name
+  twoLineNames?: boolean // A 5×5 square has room for a name on two lines
   onClick?: () => void
   className?: string
 }
@@ -172,6 +173,7 @@ export function SquareCell({
   isHighlighted = false,
   isLoading = false,
   mobileInitials = false,
+  twoLineNames = false,
   onClick,
   className,
 }: SquareCellProps) {
@@ -192,7 +194,7 @@ export function SquareCell({
 
   const textClasses = !isAssigned
     ? 'numeral text-sm sm:text-base text-ink-muted'
-    : cn('truncate px-0.5', mark || isHighlighted ? 'font-bold text-ink' : 'font-medium text-ink', isUnverified && 'text-stamp')
+    : cn(twoLineNames ? 'line-clamp-2 px-1 text-center leading-tight [overflow-wrap:anywhere] sm:text-sm' : 'truncate px-0.5', mark || isHighlighted ? 'font-bold text-ink' : 'font-medium text-ink', isUnverified && 'text-stamp')
 
   const displayText = isAssigned ? participantName : gridNumber
   // Commissioner can always click, public view can click assigned squares for tooltip

@@ -45,6 +45,7 @@ import { shareMetadata } from '@/lib/share-metadata'
 import { squaresFormatLabel } from '@/lib/squares/labels'
 import { isBowlSeason, refreshesScoresOnView } from '@/lib/squares/event-types'
 import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
+import { toGridSize } from '@/lib/squares/grid-size'
 import { refreshBowlSeasonScoresSafely } from '@/lib/squares/refresh-scores'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -103,6 +104,7 @@ export default async function PublicViewPage({ params }: PageProps) {
       numbers_locked,
       row_numbers,
       col_numbers,
+      grid_size,
       mode,
       scoring_mode,
       reverse_scoring,
@@ -297,6 +299,7 @@ export default async function PublicViewPage({ params }: PageProps) {
           }))}
           rowNumbers={sqPool.row_numbers}
           colNumbers={sqPool.col_numbers}
+          gridSize={toGridSize(sqPool.grid_size)}
           numbersLocked={sqPool.numbers_locked ?? false}
           reverseScoring={sqPool.reverse_scoring ?? false}
           homeTeamLabel={homeTeamLabel}
@@ -319,6 +322,7 @@ export default async function PublicViewPage({ params }: PageProps) {
             }))}
             rowNumbers={sqPool.row_numbers}
             colNumbers={sqPool.col_numbers}
+            gridSize={toGridSize(sqPool.grid_size)}
             reverseScoring={sqPool.reverse_scoring ?? false}
             scoringMode={sqPool.scoring_mode}
             eventType={sqPool.event_type ?? 'nfl_playoffs'}

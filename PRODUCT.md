@@ -25,7 +25,7 @@ Long-term audience is **undecided**: it may stay with Brandon's circles or open 
 ## Operating Context
 
 - Links travel through group texts and email; the link preview and first screen are the front door.
-- Active pool types: **Squares** (Super Bowl / NFL playoffs / March Madness; 10×10 grid, public view page, realtime winners), **NFL Desperation** (weekly picks, ~57 live players in 2026, every pick hidden until the Sunday 12:00 PM CT lock), **March Madness blind draw** (next run March 2027). Golf is paused; Bowl Buster code is removed.
+- Active pool types: **Squares** (Super Bowl / NFL playoffs / March Madness; 10×10 or 5×5 grid, public view page, realtime winners), **NFL Desperation** (weekly picks, ~57 live players in 2026, every pick hidden until the Sunday 12:00 PM CT lock), **March Madness blind draw** (next run March 2027). Golf is paused; Bowl Buster code is removed.
 - Game-day rhythm matters: Sunday lock, live scores, final results.
 - Commissioners also run the season by email (Derek writes funny weekly recap emails).
 

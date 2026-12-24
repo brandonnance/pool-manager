@@ -12,6 +12,8 @@ import { EditGameTeamsButton } from './edit-game-teams-button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { WinningRound } from './square-cell'
 import { deleteScoreChangesFrom } from '@/lib/squares/winners'
+import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
+import { liveWinningSquareIds as findLiveSquares } from '@/lib/squares/winner-calculation'
 import { SimpleGameScoreCard } from './single-game/game-score-card'
 import { ScoreEntry } from './single-game/score-entry'
 import { SimpleScoreChangeLog } from './single-game/score-change-log'
@@ -26,6 +28,7 @@ interface SingleGameContentProps {
   reverseScoring: boolean
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  gridSize: GridSize
   mode: string | null
   scoringMode: string | null
   poolStatus: string
@@ -45,6 +48,7 @@ export function SingleGameContent({
   reverseScoring,
   rowNumbers,
   colNumbers,
+  gridSize,
   mode,
   scoringMode,
   poolStatus,
@@ -376,47 +380,9 @@ export function SingleGameContent({
 
   // Calculate live winning squares from in-progress games
   // Skip if currentGame is final (state is more up-to-date than games prop)
-  const liveWinningSquareIds = new Set<string>()
-  if (numbersLocked && rowNumbers && colNumbers && currentGame?.status !== 'final') {
-    // Create a map of squares by position for quick lookup
-    const squaresByPosition = new Map<string, Square>()
-    for (const sq of squares) {
-      squaresByPosition.set(`${sq.row_index}-${sq.col_index}`, sq)
-    }
-
-    // Check each in-progress game
-    for (const game of games) {
-      if (game.status !== 'in_progress') continue
-      if (game.home_score === null || game.away_score === null) continue
-
-      const homeDigit = game.home_score % 10
-      const awayDigit = game.away_score % 10
-
-      // Find row/col indices that match these digits
-      const homeRowIdx = rowNumbers.indexOf(homeDigit)
-      const awayColIdx = colNumbers.indexOf(awayDigit)
-
-      if (homeRowIdx !== -1 && awayColIdx !== -1) {
-        // Forward scoring square
-        const forwardSquare = squaresByPosition.get(`${homeRowIdx}-${awayColIdx}`)
-        if (forwardSquare?.id) {
-          liveWinningSquareIds.add(forwardSquare.id)
-        }
-
-        // Reverse scoring square (if enabled)
-        if (reverseScoring) {
-          const reverseHomeRowIdx = rowNumbers.indexOf(awayDigit)
-          const reverseAwayColIdx = colNumbers.indexOf(homeDigit)
-          if (reverseHomeRowIdx !== -1 && reverseAwayColIdx !== -1) {
-            const reverseSquare = squaresByPosition.get(`${reverseHomeRowIdx}-${reverseAwayColIdx}`)
-            if (reverseSquare?.id) {
-              liveWinningSquareIds.add(reverseSquare.id)
-            }
-          }
-        }
-      }
-    }
-  }
+  const liveWinningSquareIds = numbersLocked && currentGame?.status !== 'final'
+    ? findLiveSquares(squares, games, { rowNumbers, colNumbers, gridSize, reverseScoring })
+    : new Set<string>()
 
   // Calculate payouts by participant name (count wins, not payout amounts)
   // Track forward vs reverse wins separately
@@ -479,6 +445,7 @@ export function SingleGameContent({
           squares={squares}
           rowNumbers={rowNumbers}
           colNumbers={colNumbers}
+          gridSize={gridSize}
           numbersLocked={numbersLocked}
           isCommissioner={isCommissioner}
           winningSquareRounds={winningSquareRounds}
@@ -563,6 +530,7 @@ export function SingleGameContent({
             squares={squares}
             rowNumbers={rowNumbers ?? []}
             colNumbers={colNumbers ?? []}
+            gridSize={gridSize}
             scoreChanges={scoreChanges}
             onWinnersCreated={handleWinnersCreated}
             onWinnersReplaced={handleWinnersReplaced}
@@ -602,6 +570,7 @@ export function SingleGameContent({
           numbersLocked={numbersLocked}
           finished={isCompleted}
           squares={squares}
+          gridSize={gridSize}
           onVerified={(ids, verified) => setSquares((now) => now.map((sq) => (sq.id && ids.includes(sq.id) ? { ...sq, verified } : sq)))}
           games={firstGame ? [firstGame] : []}
           wins={leaderboardEntries.map((e) => ({ name: e.name, total: e.total, detail: reverseScoring ? `${e.forward} forward, ${e.reverse} reverse` : null }))}
@@ -619,7 +588,8 @@ export function SingleGameContent({
               scoringMode={scoringMode}
               poolStatus={poolStatus}
               isSuperAdmin={isSuperAdmin}
-              openSquares={100 - squares.filter((s) => s.participant_name).length}
+              gridSize={gridSize}
+              openSquares={squaresOn(gridSize) - squares.filter((s) => s.participant_name).length}
               anyGameStarted={games.some((g) => g.status === 'in_progress' || g.status === 'final') || winners.length > 0}
             />
           }
@@ -643,6 +613,7 @@ export function SingleGameContent({
         {/* Bulk Assign Dialog */}
         <BulkAssignDialog
           open={bulkDialogOpen}
+          gridSize={gridSize}
           onOpenChange={setBulkDialogOpen}
           sqPoolId={sqPoolId}
           existingSquares={squares.map((s) => ({

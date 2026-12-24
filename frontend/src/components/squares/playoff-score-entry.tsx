@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import type { Square } from './squares-grid'
 import { replaceGameWinners } from '@/lib/squares/winners'
 import { computeGameWinners } from '@/lib/squares/game-winners'
+import { type GridSize } from '@/lib/squares/grid-size'
 import { validateScoreValue, validateStageProgression } from '@/lib/squares'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -45,6 +46,7 @@ export function PlayoffScoreEntry({
   squares,
   rowNumbers,
   colNumbers,
+  gridSize,
   triggerClassName = 'h-6 text-xs',
 }: {
   game: ScoreEntryGame
@@ -52,6 +54,7 @@ export function PlayoffScoreEntry({
   squares: Square[]
   rowNumbers: number[]
   colNumbers: number[]
+  gridSize: GridSize
   triggerClassName?: string
 }) {
   const router = useRouter()
@@ -148,6 +151,7 @@ export function PlayoffScoreEntry({
       squares,
       rowNumbers,
       colNumbers,
+      gridSize,
       reverseScoring,
       halftime:
         paysHalftime && halfHome !== '' && halfAway !== ''

@@ -47,6 +47,7 @@ const game = {
   reverseScoring: true,
   rowNumbers: digits,
   colNumbers: digits,
+  gridSize: 10 as const,
   takesEspnTeams: true,
   halftimeHomeScore: null,
   halftimeAwayScore: null,
@@ -341,5 +342,20 @@ describe('espnScorePatch: the teams', () => {
   it('writes no names when told not to', () => {
     expect(espnScorePatch(sb, false, false)).not.toHaveProperty('home_team')
     expect(espnScorePatch({ ...sb, status: 'scheduled' }, false, false)).toBeNull()
+  })
+})
+
+describe('a pool on a 5×5 grid', () => {
+  it('saves the winners by its own size', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, { ...game, gridSize: 5 }, { ...score, status: 'final', homeScore: 27, awayScore: 13 })
+    // 7 is in the fourth pair (6 and 7), 3 in the second
+    expect(winnersWritten(steps)).toEqual([['normal', 'sq-3-1'], ['reverse', 'sq-1-3']])
+  })
+
+  it('saves no winner when the pool could not be read', async () => {
+    const { client, steps } = fakeSupabase()
+    await applyEspnScore(client, { ...game, gridSize: null, rowNumbers: null, colNumbers: null }, { ...score, status: 'final', homeScore: 27, awayScore: 13 })
+    expect(winnersWritten(steps)).toBeUndefined()
   })
 })

@@ -6,6 +6,7 @@ const base = {
   poolType: 'squares' as const,
   reverseScoring: true,
   scoringMode: 'quarter' as const,
+  gridSize: 10 as const,
   gameName: '',
   homeTeam: '',
   awayTeam: '',
@@ -19,6 +20,12 @@ describe('createPoolSchema squares event type', () => {
 
   it('rejects an event type the database would refuse', () => {
     expect(createPoolSchema.safeParse({ ...base, squaresEventType: 'bowl_season' }).success).toBe(false)
+  })
+})
+
+describe('createPoolSchema grid size', () => {
+  it.each([[5, true], [10, true], [6, false], ['5', false]])('%s: %s', (gridSize, ok) => {
+    expect(createPoolSchema.safeParse({ ...base, squaresEventType: 'nfl_playoffs', gridSize }).success).toBe(ok)
   })
 })
 

@@ -38,6 +38,7 @@ export const createPoolSchema = z.object({
   // see lib/squares/event-types.ts
   squaresEventType: z.enum(['nfl_playoffs', 'march_madness', 'single_game', 'custom']),
   scoringMode: z.enum(['quarter', 'score_change', 'hybrid']),
+  gridSize: z.union([z.literal(5), z.literal(10)]),
   gameName: z.string().trim().optional().or(z.literal('')),
   homeTeam: z.string().trim().optional().or(z.literal('')),
   awayTeam: z.string().trim().optional().or(z.literal('')),

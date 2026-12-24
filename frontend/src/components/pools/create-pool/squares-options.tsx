@@ -3,6 +3,7 @@
 import type { UseFormReturn } from 'react-hook-form'
 import type { CreatePoolValues } from '@/lib/form-schemas'
 import { BOWL_SEASON_EVENT_TYPE } from '@/lib/squares/event-types'
+import type { GridSize } from '@/lib/squares/grid-size'
 import { Input } from '@/components/ui/input'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { cn } from '@/lib/utils'
@@ -23,6 +24,11 @@ const SCORING: { value: ScoringMode; name: string; line: string }[] = [
   { value: 'hybrid', name: 'Both', line: 'Every score, plus each quarter' },
 ]
 
+const SIZES: { value: GridSize; line: string }[] = [
+  { value: 10, line: '100 squares, one number each way' },
+  { value: 5, line: '25 squares, two numbers each way' },
+]
+
 function Choice({ chosen, name, line, onClick }: { chosen: boolean; name: string; line: string; onClick: () => void }) {
   return (
     <button
@@ -40,10 +46,11 @@ function Choice({ chosen, name, line, onClick }: { chosen: boolean; name: string
   )
 }
 
-/** Step 2 for Squares: which games, and for one game, its name, teams and how winners are picked */
+/** Step 2 for Squares: which games, the grid's size, and for one game, its name, teams and how winners are picked */
 export function SquaresOptions({ form }: { form: UseFormReturn<CreatePoolValues> }) {
   const eventType = form.watch('squaresEventType')
   const scoringMode = form.watch('scoringMode')
+  const gridSize = form.watch('gridSize')
 
   return (
     <div className="space-y-4">
@@ -61,6 +68,16 @@ export function SquaresOptions({ form }: { form: UseFormReturn<CreatePoolValues>
             load the games from ESPN afterward.
           </p>
         )}
+      </fieldset>
+
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium">Grid size</legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {SIZES.map((s) => (
+            <Choice key={s.value} chosen={gridSize === s.value} name={`${s.value}×${s.value}`} line={s.line}
+              onClick={() => form.setValue('gridSize', s.value)} />
+          ))}
+        </div>
       </fieldset>
 
       {eventType === 'single_game' && (

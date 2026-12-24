@@ -75,6 +75,7 @@ beforeEach(() => {
         numbers_locked: true,
         row_numbers: DIGITS,
         col_numbers: DIGITS,
+        grid_size: 10,
         reverse_scoring: false,
       },
     ],
@@ -333,5 +334,18 @@ describe('POST /api/squares/sync-score: saving the score', () => {
     espnReplies({ ...ncaabFinal, header: { ...ncaabFinal.header, id: '401873096' } })
     await post({ sqGameId: GAME_ID })
     expect(gameUpdate()).toMatchObject({ home_team: 'Iowa Hawkeyes', away_team: 'Indiana Hoosiers' })
+  })
+})
+
+describe('POST /api/squares/sync-score: a pool on a 5×5 grid', () => {
+  it('saves the winner on the square of its own size', async () => {
+    tables.sq_pools[0] = { ...tables.sq_pools[0], grid_size: 5, reverse_scoring: true }
+    espnReplies(nflFinal)
+    expect((await post({ sqGameId: GAME_ID })).status).toBe(200)
+    const { home_score, away_score } = gameUpdate() as { home_score: number; away_score: number }
+    // Numbers in order: digits 0 and 1 are on row 0, 2 and 3 on row 1, and so on
+    const [home, away] = [Math.floor((home_score % 10) / 2), Math.floor((away_score % 10) / 2)]
+    expect([home, away]).not.toEqual([home_score % 10, away_score % 10])
+    expect(winnersWritten()).toEqual([['normal', `sq-${home}-${away}`], ['reverse', `sq-${away}-${home}`]])
   })
 })

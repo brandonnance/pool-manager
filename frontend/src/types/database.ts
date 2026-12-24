@@ -2261,6 +2261,7 @@ export type Database = {
           event_type: string
           final_bonus_payout: number | null
           final_payout: number | null
+          grid_size: number
           halftime_payout: number | null
           id: string
           mode: string | null
@@ -2281,6 +2282,7 @@ export type Database = {
           event_type?: string
           final_bonus_payout?: number | null
           final_payout?: number | null
+          grid_size?: number
           halftime_payout?: number | null
           id?: string
           mode?: string | null
@@ -2301,6 +2303,7 @@ export type Database = {
           event_type?: string
           final_bonus_payout?: number | null
           final_payout?: number | null
+          grid_size?: number
           halftime_payout?: number | null
           id?: string
           mode?: string | null

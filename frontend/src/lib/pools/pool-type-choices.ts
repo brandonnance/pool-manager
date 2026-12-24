@@ -12,7 +12,7 @@ export interface PoolTypeCard {
 }
 
 const CARDS: Omit<PoolTypeCard, 'available'>[] = [
-  { type: 'squares', name: 'Squares', line: 'A 10×10 grid; the score picks the winning square' },
+  { type: 'squares', name: 'Squares', line: 'A grid of squares; the score picks the winner' },
   { type: 'bowl_buster', name: 'Bowl Buster', line: 'Pick the winner of every bowl and the playoff' },
   { type: 'nfl_desperation', name: 'NFL Desperation', line: 'One pick a week, all or nothing' },
   { type: 'golf', name: 'Golf', line: 'Pick golfers by tier' },

@@ -24,6 +24,7 @@ import {
   type HomeMoment, type HomeNeed, type Moment, type SiteNeed,
 } from '@/lib/pools/site-home'
 import { refreshesScoresOnView } from '@/lib/squares/event-types'
+import { squaresOn, toGridSize } from '@/lib/squares/grid-size'
 
 type Admin = ReturnType<typeof createAdminClient>
 interface PoolRow { id: string; name: string; type: string; status: string; org_id: string; archived_at: string | null }
@@ -76,7 +77,7 @@ function must<T>(what: string, { data, error }: { data: T; error: { message: str
 
 async function squaresFacts(admin: Admin, pool: PoolRow, now: Date): Promise<Facts> {
   const sq = must('squares pool', await admin.from('sq_pools')
-    .select('id, public_slug, numbers_locked, mode, event_type, scores_synced_at').eq('pool_id', pool.id).single())
+    .select('id, public_slug, numbers_locked, grid_size, mode, event_type, scores_synced_at').eq('pool_id', pool.id).single())
   const [gamesRes, squaresRes] = await Promise.all([
     admin.from('sq_games').select('game_name, away_team, home_team, status, game_time, included').eq('sq_pool_id', sq.id),
     admin.from('sq_squares').select('participant_name, verified').eq('sq_pool_id', sq.id),
@@ -85,11 +86,12 @@ async function squaresFacts(admin: Admin, pool: PoolRow, now: Date): Promise<Fac
   const squares = must('squares grid', squaresRes)
   const named = squares.filter((s) => s.participant_name).length
   const numbersLocked = sq.numbers_locked ?? false
+  const gridSize = toGridSize(sq.grid_size)
   const step = squaresStep({ status: pool.status, numbersLocked, hasNames: named > 0 })
   return {
     step,
-    figures: `${named} of 100 squares filled`,
-    needs: [...numbersNeed({ step, numbersLocked, games }, now), ...squaresNeeds({ step, hasLink: !!sq.public_slug, numbersLocked, squares, games }, now)],
+    figures: `${named} of ${squaresOn(gridSize)} squares filled`,
+    needs: [...numbersNeed({ step, numbersLocked, games }, now), ...squaresNeeds({ step, hasLink: !!sq.public_slug, numbersLocked, gridSize, squares, games }, now)],
     moments: squaresMoments(games, now),
     publicPath: sq.public_slug && `/view/${sq.public_slug}`,
     check: refreshesScoresOnView(sq, pool.status) ? { at: sq.scores_synced_at, problem: false } : undefined,

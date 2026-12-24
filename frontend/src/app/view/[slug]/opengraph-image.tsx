@@ -1,6 +1,7 @@
 import { BRAND_CARD, renderShareCard } from '@/lib/og/share-card'
 import { createAnonClient } from '@/lib/supabase/anon'
 import { isBowlSeason } from '@/lib/squares/event-types'
+import { toGridSize } from '@/lib/squares/grid-size'
 import { squaresFormatLabel } from '@/lib/squares/labels'
 
 export const alt = 'Squares pool'
@@ -12,7 +13,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
   const supabase = createAnonClient()
   const { data: sqPool } = await supabase
     .from('sq_pools')
-    .select('id, pool_id, numbers_locked, mode, event_type')
+    .select('id, pool_id, numbers_locked, grid_size, mode, event_type')
     .eq('public_slug', slug)
     .maybeSingle()
   const { data: pool } = sqPool
@@ -32,6 +33,6 @@ export default async function Image({ params }: { params: Promise<{ slug: string
     subtitle: 'Find your squares and see every winner.',
     stamp: final ? 'Final' : sqPool.numbers_locked ? 'Numbers locked' : undefined,
     tag: !final && !sqPool.numbers_locked ? 'Collecting squares' : undefined,
-    motif: 'grid',
+    motif: toGridSize(sqPool.grid_size) === 5 ? 'grid5' : 'grid',
   })
 }

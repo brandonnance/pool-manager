@@ -8,6 +8,7 @@ import { ImageResponse } from 'next/og'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { LOCKUP_BOX, logoDataUri } from '@/components/brand/logo-art'
+import { headerDigits, type GridSize } from '@/lib/squares/grid-size'
 
 export const OG_SIZE = { width: 1200, height: 630 }
 export const OG_CONTENT_TYPE = 'image/png'
@@ -50,7 +51,7 @@ async function loadFonts() {
   ]
 }
 
-export type ShareMotif = 'grid' | 'ladder' | 'bracket' | 'mark'
+export type ShareMotif = 'grid' | 'grid5' | 'ladder' | 'bracket' | 'mark'
 
 export interface ShareCardProps {
   /** Small line above the rule: the pool type, "NFL Desperation · 2026 season" */
@@ -143,32 +144,34 @@ function Tag({ children }: { children: string }) {
 }
 
 /** A corner of the squares sheet: numbered axes, a few squares already marked. */
-function GridMotif() {
-  const cell = 25
+function GridMotif({ size }: { size: GridSize }) {
+  const small = size === 5
+  const cell = small ? 52 : 25
   const gap = 2
-  const marks: Record<string, string> = {
+  const marks: Record<string, string> = small ? { '0-3': C.hlGreen, '1-1': C.hlPink, '3-2': C.hlYellow, '4-0': C.hlPink } : {
     '1-6': C.hlGreen,
     '3-2': C.hlPink,
     '4-8': C.hlGreen,
     '6-4': C.hlYellow,
     '8-1': C.hlPink,
   }
-  const ring = { row: 6, col: 4 }
+  const ring = small ? { row: 3, col: 2 } : { row: 6, col: 4 }
   const digits = [7, 2, 9, 0, 4, 1, 8, 5, 3, 6]
+  const heads = Array.from({ length: size }, (_, i) => headerDigits(digits, i, size))
   const axis = { width: cell, height: cell, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: DISPLAY, fontSize: 22, color: C.ink } as const
   return (
     <div style={{ display: 'flex', flexDirection: 'column', transform: 'rotate(2deg)' }}>
       <div style={{ display: 'flex', gap, marginLeft: cell + gap }}>
-        {digits.map((d) => <div key={d} style={axis}>{String(d)}</div>)}
+        {heads.map((d) => <div key={d} style={axis}>{d}</div>)}
       </div>
       <div style={{ display: 'flex', gap }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap }}>
-          {[...digits].reverse().map((d) => <div key={d} style={axis}>{String(d)}</div>)}
+          {[...heads].reverse().map((d) => <div key={d} style={axis}>{d}</div>)}
         </div>
         <div style={{ display: 'flex', position: 'relative', flexDirection: 'column', gap, background: C.ruleStrong, border: `${gap}px solid ${C.ruleStrong}` }}>
-          {Array.from({ length: 10 }, (_, r) => (
+          {Array.from({ length: size }, (_, r) => (
             <div key={r} style={{ display: 'flex', gap }}>
-              {Array.from({ length: 10 }, (_, c) => (
+              {Array.from({ length: size }, (_, c) => (
                 <div key={c} style={{ display: 'flex', width: cell, height: cell, background: marks[`${r}-${c}`] ?? C.paper }} />
               ))}
             </div>
@@ -237,7 +240,7 @@ function Motif({ motif }: { motif: ShareMotif }) {
   if (motif === 'ladder') return <LadderMotif />
   if (motif === 'bracket') return <BracketMotif />
   if (motif === 'mark') return <div style={{ display: 'flex', transform: 'rotate(-3deg)' }}><GridMark size={220} /></div>
-  return <GridMotif />
+  return <GridMotif size={motif === 'grid5' ? 5 : 10} />
 }
 
 function ShareCard({ kicker, title, lead, subtitle, stamp, tag, detail, motif = 'grid' }: ShareCardProps) {

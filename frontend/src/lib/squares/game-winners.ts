@@ -4,7 +4,8 @@
  * entry, the commissioner's ESPN sync and the server-side refresh.
  */
 
-import { calculateWinningSquarePosition } from './winner-calculation'
+import type { GridSize } from './grid-size'
+import { findWinningSquare } from './winner-calculation'
 import type { WinnerInsert } from './winners'
 
 export interface WinnerSquare {
@@ -23,6 +24,7 @@ export interface GameWinnersInput {
   squares: WinnerSquare[]
   rowNumbers: number[]
   colNumbers: number[]
+  gridSize: GridSize
   reverseScoring: boolean
   /** The halftime score, only when this game pays halftime and the half is over */
   halftime: Score | null
@@ -34,6 +36,7 @@ export interface WinnerGrid {
   squares: WinnerSquare[]
   rowNumbers: number[]
   colNumbers: number[]
+  gridSize: GridSize
   reverseScoring: boolean
 }
 
@@ -51,14 +54,15 @@ export function winnersForScore(
 ): WinnerInsert[] {
   const winners: WinnerInsert[] = []
   const add = (winType: string, isReverse: boolean) => {
-    const { rowIndex, colIndex } = calculateWinningSquarePosition(
+    const square = findWinningSquare(
+      grid.squares,
       score.home,
       score.away,
       grid.rowNumbers,
       grid.colNumbers,
+      grid.gridSize,
       isReverse
     )
-    const square = grid.squares.find((s) => s.row_index === rowIndex && s.col_index === colIndex)
     if (!square?.id) return
     winners.push({
       square_id: square.id,
@@ -151,13 +155,14 @@ export function winnerLines(
     squares: WinnerSquare[]
     rowNumbers: number[] | null
     colNumbers: number[] | null
+    gridSize: GridSize
     reverseScoring: boolean
   }
 ): WinnerLine[] {
   const { rowNumbers, colNumbers } = grid
   if (game.included === false) return []
   if (rowNumbers?.length !== 10 || colNumbers?.length !== 10) return []
-  const base = { squares: grid.squares, rowNumbers, colNumbers, reverseScoring: grid.reverseScoring }
+  const base = { squares: grid.squares, rowNumbers, colNumbers, gridSize: grid.gridSize, reverseScoring: grid.reverseScoring }
 
   const lines: WinnerLine[] = computeGameWinners({ ...base, ...countingScores(game) }).map((w) => ({
     key: w.win_type,

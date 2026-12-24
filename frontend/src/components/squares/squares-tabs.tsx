@@ -6,6 +6,7 @@ import { PoolTabs, usePoolTab, type PoolManage } from '@/components/pools/pool-t
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { askedNeeds, squaresNeeds, unverifiedPeople } from '@/lib/pools/needs-you'
 import { gameCounts } from '@/lib/squares/bowl-season'
+import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
 import { GridPeopleCard } from './grid-people-card'
 import type { Square } from './squares-grid'
 
@@ -15,6 +16,7 @@ interface Props extends PoolManage {
   finished: boolean
   /** Live: the page follows every change to the grid */
   squares: Square[]
+  gridSize: GridSize
   onVerified: (ids: string[], verified: boolean) => void
   games: Array<{ status: string | null; game_time?: string | null; included?: boolean | null }>
   /** Most wins first */
@@ -29,9 +31,9 @@ interface Props extends PoolManage {
 }
 
 /** The commissioner's tabs of a Squares pool, the same for one game and for many. */
-export function SquaresTabs({ header, step, details, whoRuns, asked, publicSlug, numbersLocked, finished, squares, onVerified, games, wins, grid, gamesCard, gamesNote, settings, onAdd }: Props) {
+export function SquaresTabs({ header, step, details, whoRuns, asked, publicSlug, numbersLocked, finished, squares, gridSize, onVerified, games, wins, grid, gamesCard, gamesNote, settings, onAdd }: Props) {
   const { tab, setTab, goTo, show } = usePoolTab()
-  const needs = [...askedNeeds(step, asked), ...squaresNeeds({ step, hasLink: !!publicSlug, numbersLocked, squares, games }, new Date())]
+  const needs = [...askedNeeds(step, asked), ...squaresNeeds({ step, hasLink: !!publicSlug, numbersLocked, gridSize, squares, games }, new Date())]
   const named = squares.filter((s) => s.participant_name)
   const place = (total: number) => `${wins.filter((w) => w.total === total).length > 1 ? 'T' : ''}${1 + wins.filter((w) => w.total > total).length}`
 
@@ -61,7 +63,7 @@ export function SquaresTabs({ header, step, details, whoRuns, asked, publicSlug,
       {
         key: 'entries', label: 'Grid', count: step === 'finished' ? 0 : unverifiedPeople(squares), content: <>
           {grid}
-          <GridPeopleCard squares={squares} onVerified={onVerified} show={show} onAdd={finished || named.length >= 100 ? undefined : onAdd} />
+          <GridPeopleCard squares={squares} onVerified={onVerified} show={show} onAdd={finished || named.length >= squaresOn(gridSize) ? undefined : onAdd} />
         </>,
       },
       {

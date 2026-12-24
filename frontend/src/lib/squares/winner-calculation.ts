@@ -3,7 +3,8 @@
  * Handles determining winning squares from scores
  */
 
-import type { WinningRound, Square, Winner, Game } from './types'
+import { digitIndex, type GridSize } from './grid-size'
+import type { WinningRound, Winner, Game } from './types'
 
 /**
  * Round hierarchy for determining display priority.
@@ -68,110 +69,66 @@ export function winningRoundFor(gameRound: string, winType: string): WinningRoun
 }
 
 /**
- * Calculate the winning square position based on scores.
+ * Where a score lands on the grid: the one place this is worked out.
  *
- * Uses "last digit" matching:
- * - Forward: row = home_score % 10, col = away_score % 10
- * - Reverse: row = away_score % 10, col = home_score % 10
+ * - Forward: row = home score's last digit, column = away score's
+ * - Reverse: row = away score's last digit, column = home score's
  *
- * @param homeScore - Home team score
- * @param awayScore - Away team score
- * @param rowNumbers - Array mapping row index to digit (0-9 shuffled)
- * @param colNumbers - Array mapping column index to digit (0-9 shuffled)
- * @param isReverse - Whether to use reverse scoring
- * @returns Object with rowIndex and colIndex of winning square
+ * Both indexes are -1 when the numbers are not drawn.
  */
 export function calculateWinningSquarePosition(
   homeScore: number,
   awayScore: number,
   rowNumbers: number[],
   colNumbers: number[],
+  gridSize: GridSize,
   isReverse: boolean = false
 ): { rowIndex: number; colIndex: number } {
-  const homeDigit = homeScore % 10
-  const awayDigit = awayScore % 10
-
-  if (isReverse) {
-    // Reverse: row = away digit, col = home digit
-    return {
-      rowIndex: rowNumbers.findIndex((n) => n === awayDigit),
-      colIndex: colNumbers.findIndex((n) => n === homeDigit),
-    }
-  }
-
-  // Forward: row = home digit, col = away digit
+  const [rowScore, colScore] = isReverse ? [awayScore, homeScore] : [homeScore, awayScore]
   return {
-    rowIndex: rowNumbers.findIndex((n) => n === homeDigit),
-    colIndex: colNumbers.findIndex((n) => n === awayDigit),
+    rowIndex: digitIndex(rowNumbers, rowScore % 10, gridSize),
+    colIndex: digitIndex(colNumbers, colScore % 10, gridSize),
   }
 }
 
-/**
- * Find the winning square from a list of squares based on scores.
- *
- * @param squares - Array of all squares
- * @param homeScore - Home team score
- * @param awayScore - Away team score
- * @param rowNumbers - Array mapping row index to digit (0-9 shuffled)
- * @param colNumbers - Array mapping column index to digit (0-9 shuffled)
- * @param isReverse - Whether to use reverse scoring
- * @returns The winning square, or undefined if not found
- */
-export function findWinningSquare(
-  squares: Square[],
+/** The square a score lands on, or undefined when nobody holds it or the numbers are not drawn. */
+export function findWinningSquare<T extends { row_index: number; col_index: number }>(
+  squares: T[],
   homeScore: number,
   awayScore: number,
   rowNumbers: number[],
   colNumbers: number[],
+  gridSize: GridSize,
   isReverse: boolean = false
-): Square | undefined {
+): T | undefined {
   const { rowIndex, colIndex } = calculateWinningSquarePosition(
     homeScore,
     awayScore,
     rowNumbers,
     colNumbers,
+    gridSize,
     isReverse
   )
-  return squares.find(
-    (sq) => sq.row_index === rowIndex && sq.col_index === colIndex
-  )
+  return squares.find((sq) => sq.row_index === rowIndex && sq.col_index === colIndex)
 }
 
-/**
- * Find both forward and reverse winning squares.
- *
- * @param squares - Array of all squares
- * @param homeScore - Home team score
- * @param awayScore - Away team score
- * @param rowNumbers - Array mapping row index to digit
- * @param colNumbers - Array mapping column index to digit
- * @returns Object with forward and reverse winning squares
- */
-export function findWinningSquares(
-  squares: Square[],
-  homeScore: number,
-  awayScore: number,
-  rowNumbers: number[],
-  colNumbers: number[]
-): { forward: Square | undefined; reverse: Square | undefined } {
-  return {
-    forward: findWinningSquare(
-      squares,
-      homeScore,
-      awayScore,
-      rowNumbers,
-      colNumbers,
-      false
-    ),
-    reverse: findWinningSquare(
-      squares,
-      homeScore,
-      awayScore,
-      rowNumbers,
-      colNumbers,
-      true
-    ),
+/** The ids of the squares winning right now: every game in progress, both ways with reverse scoring on. */
+export function liveWinningSquareIds(
+  squares: Array<{ id: string | null; row_index: number; col_index: number }>,
+  games: Array<{ status: string | null; home_score: number | null; away_score: number | null }>,
+  grid: { rowNumbers: number[] | null; colNumbers: number[] | null; gridSize: GridSize; reverseScoring: boolean }
+): Set<string> {
+  const ids = new Set<string>()
+  const { rowNumbers, colNumbers, gridSize } = grid
+  if (!rowNumbers || !colNumbers) return ids
+  for (const game of games) {
+    if (game.status !== 'in_progress' || game.home_score === null || game.away_score === null) continue
+    for (const reverse of grid.reverseScoring ? [false, true] : [false]) {
+      const square = findWinningSquare(squares, game.home_score, game.away_score, rowNumbers, colNumbers, gridSize, reverse)
+      if (square?.id) ids.add(square.id)
+    }
   }
+  return ids
 }
 
 /**

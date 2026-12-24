@@ -3,6 +3,7 @@
  * worked out from what the page already has and never stored. Pure, client-safe.
  */
 import { confirmationStatus } from '@/lib/bowl/emails'
+import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
 import type { PoolStep } from './pool-step'
 
 export type PoolTabKey = 'overview' | 'entries' | 'games' | 'settings'
@@ -36,7 +37,6 @@ export function askedNeeds(step: PoolStep, asked: number): Need[] {
 
 interface NamedSquare { participant_name: string | null; verified?: boolean | null }
 
-const SQUARES_ON_GRID = 100
 /** A game that kicked off this long ago is over, overtime and delays included. */
 const GAME_LENGTH_MS = 6 * 3_600_000
 
@@ -49,17 +49,18 @@ export interface SquaresNeedsFacts {
   step: PoolStep
   hasLink: boolean
   numbersLocked: boolean
+  gridSize: GridSize
   squares: NamedSquare[]
   games: Array<{ status: string | null; game_time?: string | null; included?: boolean | null }>
 }
 
-export function squaresNeeds({ step, hasLink, numbersLocked, squares, games }: SquaresNeedsFacts, now: Date): Need[] {
+export function squaresNeeds({ step, hasLink, numbersLocked, gridSize, squares, games }: SquaresNeedsFacts, now: Date): Need[] {
   if (step === 'finished') return []
   const needs: Need[] = []
   if (!hasLink) needs.push({ text: 'The pool has no share link yet.', action: 'Set it up', tab: 'settings' })
 
   const named = squares.filter((s) => s.participant_name).length
-  const open = SQUARES_ON_GRID - named
+  const open = squaresOn(gridSize) - named
   if (named === 0) needs.push({ text: 'The grid is empty.', action: 'Add names', tab: 'entries' })
   else if (!numbersLocked && open > 0) needs.push({ text: `${count(open, 'square is', 'squares are')} still open.`, action: 'See the grid', tab: 'entries' })
 

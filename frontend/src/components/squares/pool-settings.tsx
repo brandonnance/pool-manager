@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { formatSlugInput, validateSlugFormat } from '@/lib/slug'
+import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
 import { squaresEventName } from '@/lib/squares/labels'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -28,6 +29,7 @@ interface PoolSettingsProps {
   scoringMode: string | null
   poolStatus: string
   isSuperAdmin?: boolean
+  gridSize: GridSize
   /** Squares with no name on them */
   openSquares: number
   /** A game is being played or finished: reversed digits can no longer change */
@@ -50,7 +52,7 @@ type Asking = { kind: 'reverse'; on: boolean } | { kind: 'fill' }
 /** The Settings tab of a Squares pool. Locking and finishing are on the status strip. */
 export function PoolSettings({
   sqPoolId, publicSlug, numbersLocked, reverseScoring, mode, eventType = null, games, scoringMode, poolStatus,
-  isSuperAdmin = false, openSquares, anyGameStarted = false,
+  isSuperAdmin = false, gridSize, openSquares, anyGameStarted = false,
 }: PoolSettingsProps) {
   const router = useRouter()
   const finished = poolStatus === 'completed'
@@ -71,7 +73,7 @@ export function PoolSettings({
     const supabase = createClient()
     const { data: existing } = await supabase.from('sq_squares').select('row_index, col_index').eq('sq_pool_id', sqPoolId)
     const taken = new Set((existing ?? []).map((sq) => `${sq.row_index}-${sq.col_index}`))
-    const inserts = Array.from({ length: 100 }, (_, i) => ({ row: Math.floor(i / 10), col: i % 10 }))
+    const inserts = Array.from({ length: squaresOn(gridSize) }, (_, i) => ({ row: Math.floor(i / gridSize), col: i % gridSize }))
       .filter(({ row, col }) => !taken.has(`${row}-${col}`))
       .map(({ row, col }) => ({
         sq_pool_id: sqPoolId, row_index: row, col_index: col, verified: true,
@@ -96,7 +98,7 @@ export function PoolSettings({
           <CardTitle className="text-base">Rules for this pool</CardTitle>
           <CardDescription>
             {squaresEventName({ mode, event_type: eventType }, games)}
-            {mode === 'single_game' && `, ${SCORING[scoringMode ?? ''] ?? 'quarter'} scoring`}
+            {mode === 'single_game' && `, ${SCORING[scoringMode ?? ''] ?? 'quarter'} scoring`}, {gridSize}×{gridSize} grid
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">

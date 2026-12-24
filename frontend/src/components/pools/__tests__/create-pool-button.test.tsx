@@ -202,6 +202,31 @@ describe('the two steps', () => {
     expect(fake.calls.find(c => c.startsWith('sq_pools:insert'))).toContain('"reverse_scoring":true')
   })
 
+  it('asks the grid size for every kind of squares pool, 10×10 unless changed', async () => {
+    const user = await openAt('squares')
+    const size = (name: RegExp) => screen.getByRole('button', { name })
+    for (const kind of [/^nfl playoffs/i, /^march madness/i, /^one game/i, /^college football/i]) {
+      await user.click(size(kind))
+      expect(size(/^10×10/)).toHaveAttribute('aria-pressed', 'true')
+      expect(size(/^5×5/)).toHaveAttribute('aria-pressed', 'false')
+    }
+    await createPoolFromHere('Test Pool')
+    await waitFor(() => expect(mockPush).toHaveBeenCalled())
+    expect(fake.calls.find(c => c.startsWith('sq_pools:insert'))).toContain('"grid_size":10')
+  })
+
+  it('makes a 5×5 pool, of the kind chosen before or after the size', async () => {
+    const user = await openAt('squares')
+    await user.click(screen.getByRole('button', { name: /^5×5/ }))
+    await user.click(screen.getByRole('button', { name: /^one game/i }))
+    expect(screen.getByRole('button', { name: /^5×5/ })).toHaveAttribute('aria-pressed', 'true')
+    await createPoolFromHere('Test Pool')
+    await waitFor(() => expect(mockPush).toHaveBeenCalled())
+    const insert = fake.calls.find(c => c.startsWith('sq_pools:insert'))
+    expect(insert).toContain('"grid_size":5')
+    expect(insert).toContain('"event_type":"single_game"')
+  })
+
   it('shows the link as the whole address, filled in from the name', async () => {
     const user = await openAt('bowl_buster')
     await user.type(screen.getByLabelText(/pool name/i), 'Test Pool')

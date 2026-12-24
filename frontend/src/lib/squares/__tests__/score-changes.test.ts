@@ -42,7 +42,7 @@ const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 const squares = digits.flatMap((r) =>
   digits.map((c) => ({ id: `sq-${r}-${c}`, row_index: r, col_index: c, participant_name: `P${r}${c}` }))
 )
-const grid = { squares, rowNumbers: digits, colNumbers: digits, reverseScoring: true }
+const grid = { squares, rowNumbers: digits, colNumbers: digits, gridSize: 10 as const, reverseScoring: true }
 
 describe('addScoreChange', () => {
   const input = { gameId: 'game-1', homeScore: 7, awayScore: 3, changeOrder: 2, grid }
@@ -198,5 +198,14 @@ describe('reopenGame', () => {
     const result = await reopenGame(client, { gameId: 'game-1' })
     expect(result.error).toMatch(/not reopened/i)
     expect(steps).toHaveLength(1)
+  })
+})
+
+describe('a pool on a 5×5 grid', () => {
+  it('saves a score with the winners on its own squares', async () => {
+    const five = Array.from({ length: 25 }, (_, i) => ({ id: `five-${Math.floor(i / 5)}-${i % 5}`, row_index: Math.floor(i / 5), col_index: i % 5, participant_name: `F${i}` }))
+    const { client } = fakeSupabase()
+    const result = await addScoreChange(client, { gameId: 'game-1', homeScore: 7, awayScore: 3, changeOrder: 2, grid: { ...grid, squares: five, gridSize: 5 } })
+    expect(result.winners.map((w) => [w.win_type, w.square_id])).toEqual([['score_change', 'five-3-1'], ['score_change_reverse', 'five-1-3']])
   })
 })

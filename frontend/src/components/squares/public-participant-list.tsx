@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useId } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
+import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
 import { cn } from '@/lib/utils'
 import type { Square } from './squares-grid'
 
@@ -12,6 +13,7 @@ interface Participant {
 
 interface PublicParticipantListProps {
   squares: Square[]
+  gridSize: GridSize
   selectedParticipantName: string | null
   onSelectParticipant: (name: string | null) => void
   className?: string
@@ -23,6 +25,7 @@ interface PublicParticipantListProps {
  */
 export function PublicParticipantList({
   squares,
+  gridSize,
   selectedParticipantName,
   onSelectParticipant,
   className,
@@ -141,7 +144,7 @@ export function PublicParticipantList({
             </ul>
           )}
           <p className="border-t border-rule px-4 py-2 text-xs text-ink-muted">
-            {claimed} of 100 squares claimed · tap a name to highlight their squares
+            {claimed} of {squaresOn(gridSize)} squares claimed · tap a name to highlight their squares
           </p>
         </div>
       )}

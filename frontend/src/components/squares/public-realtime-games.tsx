@@ -16,6 +16,8 @@ import { isBowlSeason } from '@/lib/squares/event-types'
 import { isIncluded } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import { onPoolGameRows } from '@/lib/squares/realtime-filter'
+import { type GridSize } from '@/lib/squares/grid-size'
+import { findWinningSquare } from '@/lib/squares/winner-calculation'
 import { BowlGameDays, BowlGameSummary } from './bowl-game-list'
 
 interface Game {
@@ -83,6 +85,7 @@ interface PublicRealtimeGamesProps {
   initialSquares: Square[]
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  gridSize: GridSize
   reverseScoring: boolean
   scoringMode: string | null
   eventType?: string
@@ -110,6 +113,7 @@ export function PublicRealtimeGames({
   initialSquares,
   rowNumbers,
   colNumbers,
+  gridSize,
   reverseScoring,
   scoringMode,
   eventType = 'nfl_playoffs',
@@ -164,37 +168,10 @@ export function PublicRealtimeGames({
   const gameIdsKey = useMemo(() => initialGames.map((g) => g.id).sort().join(','), [initialGames])
   const gameIds = useMemo(() => (gameIdsKey ? gameIdsKey.split(',') : []), [gameIdsKey])
 
-  // Create a lookup map for squares by position
-  const squaresByPosition = useMemo(() => {
-    const map = new Map<string, Square>()
-    for (const sq of squares) {
-      map.set(`${sq.row_index}-${sq.col_index}`, sq)
-    }
-    return map
-  }, [squares])
-
   // Helper to get winner name for a given score
   const getWinnerForScore = (homeScore: number, awayScore: number, isReverse: boolean) => {
-    if (!rowNumbers || !colNumbers) return null
-
-    const homeDigit = homeScore % 10
-    const awayDigit = awayScore % 10
-
-    let rowIdx: number
-    let colIdx: number
-
-    if (isReverse) {
-      rowIdx = rowNumbers.indexOf(awayDigit)
-      colIdx = colNumbers.indexOf(homeDigit)
-    } else {
-      rowIdx = rowNumbers.indexOf(homeDigit)
-      colIdx = colNumbers.indexOf(awayDigit)
-    }
-
-    if (rowIdx === -1 || colIdx === -1) return null
-
-    const square = squaresByPosition.get(`${rowIdx}-${colIdx}`)
-    return square?.participant_name ?? 'Unclaimed'
+    if (!rowNumbers?.length || !colNumbers?.length) return null
+    return findWinningSquare(squares, homeScore, awayScore, rowNumbers, colNumbers, gridSize, isReverse)?.participant_name ?? 'Unclaimed'
   }
 
   // Subscribe to game changes
@@ -392,7 +369,7 @@ export function PublicRealtimeGames({
                 renderGame={(game) => (
                   <BowlGameSummary
                     game={game}
-                    grid={{ squares, rowNumbers, colNumbers, reverseScoring, numbersLocked }}
+                    grid={{ squares, rowNumbers, colNumbers, gridSize, reverseScoring, numbersLocked }}
                   />
                 )}
               />

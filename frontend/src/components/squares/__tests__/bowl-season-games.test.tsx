@@ -93,6 +93,7 @@ const listProps = {
   squares,
   rowNumbers: digits,
   colNumbers: digits,
+  gridSize: 10 as const,
 }
 
 let fetchMock: ReturnType<typeof vi.fn>
@@ -262,6 +263,7 @@ const contentProps = {
   numbersLocked: true,
   rowNumbers: digits,
   colNumbers: digits,
+  gridSize: 10 as const,
 }
 
 describe('PlayoffContent with games', () => {

@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { squaresOn, type GridSize } from "@/lib/squares/grid-size";
 import { cn } from "@/lib/utils";
 import { TriangleAlert } from "lucide-react";
 import {
@@ -30,6 +31,7 @@ export interface BulkAssignDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sqPoolId: string;
+  gridSize: GridSize;
   existingSquares: ExistingSquare[];
   onComplete: () => void;
 }
@@ -38,6 +40,7 @@ export function BulkAssignDialog({
   open,
   onOpenChange,
   sqPoolId,
+  gridSize,
   existingSquares,
   onComplete,
 }: BulkAssignDialogProps) {
@@ -225,8 +228,8 @@ export function BulkAssignDialog({
 
   const selectAll = () => {
     const allAvailable = new Set<string>();
-    for (let row = 0; row < 10; row++) {
-      for (let col = 0; col < 10; col++) {
+    for (let row = 0; row < gridSize; row++) {
+      for (let col = 0; col < gridSize; col++) {
         const key = `${row}-${col}`;
         if (!claimedSquares.has(key)) {
           allAvailable.add(key);
@@ -295,7 +298,7 @@ export function BulkAssignDialog({
     router.refresh();
   };
 
-  const availableCount = 100 - claimedSquares.size;
+  const availableCount = squaresOn(gridSize) - claimedSquares.size;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -405,14 +408,14 @@ export function BulkAssignDialog({
           {/* Mini grid for selection */}
           <div className="border rounded-lg p-2 bg-muted/30">
             <div
-              className="grid gap-1"
+              className={cn("grid gap-1", gridSize === 5 && "mx-auto max-w-72")}
               style={{
-                gridTemplateColumns: "repeat(10, 1fr)",
+                gridTemplateColumns: `repeat(${gridSize}, 1fr)`,
               }}
             >
-              {Array.from({ length: 100 }, (_, i) => {
-                const row = Math.floor(i / 10);
-                const col = i % 10;
+              {Array.from({ length: squaresOn(gridSize) }, (_, i) => {
+                const row = Math.floor(i / gridSize);
+                const col = i % gridSize;
                 const key = `${row}-${col}`;
                 const isClaimed = claimedSquares.has(key);
                 const isSelected = selectedSquares.has(key);

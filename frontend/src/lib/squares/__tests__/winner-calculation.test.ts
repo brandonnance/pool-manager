@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   calculateWinningSquarePosition,
   findWinningSquare,
-  findWinningSquares,
   buildScoreChangeWinningRoundsMap,
   buildPlayoffWinningRoundsMap,
   buildQuarterModeWinningRoundsMap,
@@ -19,28 +18,28 @@ describe('calculateWinningSquarePosition', () => {
 
   describe('forward scoring', () => {
     it('should return correct position for single-digit scores', () => {
-      const result = calculateWinningSquarePosition(7, 3, rowNumbers, colNumbers, false)
+      const result = calculateWinningSquarePosition(7, 3, rowNumbers, colNumbers, 10, false)
       expect(result).toEqual({ rowIndex: 7, colIndex: 3 })
     })
 
     it('should use last digit for multi-digit scores', () => {
-      const result = calculateWinningSquarePosition(21, 17, rowNumbers, colNumbers, false)
+      const result = calculateWinningSquarePosition(21, 17, rowNumbers, colNumbers, 10, false)
       expect(result).toEqual({ rowIndex: 1, colIndex: 7 })
     })
 
     it('should handle 0-0 score', () => {
-      const result = calculateWinningSquarePosition(0, 0, rowNumbers, colNumbers, false)
+      const result = calculateWinningSquarePosition(0, 0, rowNumbers, colNumbers, 10, false)
       expect(result).toEqual({ rowIndex: 0, colIndex: 0 })
     })
 
     it('should handle scores ending in 0', () => {
-      const result = calculateWinningSquarePosition(10, 20, rowNumbers, colNumbers, false)
+      const result = calculateWinningSquarePosition(10, 20, rowNumbers, colNumbers, 10, false)
       expect(result).toEqual({ rowIndex: 0, colIndex: 0 })
     })
 
     it('should handle typical NFL scores', () => {
       // 24-17: last digits 4 and 7
-      const result = calculateWinningSquarePosition(24, 17, rowNumbers, colNumbers, false)
+      const result = calculateWinningSquarePosition(24, 17, rowNumbers, colNumbers, 10, false)
       expect(result).toEqual({ rowIndex: 4, colIndex: 7 })
     })
 
@@ -49,7 +48,7 @@ describe('calculateWinningSquarePosition', () => {
       const shuffledCols = [3, 7, 0, 9, 1, 6, 2, 5, 8, 4]
       // Score: 17-14 -> last digits 7 and 4
       // row 7 is at index 7, col 4 is at index 9
-      const result = calculateWinningSquarePosition(17, 14, shuffledRows, shuffledCols, false)
+      const result = calculateWinningSquarePosition(17, 14, shuffledRows, shuffledCols, 10, false)
       expect(result.rowIndex).toBe(shuffledRows.indexOf(7))
       expect(result.colIndex).toBe(shuffledCols.indexOf(4))
     })
@@ -59,19 +58,19 @@ describe('calculateWinningSquarePosition', () => {
     it('should swap home/away for reverse scoring', () => {
       // Forward: row=home(7), col=away(3) -> row=7, col=3
       // Reverse: row=away(3), col=home(7) -> row=3, col=7
-      const result = calculateWinningSquarePosition(7, 3, rowNumbers, colNumbers, true)
+      const result = calculateWinningSquarePosition(7, 3, rowNumbers, colNumbers, 10, true)
       expect(result).toEqual({ rowIndex: 3, colIndex: 7 })
     })
 
     it('should return same position for symmetric scores', () => {
-      const forward = calculateWinningSquarePosition(5, 5, rowNumbers, colNumbers, false)
-      const reverse = calculateWinningSquarePosition(5, 5, rowNumbers, colNumbers, true)
+      const forward = calculateWinningSquarePosition(5, 5, rowNumbers, colNumbers, 10, false)
+      const reverse = calculateWinningSquarePosition(5, 5, rowNumbers, colNumbers, 10, true)
       expect(forward).toEqual(reverse)
     })
 
     it('should return same position for 0-0', () => {
-      const forward = calculateWinningSquarePosition(0, 0, rowNumbers, colNumbers, false)
-      const reverse = calculateWinningSquarePosition(0, 0, rowNumbers, colNumbers, true)
+      const forward = calculateWinningSquarePosition(0, 0, rowNumbers, colNumbers, 10, false)
+      const reverse = calculateWinningSquarePosition(0, 0, rowNumbers, colNumbers, 10, true)
       expect(forward).toEqual(reverse)
     })
 
@@ -79,8 +78,8 @@ describe('calculateWinningSquarePosition', () => {
       // Score 28-31: last digits 8 and 1
       // Forward: row=8, col=1
       // Reverse: row=1, col=8
-      const forward = calculateWinningSquarePosition(28, 31, rowNumbers, colNumbers, false)
-      const reverse = calculateWinningSquarePosition(28, 31, rowNumbers, colNumbers, true)
+      const forward = calculateWinningSquarePosition(28, 31, rowNumbers, colNumbers, 10, false)
+      const reverse = calculateWinningSquarePosition(28, 31, rowNumbers, colNumbers, 10, true)
       expect(forward).toEqual({ rowIndex: 8, colIndex: 1 })
       expect(reverse).toEqual({ rowIndex: 1, colIndex: 8 })
     })
@@ -98,54 +97,33 @@ describe('findWinningSquare', () => {
   const colNumbers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
   it('should find the correct winning square', () => {
-    const winner = findWinningSquare(squares, 7, 3, rowNumbers, colNumbers, false)
+    const winner = findWinningSquare(squares, 7, 3, rowNumbers, colNumbers, 10, false)
     expect(winner?.id).toBe('sq-7-3')
     expect(winner?.user_id).toBe('user-2')
   })
 
   it('should return undefined if no square at position', () => {
-    const winner = findWinningSquare(squares, 9, 9, rowNumbers, colNumbers, false)
+    const winner = findWinningSquare(squares, 9, 9, rowNumbers, colNumbers, 10, false)
     expect(winner).toBeUndefined()
   })
 
   it('should find different squares for forward vs reverse', () => {
-    const forward = findWinningSquare(squares, 7, 3, rowNumbers, colNumbers, false)
-    const reverse = findWinningSquare(squares, 7, 3, rowNumbers, colNumbers, true)
+    const forward = findWinningSquare(squares, 7, 3, rowNumbers, colNumbers, 10, false)
+    const reverse = findWinningSquare(squares, 7, 3, rowNumbers, colNumbers, 10, true)
     expect(forward?.id).toBe('sq-7-3')
     expect(reverse?.id).toBe('sq-3-7')
   })
 
   it('should find same square for symmetric scores', () => {
-    const forward = findWinningSquare(squares, 5, 5, rowNumbers, colNumbers, false)
-    const reverse = findWinningSquare(squares, 5, 5, rowNumbers, colNumbers, true)
+    const forward = findWinningSquare(squares, 5, 5, rowNumbers, colNumbers, 10, false)
+    const reverse = findWinningSquare(squares, 5, 5, rowNumbers, colNumbers, 10, true)
     expect(forward?.id).toBe('sq-5-5')
     expect(reverse?.id).toBe('sq-5-5')
   })
 
   it('should find square at 0-0', () => {
-    const winner = findWinningSquare(squares, 0, 0, rowNumbers, colNumbers, false)
+    const winner = findWinningSquare(squares, 0, 0, rowNumbers, colNumbers, 10, false)
     expect(winner?.id).toBe('sq-0-0')
-  })
-})
-
-describe('findWinningSquares', () => {
-  const squares: Square[] = [
-    { id: 'sq-7-3', row_index: 7, col_index: 3, user_id: 'user-1' },
-    { id: 'sq-3-7', row_index: 3, col_index: 7, user_id: 'user-2' },
-  ]
-  const rowNumbers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-  const colNumbers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-
-  it('should return both forward and reverse winners', () => {
-    const result = findWinningSquares(squares, 7, 3, rowNumbers, colNumbers)
-    expect(result.forward?.id).toBe('sq-7-3')
-    expect(result.reverse?.id).toBe('sq-3-7')
-  })
-
-  it('should return undefined for missing squares', () => {
-    const result = findWinningSquares(squares, 0, 0, rowNumbers, colNumbers)
-    expect(result.forward).toBeUndefined()
-    expect(result.reverse).toBeUndefined()
   })
 })
 

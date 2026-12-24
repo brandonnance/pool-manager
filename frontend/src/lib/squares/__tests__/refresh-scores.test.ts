@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   refreshBowlSeasonScores,
+  supabaseScoreStore,
   type PoolForRefresh,
   type RecordedWinner,
   type ScoreStore,
@@ -89,6 +90,7 @@ function world(over: Partial<World> = {}): World {
       numbers_locked: true,
       row_numbers: ROWS,
       col_numbers: ROWS,
+      grid_size: 10,
       reverse_scoring: true,
       scores_synced_at: null,
     },
@@ -660,5 +662,24 @@ describe('refreshBowlSeasonScores: kickoff times for linked NFL playoffs and Mar
     expect(await run('2026-12-19T18:00:00.000Z')).toBe('ok')
     expect(await run('2026-12-19T17:59:00.000Z')).toBe('espn_failed')
     vi.restoreAllMocks()
+  })
+})
+
+describe('a pool on a 5×5 grid', () => {
+  it('settles a finished game on the pool\'s own squares', async () => {
+    const w = world({ games: [gameRow({ status: 'final', home_score: 27, away_score: 13 })] })
+    w.pool = { ...w.pool!, grid_size: 5 }
+    w.squares = Array.from({ length: 25 }, (_, i) => ({ id: `five-${Math.floor(i / 5)}-${i % 5}`, row_index: Math.floor(i / 5), col_index: i % 5, participant_name: `F${i}` }))
+    const { store, replaced } = fakeStore(w)
+    await refreshBowlSeasonScores(store, 'sq1', { now: () => NOW, fetchGames: vi.fn() })
+    expect(replaced.map((r) => r.winners.map((x) => [x.win_type, x.square_id]))).toEqual([[['normal', 'five-3-1'], ['reverse', 'five-1-3']]])
+  })
+
+  it.each([5, 10])('reads the size of a %i-wide pool from the database', async (size) => {
+    const asked: string[] = []
+    const row = { id: 'sq1', pool_id: 'p1', event_type: 'custom', grid_size: size, row_numbers: ROWS, col_numbers: ROWS, numbers_locked: true, status: 'locked' }
+    const chain = { select: (c: string) => { asked.push(c); return chain }, eq: () => chain, maybeSingle: async () => ({ data: row }) }
+    expect((await supabaseScoreStore({ from: () => chain } as never).getPool('sq1'))?.grid_size).toBe(size)
+    expect(asked[0]).toContain('grid_size')
   })
 })

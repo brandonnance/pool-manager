@@ -12,7 +12,7 @@ describe('squares', () => {
   const NOW = new Date('2026-12-17T12:00:00Z')
   const game = (status: string, game_time: string | null = '2026-12-19T00:00:00Z', included = true) => ({ status, game_time, included })
   const view = (over: Partial<Parameters<typeof squaresView>[0]> = {}) =>
-    squaresView({ status: 'draft', archived: false, numbersLocked: false, named: 70, games: [game('scheduled', '2026-12-19T17:00:00Z'), game('scheduled')], ...over }, NOW)
+    squaresView({ status: 'draft', archived: false, gridSize: 10, numbersLocked: false, named: 70, games: [game('scheduled', '2026-12-19T17:00:00Z'), game('scheduled')], ...over }, NOW)
 
   it('with an empty grid there is nothing to press: the first name opens it', () => {
     expect(brief(view({ named: 0 }))).toEqual({ step: 'setup', now: 'No names are on the grid yet.', next: 'It opens by itself when the first name goes on the grid.', main: null, alt: null })
@@ -33,6 +33,13 @@ describe('squares', () => {
     expect(say(view({ games: [game('in_progress', '2026-12-17T01:00:00Z')] }).next)).toContain('The first game has already started.')
     expect(say(view({ games: [game('scheduled', '2026-12-17T01:00:00Z', false), game('scheduled')] }).next)).toContain('First game: [2026-12-19T00:00:00Z].')
     expect(say(view({ games: [] }).next)).toBe('You draw the numbers, and that locks the grid.')
+  })
+
+  it('counts to 25 on a 5×5 grid', () => {
+    const v = view({ gridSize: 5, named: 24 })
+    expect(say(v.now)).toBe('24 of 25 squares are taken. The numbers are hidden.')
+    expect(v.main?.confirm).toBe('This draws the numbers for everyone to see. They can never be drawn again. 1 square is still open.')
+    expect(view({ gridSize: 5, named: 25 }).main?.confirm).not.toMatch(/open/)
   })
 
   it('can be finished only when every game that counts is final', () => {

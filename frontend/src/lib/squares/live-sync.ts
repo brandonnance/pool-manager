@@ -27,6 +27,7 @@ import type { GamePatch } from './bowl-season'
 import type { EspnGameSnapshot } from './espn-game'
 import { TBD_TEAM } from './espn-competition'
 import { computeGameWinners, countingScores, sameWinners } from './game-winners'
+import { toGridSize, type GridSize } from './grid-size'
 import { replaceGameWinners } from './winners'
 
 export interface LiveSyncGame {
@@ -34,6 +35,8 @@ export interface LiveSyncGame {
   sqPoolId: string
   paysHalftime: boolean
   reverseScoring: boolean
+  /** Null only when the pool could not be read: then no winner is saved */
+  gridSize: GridSize | null
   /** Null (or not ten digits) until numbers are locked: the score saves, no winner does */
   rowNumbers: number[] | null
   colNumbers: number[] | null
@@ -64,7 +67,7 @@ export async function liveSyncGame(
 ): Promise<LiveSyncGame> {
   const { data: grid } = await supabase
     .from('sq_pools')
-    .select('numbers_locked, row_numbers, col_numbers, reverse_scoring')
+    .select('numbers_locked, row_numbers, col_numbers, grid_size, reverse_scoring')
     .eq('id', sqPoolId)
     .maybeSingle()
   const numbersLocked = grid?.numbers_locked === true
@@ -73,6 +76,7 @@ export async function liveSyncGame(
     sqPoolId,
     paysHalftime: game.pays_halftime === true,
     reverseScoring: grid?.reverse_scoring === true,
+    gridSize: grid ? toGridSize(grid.grid_size) : null,
     rowNumbers: numbersLocked ? (grid?.row_numbers ?? null) : null,
     colNumbers: numbersLocked ? (grid?.col_numbers ?? null) : null,
     takesEspnTeams: true,
@@ -165,7 +169,7 @@ export async function applyEspnScore(
     halftime_away_score: halftimeAway,
     pays_halftime: game.paysHalftime,
   })
-  const numbersReady = game.rowNumbers?.length === 10 && game.colNumbers?.length === 10
+  const numbersReady = game.gridSize !== null && game.rowNumbers?.length === 10 && game.colNumbers?.length === 10
 
   let winnersError: string | null = null
   if (numbersReady && (counting.halftime || counting.final)) {
@@ -204,6 +208,7 @@ async function settleWinners(
     squares,
     rowNumbers: game.rowNumbers!,
     colNumbers: game.colNumbers!,
+    gridSize: game.gridSize!,
     reverseScoring: game.reverseScoring,
     ...counting,
   })

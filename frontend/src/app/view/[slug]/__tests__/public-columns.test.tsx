@@ -43,12 +43,15 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: () => fakeClient() }))
 vi.mock('@/lib/supabase/anon', () => ({ createAnonClient: () => fakeClient() }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => ({})) }))
 vi.mock('@/lib/squares/refresh-scores', () => ({ refreshBowlSeasonScoresSafely: vi.fn(async () => undefined) }))
-vi.mock('@/components/squares/public-realtime-grid', () => ({ PublicRealtimeGrid: () => null }))
-vi.mock('@/components/squares/public-realtime-games', () => ({ PublicRealtimeGames: () => null }))
+const sizes: Record<string, unknown> = {}
+vi.mock('@/components/squares/public-realtime-grid', () => ({ PublicRealtimeGrid: (p: Rows) => { sizes.grid = p.gridSize; return null } }))
+vi.mock('@/components/squares/public-realtime-games', () => ({ PublicRealtimeGames: (p: Rows) => { sizes.games = p.gridSize; return null } }))
 vi.mock('@/lib/og/share-card', () => ({ BRAND_CARD: {}, renderShareCard: vi.fn(async () => null) }))
 
+import { renderToStaticMarkup } from 'react-dom/server'
 import PublicViewPage from '../page'
 import Image from '../opengraph-image'
+import { renderShareCard } from '@/lib/og/share-card'
 
 /** The column names in a select string, in order ("id,\n  name" -> ["id", "name"]). */
 function columns(select: string): string[] {
@@ -74,6 +77,7 @@ beforeEach(() => {
       scoring_mode: 'score_change',
       reverse_scoring: false,
       event_type: 'custom',
+      grid_size: 10,
     },
     pools: { id: 'p', name: 'Office squares', status: 'completed' },
     sq_squares: [],
@@ -113,6 +117,12 @@ describe('the public squares page names the columns it reads', () => {
     ])
   })
 
+  it.each([5, 10])('hands a %i-wide pool\'s own size to the grid and the games', async (size) => {
+    ;(tableData.sq_pools as Rows).grid_size = size
+    renderToStaticMarkup(await PublicViewPage({ params }))
+    expect(sizes).toEqual({ grid: size, games: size })
+  })
+
   it('reads only the anon-visible sq_squares columns', async () => {
     await PublicViewPage({ params })
 
@@ -128,5 +138,11 @@ describe('the link-preview image names the columns it reads', () => {
 
     expect(selects.sq_games).toHaveLength(1)
     expect(columns(selects.sq_games[0])).toEqual(['round', 'included'])
+  })
+
+  it.each([[10, 'grid'], [5, 'grid5']])('a %i-wide pool shows its own grid in the picture', async (size, motif) => {
+    ;(tableData.sq_pools as Rows).grid_size = size
+    await Image({ params })
+    expect(vi.mocked(renderShareCard)).toHaveBeenLastCalledWith(expect.objectContaining({ motif }))
   })
 })

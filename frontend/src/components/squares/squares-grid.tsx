@@ -3,6 +3,7 @@
 import { Fragment, useState, useRef, useEffect } from 'react'
 import { Maximize2, Minimize2, X } from 'lucide-react'
 import { SquareCell, MarkSwatch, MARKS } from './square-cell'
+import { headerDigits, squaresOn, type GridSize } from '@/lib/squares/grid-size'
 import { cn } from '@/lib/utils'
 import type { WinningRound } from './square-cell'
 
@@ -43,6 +44,7 @@ export interface SquaresGridProps {
   squares: Square[]
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  gridSize: GridSize
   numbersLocked: boolean
   isCommissioner: boolean
   winningSquareRounds?: Map<string, WinningRound>
@@ -62,6 +64,7 @@ export function SquaresGrid({
   squares,
   rowNumbers,
   colNumbers,
+  gridSize,
   numbersLocked,
   isCommissioner,
   winningSquareRounds = new Map(),
@@ -166,13 +169,16 @@ export function SquaresGrid({
     }
   }
 
+  // A 5×5 fits any phone whole, full names included, so it has no Zoom or Fit
+  const small = gridSize === 5
+
   // Count squares for selected participant
   const selectedParticipantSquareCount = selectedParticipantName
     ? squares.filter((s) => s.participant_name === selectedParticipantName).length
     : 0
 
   // Calculate statistics
-  const totalSquares = 100
+  const totalSquares = squaresOn(gridSize)
   const claimedSquares = squares.filter((s) => s.participant_name).length
   const verifiedSquares = squares.filter((s) => s.verified).length
   const availableSquares = totalSquares - claimedSquares
@@ -194,7 +200,7 @@ export function SquaresGrid({
             </span>
           )}
         </div>
-        <div className="flex sm:hidden items-stretch rounded-md border border-field bg-paper p-0.5 shrink-0">
+        {!small && <div className="flex sm:hidden items-stretch rounded-md border border-field bg-paper p-0.5 shrink-0">
           <button
             type="button"
             onClick={() => changeViewMode('expand')}
@@ -223,7 +229,7 @@ export function SquaresGrid({
             <Minimize2 className="size-4" />
             Fit
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* Tooltip for selected participant */}
@@ -248,8 +254,8 @@ export function SquaresGrid({
         </div>
       )}
 
-      {/* Fit on a phone takes back most of the card's side padding: every pixel goes to the squares */}
-      <div className={viewMode === 'fit' ? '-mx-5 sm:mx-0' : '-mx-4 px-4 sm:mx-0 sm:px-0'}>
+      {/* Fit, and a 5×5, take back most of the card's side padding on a phone: every pixel goes to the squares */}
+      <div className={small ? '-mx-5 max-w-[640px] sm:mx-0' : viewMode === 'fit' ? '-mx-5 sm:mx-0' : '-mx-4 px-4 sm:mx-0 sm:px-0'}>
         {/* Away team axis label */}
         <div className="flex items-center justify-center mb-1 sm:mb-2 ml-7 sm:ml-10">
           <div className="flex items-center gap-1.5 text-ink">
@@ -282,13 +288,15 @@ export function SquaresGrid({
             ref={gridRef}
             className={cn(
               'flex-1 min-w-0 overflow-auto overscroll-contain pb-2',
-              viewMode === 'expand' && 'max-h-[70vh] sm:max-h-none'
+              !small && viewMode === 'expand' && 'max-h-[70vh] sm:max-h-none'
             )}
           >
             <div
               className={cn(
                 'grid gap-px bg-rule-strong p-px rounded-[2px]',
-                viewMode === 'expand'
+                small
+                  ? 'grid-cols-[44px_repeat(5,minmax(0,1fr))] grid-rows-[36px] sm:grid-cols-[56px_repeat(5,minmax(0,1fr))] sm:grid-rows-[40px]'
+                  : viewMode === 'expand'
                   ? 'grid-cols-[44px_repeat(10,72px)] grid-rows-[44px_repeat(10,72px)] sm:grid-cols-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] sm:grid-rows-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] w-max sm:w-auto'
                   : // Below sm the columns share the width, however narrow, so all ten always show
                     'grid-cols-[repeat(11,minmax(0,1fr))] sm:grid-cols-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))] sm:grid-rows-[minmax(28px,32px)_repeat(10,minmax(28px,1fr))]'
@@ -298,19 +306,19 @@ export function SquaresGrid({
               <div className="bg-paper-shade sticky top-0 left-0 z-30" />
 
               {/* Column headers (Away team score - 0-9) */}
-              {Array.from({ length: 10 }, (_, colIdx) => (
+              {Array.from({ length: gridSize }, (_, colIdx) => (
                 <div
                   key={`col-header-${colIdx}`}
                   className={cn(
                     'numeral bg-paper-shade flex items-center justify-center text-xl max-sm:leading-none sm:text-2xl text-ink sticky top-0 z-20'
                   )}
                 >
-                  {numbersLocked && colNumbers ? colNumbers[colIdx] : '?'}
+                  {numbersLocked && colNumbers ? headerDigits(colNumbers, colIdx, gridSize) : '?'}
                 </div>
               ))}
 
               {/* Rows */}
-              {Array.from({ length: 10 }, (_, rowIdx) => (
+              {Array.from({ length: gridSize }, (_, rowIdx) => (
                 <Fragment key={`row-${rowIdx}`}>
                   {/* Row header (Home team score - 0-9) */}
                   <div
@@ -319,11 +327,11 @@ export function SquaresGrid({
                       'numeral bg-paper-shade flex items-center justify-center text-xl max-sm:leading-none sm:text-2xl text-ink sticky left-0 z-20'
                     )}
                   >
-                    {numbersLocked && rowNumbers ? rowNumbers[rowIdx] : '?'}
+                    {numbersLocked && rowNumbers ? headerDigits(rowNumbers, rowIdx, gridSize) : '?'}
                   </div>
 
                   {/* Square cells for this row */}
-                  {Array.from({ length: 10 }, (_, colIdx) => {
+                  {Array.from({ length: gridSize }, (_, colIdx) => {
                     const cellKey = `${rowIdx}-${colIdx}`
                     const square = squareMap.get(cellKey)
                     // Highlight if this square belongs to selected participant
@@ -342,8 +350,9 @@ export function SquaresGrid({
                         winningRound={square?.id ? winningSquareRounds.get(square.id) ?? null : null}
                         isLiveWinning={square?.id ? liveWinningSquareIds.has(square.id) : false}
                         isHighlighted={isHighlighted}
-                        mobileInitials={viewMode === 'fit'}
-                        className={viewMode === 'expand' ? 'text-xs' : undefined}
+                        mobileInitials={!small && viewMode === 'fit'}
+                        twoLineNames={small}
+                        className={small || viewMode === 'expand' ? 'text-xs' : undefined}
                         onClick={() => handleSquareClick(rowIdx, colIdx)}
                       />
                     )

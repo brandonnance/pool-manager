@@ -19,6 +19,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import type { WinningRound } from './square-cell'
 import { winningRoundFor } from '@/lib/squares'
+import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
+import { findWinningSquare, liveWinningSquareIds as findLiveSquares } from '@/lib/squares/winner-calculation'
 import { isBowlSeason, linksGamesToEspnById, refreshesFromEspn } from '@/lib/squares/event-types'
 import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { useScoreRefresh } from '@/hooks/use-score-refresh'
@@ -66,6 +68,7 @@ interface PlayoffContentProps {
   reverseScoring: boolean
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  gridSize: GridSize
   mode: string | null
   eventType?: string
   poolStatus: string
@@ -95,6 +98,7 @@ function SimplePlayoffGameCard({
   squares,
   rowNumbers,
   colNumbers,
+  gridSize,
   linksToEspn,
 }: {
   game: SqGame
@@ -103,6 +107,7 @@ function SimplePlayoffGameCard({
   squares: Square[]
   rowNumbers: number[]
   colNumbers: number[]
+  gridSize: GridSize
   /** NFL playoffs and March Madness: the edit dialog offers the ESPN game id */
   linksToEspn: boolean
 }) {
@@ -145,13 +150,7 @@ function SimplePlayoffGameCard({
       )}
       {/* Winner display for final/live games */}
       {hasScores && (isFinal || game.status === 'in_progress') && rowNumbers.length > 0 && colNumbers.length > 0 && (() => {
-        const homeDigit = game.home_score! % 10
-        const awayDigit = game.away_score! % 10
-        const rowIdx = rowNumbers.indexOf(homeDigit)
-        const colIdx = colNumbers.indexOf(awayDigit)
-        const square = rowIdx !== -1 && colIdx !== -1
-          ? squares.find(s => s.row_index === rowIdx && s.col_index === colIdx)
-          : null
+        const square = findWinningSquare(squares, game.home_score!, game.away_score!, rowNumbers, colNumbers, gridSize)
         const winnerName = square?.participant_name ?? null
         if (!winnerName) return null
         return (
@@ -171,6 +170,7 @@ function SimplePlayoffGameCard({
             squares={squares}
             rowNumbers={rowNumbers}
             colNumbers={colNumbers}
+            gridSize={gridSize}
             triggerClassName="min-h-11 px-4 text-sm"
           />
           <EditGameTeamsButton
@@ -197,6 +197,7 @@ export function PlayoffContent({
   reverseScoring,
   rowNumbers,
   colNumbers,
+  gridSize,
   mode,
   eventType = 'nfl_playoffs',
   poolStatus,
@@ -345,47 +346,9 @@ export function PlayoffContent({
   }
 
   // Calculate live winning squares from in-progress games
-  const liveWinningSquareIds = new Set<string>()
-  if (numbersLocked && rowNumbers && colNumbers) {
-    // Create a map of squares by position for quick lookup
-    const squaresByPosition = new Map<string, Square>()
-    for (const sq of squares) {
-      squaresByPosition.set(`${sq.row_index}-${sq.col_index}`, sq)
-    }
-
-    // Check each in-progress game
-    for (const game of games) {
-      if (game.status !== 'in_progress' || !isIncluded(game)) continue
-      if (game.home_score === null || game.away_score === null) continue
-
-      const homeDigit = game.home_score % 10
-      const awayDigit = game.away_score % 10
-
-      // Find row/col indices that match these digits
-      const homeRowIdx = rowNumbers.indexOf(homeDigit)
-      const awayColIdx = colNumbers.indexOf(awayDigit)
-
-      if (homeRowIdx !== -1 && awayColIdx !== -1) {
-        // Forward scoring square
-        const forwardSquare = squaresByPosition.get(`${homeRowIdx}-${awayColIdx}`)
-        if (forwardSquare?.id) {
-          liveWinningSquareIds.add(forwardSquare.id)
-        }
-
-        // Reverse scoring square (if enabled)
-        if (reverseScoring) {
-          const reverseHomeRowIdx = rowNumbers.indexOf(awayDigit)
-          const reverseAwayColIdx = colNumbers.indexOf(homeDigit)
-          if (reverseHomeRowIdx !== -1 && reverseAwayColIdx !== -1) {
-            const reverseSquare = squaresByPosition.get(`${reverseHomeRowIdx}-${reverseAwayColIdx}`)
-            if (reverseSquare?.id) {
-              liveWinningSquareIds.add(reverseSquare.id)
-            }
-          }
-        }
-      }
-    }
-  }
+  const liveWinningSquareIds = numbersLocked
+    ? findLiveSquares(squares, games.filter(isIncluded), { rowNumbers, colNumbers, gridSize, reverseScoring })
+    : new Set<string>()
 
   // Calculate wins by participant name with round breakdown
   // Dynamic: works for both NFL and March Madness rounds
@@ -475,6 +438,7 @@ export function PlayoffContent({
           squares={squares}
           rowNumbers={rowNumbers}
           colNumbers={colNumbers}
+          gridSize={gridSize}
           numbersLocked={numbersLocked}
           isCommissioner={isCommissioner}
           winningSquareRounds={winningSquareRounds}
@@ -508,6 +472,7 @@ export function PlayoffContent({
       squares={squares}
       rowNumbers={rowNumbers}
       colNumbers={colNumbers}
+      gridSize={gridSize}
     />
   ) : numbersLocked && games.length > 0 ? (
     <Card>
@@ -541,6 +506,7 @@ export function PlayoffContent({
                     squares={squares}
                     rowNumbers={rowNumbers ?? []}
                     colNumbers={colNumbers ?? []}
+                    gridSize={gridSize}
                     linksToEspn={linksToEspn}
                   />
                 ))}
@@ -564,6 +530,7 @@ export function PlayoffContent({
                   squares={squares}
                   rowNumbers={rowNumbers ?? []}
                   colNumbers={colNumbers ?? []}
+                  gridSize={gridSize}
                   linksToEspn={linksToEspn}
                 />
               ))}
@@ -584,6 +551,7 @@ export function PlayoffContent({
           numbersLocked={numbersLocked}
           finished={isCompleted}
           squares={squares}
+          gridSize={gridSize}
           onVerified={(ids, verified) => setSquares((now) => now.map((sq) => (sq.id && ids.includes(sq.id) ? { ...sq, verified } : sq)))}
           games={games}
           wins={leaderboardEntries.map((e) => ({ name: e.name, total: e.total, detail: formatRoundWinsFromConfig(eventType, e.rounds) }))}
@@ -603,7 +571,8 @@ export function PlayoffContent({
               scoringMode={null}
               poolStatus={poolStatus}
               isSuperAdmin={isSuperAdmin}
-              openSquares={100 - squares.filter((s) => s.participant_name).length}
+              gridSize={gridSize}
+              openSquares={squaresOn(gridSize) - squares.filter((s) => s.participant_name).length}
               anyGameStarted={games.some((g) => g.status === 'in_progress' || g.status === 'final')}
             />
           }
@@ -627,6 +596,7 @@ export function PlayoffContent({
         {/* Bulk Assign Dialog */}
         <BulkAssignDialog
           open={bulkDialogOpen}
+          gridSize={gridSize}
           onOpenChange={setBulkDialogOpen}
           sqPoolId={sqPoolId}
           existingSquares={squares.map((s) => ({

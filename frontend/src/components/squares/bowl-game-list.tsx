@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { isIncluded } from '@/lib/squares/bowl-season'
 import { winnerLines, type WinnerSquare } from '@/lib/squares/game-winners'
+import { type GridSize } from '@/lib/squares/grid-size'
 import { getRoundLabel } from '@/lib/squares/round-config'
 import { BOWL_SEASON_EVENT_TYPE } from '@/lib/squares/event-types'
 import {
@@ -41,6 +42,7 @@ export interface BowlGrid {
   squares: WinnerSquare[]
   rowNumbers: number[] | null
   colNumbers: number[] | null
+  gridSize: GridSize
   reverseScoring: boolean
   numbersLocked: boolean
 }

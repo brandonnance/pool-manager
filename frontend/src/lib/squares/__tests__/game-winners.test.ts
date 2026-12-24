@@ -15,7 +15,7 @@ function fullGrid(): WinnerSquare[] {
   return squares
 }
 
-const base = { squares: fullGrid(), rowNumbers: ROWS, colNumbers: COLS }
+const base = { squares: fullGrid(), rowNumbers: ROWS, colNumbers: COLS, gridSize: 10 as const }
 
 describe('computeGameWinners', () => {
   it('records nothing before the game is final', () => {
@@ -150,7 +150,7 @@ describe('winnerLines: the names shown on a game row', () => {
   const squares = digits.flatMap((r) =>
     digits.map((c) => ({ id: `sq-${r}-${c}`, row_index: r, col_index: c, participant_name: `${r}-${c}` }))
   )
-  const grid = { squares, rowNumbers: digits, colNumbers: digits, reverseScoring: false }
+  const grid = { squares, rowNumbers: digits, colNumbers: digits, gridSize: 10 as const, reverseScoring: false }
   const game = {
     status: 'scheduled' as string | null,
     home_score: null as number | null,
@@ -221,5 +221,29 @@ describe('winnerLines: the names shown on a game row', () => {
     expect(
       winnerLines({ ...game, status: 'final', home_score: 27, away_score: 13 }, { ...grid, rowNumbers: null, colNumbers: null })
     ).toEqual([])
+  })
+})
+
+const FIVE = Array.from({ length: 25 }, (_, i) => ({ id: `five-${Math.floor(i / 5)}-${i % 5}`, row_index: Math.floor(i / 5), col_index: i % 5, participant_name: `F${i}` }))
+
+describe('a 5×5 grid', () => {
+  // Numbers in order, so row and column 0 hold 0 and 1, and so on
+  const five = { squares: FIVE, rowNumbers: ROWS, colNumbers: COLS, gridSize: 5 as const, reverseScoring: true }
+
+  it('settles halftime and final on the squares whose digits came up', () => {
+    const winners = computeGameWinners({ ...five, halftime: { home: 10, away: 3 }, final: { home: 27, away: 13 } })
+    expect(winners.map((w) => [w.win_type, w.square_id])).toEqual([
+      ['halftime', 'five-0-1'], ['halftime_reverse', 'five-1-0'], ['normal', 'five-3-1'], ['reverse', 'five-1-3'],
+    ])
+  })
+
+  it('6 and 7 share a row, so 27 to 6 wins both ways on one square', () => {
+    const winners = computeGameWinners({ ...five, halftime: null, final: { home: 27, away: 6 } })
+    expect(winners.map((w) => [w.win_type, w.square_id])).toEqual([['normal', 'five-3-3'], ['reverse', 'five-3-3']])
+  })
+
+  it('names who is winning now', () => {
+    const live = { status: 'in_progress', home_score: 27, away_score: 13, halftime_home_score: null, halftime_away_score: null, pays_halftime: false }
+    expect(winnerLines(live, five).map((l) => l.name)).toEqual(['F16', 'F8'])
   })
 })

@@ -43,6 +43,7 @@ const DEFAULTS: CreatePoolValues = {
   reverseScoring: true,
   squaresEventType: 'nfl_playoffs',
   scoringMode: 'quarter',
+  gridSize: 10,
   gameName: '',
   homeTeam: '',
   awayTeam: '',
@@ -220,6 +221,7 @@ export function CreatePoolButton({ orgId, label = 'Create Pool', variant }: Crea
           reverse_scoring: values.reverseScoring,
           mode: sqMode,
           event_type: values.squaresEventType,
+          grid_size: values.gridSize,
           scoring_mode: values.squaresEventType === 'single_game' ? values.scoringMode : null,
           public_slug: values.publicSlug || null,
         })

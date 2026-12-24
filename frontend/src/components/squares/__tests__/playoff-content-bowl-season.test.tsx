@@ -33,6 +33,7 @@ const baseProps = {
   poolId: 'pool-1',
   publicSlug: 'bowl-season',
   reverseScoring: true,
+  gridSize: 10 as const,
   mode: 'full_playoff',
   poolStatus: 'draft',
   squares: [],
@@ -68,7 +69,7 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
     render(
       <PlayoffContent {...baseProps} eventType="custom" numbersLocked={false} rowNumbers={null} colNumbers={null} />
     )
-    expect(screen.getByText('College Football Postseason')).toBeInTheDocument()
+    expect(screen.getByText('College Football Postseason, 10×10 grid')).toBeInTheDocument()
     expect(screen.getByText('Championship (circled)')).toBeInTheDocument()
     expect(screen.getByText('Championship half')).toBeInTheDocument()
     expect(screen.queryByText('Bowl game')).not.toBeInTheDocument()
@@ -106,9 +107,9 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
         games={[collegeGame('sf', 'cfp_sf', 'Orange Bowl'), collegeGame('f', 'cfp_final', 'National Championship')]}
       />
     )
-    expect(screen.getByText('College Football Playoff')).toBeInTheDocument()
+    expect(screen.getByText('College Football Playoff, 10×10 grid')).toBeInTheDocument()
     expect(screen.queryByText('Bowl game')).not.toBeInTheDocument()
-    expect(screen.queryByText('Bowl Season')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Bowl Season/)).not.toBeInTheDocument()
   })
 
   it('a pool that counts a bowl reads as a bowl-season pool, with the bowl colour in the legend', () => {
@@ -122,7 +123,7 @@ describe('PlayoffContent: bowl-season pool with no games yet', () => {
         games={[collegeGame('b', 'cfb_bowl', 'Rate Bowl'), collegeGame('f', 'cfp_final', 'National Championship')]}
       />
     )
-    expect(screen.getByText('Bowl Season')).toBeInTheDocument()
+    expect(screen.getByText('Bowl Season, 10×10 grid')).toBeInTheDocument()
     expect(screen.getByText('Bowl game')).toBeInTheDocument()
     expect(screen.queryByText('Championship half')).not.toBeInTheDocument()
   })
@@ -142,7 +143,7 @@ describe('PlayoffContent: existing pool types are unchanged', () => {
     render(
       <PlayoffContent {...baseProps} eventType="nfl_playoffs" numbersLocked={false} rowNumbers={null} colNumbers={null} />
     )
-    expect(screen.getByText('NFL Playoffs')).toBeInTheDocument()
+    expect(screen.getByText('NFL Playoffs, 10×10 grid')).toBeInTheDocument()
     expect(screen.getByText('Wild card')).toBeInTheDocument()
     expect(screen.queryByText(/the games will be added here/i)).not.toBeInTheDocument()
   })
@@ -151,7 +152,7 @@ describe('PlayoffContent: existing pool types are unchanged', () => {
     render(
       <PlayoffContent {...baseProps} eventType="march_madness" numbersLocked={false} rowNumbers={null} colNumbers={null} />
     )
-    expect(screen.getByText('March Madness')).toBeInTheDocument()
+    expect(screen.getByText('March Madness, 10×10 grid')).toBeInTheDocument()
     expect(screen.getByText('Round of 64')).toBeInTheDocument()
   })
 })
