@@ -14,6 +14,12 @@ describe('SquareCell', () => {
     winningRound: null as WinningRound,
   }
 
+  it('fills its row, so the lines between squares are all the same thickness', () => {
+    // No layout in jsdom: this pins the two classes that keep a square from ending a hair short of its row
+    render(<SquareCell {...defaultProps} />)
+    expect(screen.getByRole('button')).toHaveClass('aspect-square', 'self-stretch', 'justify-self-stretch')
+  })
+
   describe('rendering states', () => {
     it('renders empty available square with grid number', () => {
       render(<SquareCell {...defaultProps} />)

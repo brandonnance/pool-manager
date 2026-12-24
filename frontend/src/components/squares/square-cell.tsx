@@ -220,7 +220,9 @@ export function SquareCell({
       data-highlighted={isHighlighted ? 'true' : undefined}
       style={mark ? markBackground(mark) : undefined}
       className={cn(
-        'relative flex aspect-square items-center justify-center overflow-hidden text-xs transition-[filter]',
+        // The grid's lines are the gaps between squares. Stretched, a square fills its row exactly; left to its
+        // own aspect ratio it can be a hair shorter than its neighbours, and the line under it draws twice as thick.
+        'relative flex aspect-square items-center justify-center self-stretch justify-self-stretch overflow-hidden text-xs transition-[filter]',
         surface,
         // "You" stays outlined in ink even when the square is also a winner
         isHighlighted && 'shadow-[inset_0_0_0_2px_var(--ink)]',

@@ -6,6 +6,7 @@ import { BOWL_SEASON_EVENT_TYPE } from '@/lib/squares/event-types'
 import type { GridSize } from '@/lib/squares/grid-size'
 import { Input } from '@/components/ui/input'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
 type EventType = CreatePoolValues['squaresEventType']
@@ -18,10 +19,10 @@ const GAMES: { value: EventType; name: string; line: string }[] = [
   { value: BOWL_SEASON_EVENT_TYPE, name: 'College football', line: 'The playoff, or every bowl too' },
 ]
 
-const SCORING: { value: ScoringMode; name: string; line: string }[] = [
-  { value: 'quarter', name: 'After each quarter', line: 'Q1, half, Q3 and final' },
-  { value: 'score_change', name: 'Every score', line: 'A winner each time the score changes' },
-  { value: 'hybrid', name: 'Both', line: 'Every score, plus each quarter' },
+const SCORING: { value: ScoringMode; name: string }[] = [
+  { value: 'quarter', name: 'After each quarter' },
+  { value: 'score_change', name: 'Each time the score changes' },
+  { value: 'hybrid', name: 'Every score change and each quarter' },
 ]
 
 const SIZES: { value: GridSize; line: string }[] = [
@@ -49,7 +50,6 @@ function Choice({ chosen, name, line, onClick }: { chosen: boolean; name: string
 /** Step 2 for Squares: which games, the grid's size, and for one game, its name, teams and how winners are picked */
 export function SquaresOptions({ form }: { form: UseFormReturn<CreatePoolValues> }) {
   const eventType = form.watch('squaresEventType')
-  const scoringMode = form.watch('scoringMode')
   const gridSize = form.watch('gridSize')
 
   return (
@@ -104,15 +104,17 @@ export function SquaresOptions({ form }: { form: UseFormReturn<CreatePoolValues>
             )} />
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">You can add the teams later.</p>
-          <fieldset className="space-y-2">
-            <legend className="mb-2 text-sm font-medium">How winners are picked</legend>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {SCORING.map((s) => (
-                <Choice key={s.value} chosen={scoringMode === s.value} name={s.name} line={s.line}
-                  onClick={() => form.setValue('scoringMode', s.value)} />
-              ))}
-            </div>
-          </fieldset>
+          <FormField control={form.control} name="scoringMode" render={({ field }) => (
+            <FormItem>
+              <FormLabel>How winners are picked</FormLabel>
+              <Select value={field.value} onValueChange={field.onChange}>
+                <FormControl><SelectTrigger className="w-full min-w-0"><SelectValue /></SelectTrigger></FormControl>
+                <SelectContent>
+                  {SCORING.map((s) => <SelectItem key={s.value} value={s.value}>{s.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </FormItem>
+          )} />
         </>
       )}
     </div>

@@ -189,6 +189,28 @@ describe('the two steps', () => {
     expect(screen.getByText('What kind of pool?')).toBeInTheDocument()
   })
 
+  it.each([
+    ['After each quarter', 'quarter', true],
+    ['Each time the score changes', 'score_change', false],
+    ['Every score change and each quarter', 'hybrid', true],
+  ])('one game: how winners are picked is one dropdown, and "%s" is saved', async (words, mode, halftime) => {
+    fake = makeFakeSupabase({ 'pools:insert': POOL_ROW, 'sq_pools:insert': { data: { id: 'sq-1' }, error: null } })
+    const user = await openAt('squares')
+    expect(screen.queryByRole('combobox', { name: 'How winners are picked' })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /^one game/i }))
+    const picked = screen.getByRole('combobox', { name: 'How winners are picked' })
+    expect(picked).toHaveTextContent('After each quarter')
+    await user.click(picked)
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+    await user.click(screen.getByRole('option', { name: words }))
+    expect(picked).toHaveTextContent(words)
+    await user.type(screen.getByLabelText(/pool name/i), 'Test Pool')
+    await submit(user)
+    await waitFor(() => expect(mockPush).toHaveBeenCalled())
+    expect(fake.calls.find(c => c.startsWith('sq_pools:insert'))).toContain(`"scoring_mode":"${mode}"`)
+    expect(fake.calls.find(c => c.startsWith('sq_games:insert'))).toContain(`"pays_halftime":${halftime}`)
+  })
+
   it('asks no season label and no reverse scoring, and a squares pool still counts reverse winners', async () => {
     await openAt('squares')
     expect(screen.getByText(/which games/i)).toBeInTheDocument()
