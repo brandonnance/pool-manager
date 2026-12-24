@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { WinningRound } from './square-cell'
 import { deleteScoreChangesFrom } from '@/lib/squares/winners'
 import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
+import { countsEveryScore, type Moment } from '@/lib/squares/win-moments'
 import { liveWinningSquareIds as findLiveSquares } from '@/lib/squares/winner-calculation'
 import { SimpleGameScoreCard } from './single-game/game-score-card'
 import { ScoreEntry } from './single-game/score-entry'
@@ -31,6 +32,8 @@ interface SingleGameContentProps {
   gridSize: GridSize
   mode: string | null
   scoringMode: string | null
+  /** From `winMoments()`: the moments that have a winner */
+  winMoments: Moment[]
   poolStatus: string
   squares: Square[]
   games: SqGame[]
@@ -51,6 +54,7 @@ export function SingleGameContent({
   gridSize,
   mode,
   scoringMode,
+  winMoments,
   poolStatus,
   squares: initialSquares,
   games,
@@ -479,6 +483,7 @@ export function SingleGameContent({
         <SimpleGameScoreCard
           game={firstGame}
           scoringMode={scoringMode ?? 'quarter'}
+          winMoments={winMoments}
         />
 
         {/* Final Winner Display */}
@@ -526,6 +531,7 @@ export function SingleGameContent({
             game={firstGame}
             sqPoolId={sqPoolId}
             scoringMode={scoringMode ?? 'quarter'}
+            winMoments={winMoments}
             reverseScoring={reverseScoring}
             squares={squares}
             rowNumbers={rowNumbers ?? []}
@@ -541,7 +547,7 @@ export function SingleGameContent({
         )}
 
         {/* Score change log for score_change and hybrid modes */}
-        {(scoringMode === 'score_change' || scoringMode === 'hybrid') && scoreChanges.length > 0 && (
+        {countsEveryScore(scoringMode) && scoreChanges.length > 0 && (
           <div className="pt-4 border-t">
             <h3 className="font-medium mb-2">Score Changes</h3>
             <SimpleScoreChangeLog
@@ -585,7 +591,7 @@ export function SingleGameContent({
               numbersLocked={numbersLocked}
               reverseScoring={reverseScoring}
               mode={mode}
-              scoringMode={scoringMode}
+              winners={{ moments: winMoments, everyScore: countsEveryScore(scoringMode) }}
               poolStatus={poolStatus}
               isSuperAdmin={isSuperAdmin}
               gridSize={gridSize}

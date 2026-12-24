@@ -63,6 +63,7 @@ import { getPoolPeople } from '@/lib/data/pool-people'
 import { playersNeedNoAccount } from '@/lib/pools/pool-people'
 import { bowlStep, storedStep } from '@/lib/pools/pool-step'
 import { toGridSize } from '@/lib/squares/grid-size'
+import { winMoments } from '@/lib/squares/win-moments'
 import { bowlView, desperationView, drawView, golfView, squaresView, type StatusView } from '@/lib/pools/status-view'
 import { Button } from '@/components/ui/button'
 
@@ -294,6 +295,7 @@ export default async function PoolDetailPage({ params }: PageProps) {
           gridSize={toGridSize(sqPoolData.grid_size)}
           mode={sqPoolData.mode}
           scoringMode={sqPoolData.scoring_mode}
+          winMoments={winMoments(sqPoolData)}
           poolStatus={pool.status}
           squares={publicSquares}
           games={sqGamesData}

@@ -7,6 +7,7 @@
  * deleted along with a pool. A change with no words here is not shown: give a newly recorded column
  * its words in this file. No email address goes in a sentence, only under it.
  */
+import { countsEveryScore, momentsInWords, winMoments } from '@/lib/squares/win-moments'
 import { pickListNames } from './names'
 
 type Values = Record<string, unknown>
@@ -139,6 +140,10 @@ const SAY: Record<string, (c: Context) => Said | null> = {
   sq_pools({ pairs: [p] }) {
     if (differs(p, 'numbers_locked')) return { text: p.a.numbers_locked ? 'locked the numbers' : 'unlocked the numbers' }
     if (differs(p, 'reverse_scoring')) return { text: `turned ${p.a.reverse_scoring ? 'on' : 'off'} reverse scoring` }
+    if (differs(p, 'win_moments') || differs(p, 'scoring_mode')) {
+      const row = p.a as { scoring_mode: string | null; win_moments: string[] }
+      return { text: `set when winners are picked: ${momentsInWords(winMoments(row), countsEveryScore(row.scoring_mode))}` }
+    }
     return { text: 'changed the public address' }
   },
 

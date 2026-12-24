@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { PlayoffContent } from '../playoff-content'
 import { SingleGameContent } from '../single-game-content'
+import type { Moment } from '@/lib/squares/win-moments'
 
 const refresh = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }), useSearchParams: () => new URLSearchParams(window.location.search) }))
@@ -235,7 +237,7 @@ describe('Squares: a member', () => {
 })
 
 describe('Squares: a single game', () => {
-  const single = { ...base, mode: 'single_game', scoringMode: 'quarter', games: [{ ...game('g1', { round: 'single' }), q1_home_score: null, q1_away_score: null, q3_home_score: null, q3_away_score: null }], scoreChanges: [] }
+  const single = { ...base, mode: 'single_game', scoringMode: 'quarter', winMoments: ['q1', 'halftime', 'q3', 'final'] as Moment[], games: [{ ...game('g1', { round: 'single' }), q1_home_score: null, q1_away_score: null, q3_home_score: null, q3_away_score: null }], scoreChanges: [] }
   it('has who runs the pool on Settings too', async () => {
     render(<SingleGameContent {...single} />)
     expect((await open(/Settings/)).getByText('The people card')).toBeInTheDocument()
@@ -246,7 +248,58 @@ describe('Squares: a single game', () => {
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Overview', 'Grid2', 'Games', 'Settings'])
     expect((await open(/Grid/)).getByText('People on the grid')).toBeInTheDocument()
     expect((await open(/Games/)).getByText('Eagles at Chiefs. The score sheet opens here once the numbers are locked.')).toBeInTheDocument()
-    expect((await open(/Settings/)).getByText('Single Game, quarter scoring, 10×10 grid')).toBeInTheDocument()
+    expect((await open(/Settings/)).getByText('Single Game, 10×10 grid')).toBeInTheDocument()
+  })
+  it('changes when a winner is picked until the game starts, with one Save', async () => {
+    const { rerender } = render(<SingleGameContent {...single} />)
+    const p = await open(/Settings/)
+    expect(p.queryByRole('button', { name: 'Save when winners are picked' })).not.toBeInTheDocument()
+    await userEvent.click(p.getByRole('button', { name: 'Q1' }))
+    await userEvent.click(p.getByRole('button', { name: 'Q3' }))
+    expect(writes).toEqual([])
+    await userEvent.click(p.getByRole('button', { name: 'Save when winners are picked' }))
+    expect(writes).toEqual([{ table: 'sq_pools', change: { scoring_mode: 'quarter', win_moments: ['halftime', 'final'] }, where: ['id', 'sq-1', 'id'] }])
+    // Nothing came back: the database let no row change, and the screen says so
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    rerender(<SingleGameContent {...single} winMoments={['halftime', 'final']} />)
+    expect(p.getByRole('button', { name: 'Q1' })).toHaveAttribute('aria-pressed', 'false')
+    expect(p.queryByRole('button', { name: 'Save when winners are picked' })).not.toBeInTheDocument()
+  })
+  it('a change the database refuses says why, and keeps the choice on screen', async () => {
+    writeError = { message: 'The game has started, so when winners are picked cannot change' }
+    render(<SingleGameContent {...single} />)
+    const p = await open(/Settings/)
+    await userEvent.click(p.getByRole('button', { name: 'Q1' }))
+    await userEvent.click(p.getByRole('button', { name: 'Save when winners are picked' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(writeError?.message))
+    expect(refresh).toHaveBeenCalled()
+    expect(p.getByRole('button', { name: 'Q1' })).toHaveAttribute('aria-pressed', 'false')
+    expect(p.getByRole('button', { name: 'Save when winners are picked' })).toBeEnabled()
+  })
+  it('asks first once the numbers are drawn', async () => {
+    render(<SingleGameContent {...single} {...locked} />)
+    const p = await open(/Settings/)
+    await userEvent.click(p.getByRole('checkbox', { name: 'Also every time the score changes' }))
+    await userEvent.click(p.getByRole('button', { name: 'Save when winners are picked' }))
+    expect(writes).toEqual([])
+    const box = within(screen.getByRole('alertdialog'))
+    expect(box.getByText(/every score, Q1, halftime, Q3 and the final/)).toBeInTheDocument()
+    await userEvent.click(box.getByRole('button', { name: 'Change it' }))
+    expect(writes[0].change).toEqual({ scoring_mode: 'hybrid', win_moments: ['q1', 'halftime', 'q3', 'final'] })
+  })
+  it.each([['a game under way', { status: 'in_progress' }, 'locked'], ['a finished pool', { status: 'final' }, 'completed']])('shows the rule but cannot change it: %s', async (_, over, poolStatus) => {
+    render(<SingleGameContent {...single} {...locked} poolStatus={poolStatus} games={[{ ...single.games[0], ...over }]} />)
+    const p = await open(/Settings/)
+    for (const name of ['Q1', 'Half', 'Q3', 'Final']) expect(p.getByRole('button', { name })).toBeDisabled()
+    expect(p.getByRole('checkbox', { name: 'Also every time the score changes' })).toBeDisabled()
+  })
+  it('the game card shows only the moments that count', async () => {
+    const { rerender } = render(<SingleGameContent {...single} {...locked} winMoments={['halftime', 'final']} />)
+    const p = await open(/Games/)
+    const strip = () => p.queryByTestId('moments')?.textContent
+    expect(strip()).toBe('Half- - -Final- - -')
+    rerender(<SingleGameContent {...single} {...locked} winMoments={['final']} />)
+    expect(strip()).toBeUndefined()
   })
   it('has the score sheet once the numbers are locked', async () => {
     render(<SingleGameContent {...single} {...locked} />)

@@ -18,6 +18,8 @@ import { useScoreRefresh } from '@/hooks/use-score-refresh'
 import { onPoolGameRows } from '@/lib/squares/realtime-filter'
 import { type GridSize } from '@/lib/squares/grid-size'
 import { findWinningSquare } from '@/lib/squares/winner-calculation'
+import { countsEveryScore, latestQuarterScore, momentsInWords, type Moment } from '@/lib/squares/win-moments'
+import { MomentScores } from './moment-scores'
 import { BowlGameDays, BowlGameSummary } from './bowl-game-list'
 
 interface Game {
@@ -88,6 +90,8 @@ interface PublicRealtimeGamesProps {
   gridSize: GridSize
   reverseScoring: boolean
   scoringMode: string | null
+  /** From `winMoments()`; only a one-game pool uses it */
+  winMoments: Moment[]
   eventType?: string
   /** Before numbers are drawn a bowl-season pool still shows its schedule */
   numbersLocked?: boolean
@@ -116,6 +120,7 @@ export function PublicRealtimeGames({
   gridSize,
   reverseScoring,
   scoringMode,
+  winMoments,
   eventType = 'nfl_playoffs',
   numbersLocked = true,
   refreshesScores = false,
@@ -196,8 +201,11 @@ export function PublicRealtimeGames({
           }
           const updated = payload.new as Database['public']['Tables']['sq_games']['Row']
           setGames((prev) => {
-            // A game this page does not have yet (left out before, counted again now)
-            if (!prev.some((g) => g.id === updated.id)) refreshSoon.current()
+            const before = prev.find((g) => g.id === updated.id)
+            // A one-game pool can change when winners are picked until kickoff, so read its rule again then
+            const kickedOff = before?.round === 'single_game' && before.status === 'scheduled' && updated.status !== 'scheduled'
+            // Or a game this page does not have yet (left out before, counted again now)
+            if (!before || kickedOff) refreshSoon.current()
             return prev.map((g) =>
               g.id === updated.id
                 ? {
@@ -266,7 +274,7 @@ export function PublicRealtimeGames({
 
   // Subscribe to score changes (for score_change and hybrid modes)
   useEffect(() => {
-    if (scoringMode !== 'score_change' && scoringMode !== 'hybrid') return
+    if (!countsEveryScore(scoringMode)) return
     if (gameIds.length === 0) return
 
     const supabase = createAnonClient()
@@ -384,36 +392,10 @@ export function PublicRealtimeGames({
             const isLive = game.status === 'in_progress'
             const isScheduled = !isFinal && !isLive
 
-            // For quarter mode, show the most recent available score
-            // Priority: final > q3 > halftime > q1
-            let displayHomeScore: number | null = null
-            let displayAwayScore: number | null = null
-            let currentPeriod = ''
-
-            if (scoringMode === 'quarter') {
-              if (game.home_score !== null && game.away_score !== null) {
-                displayHomeScore = game.home_score
-                displayAwayScore = game.away_score
-                currentPeriod = 'Final'
-              } else if (game.q3_home_score !== null && game.q3_away_score !== null) {
-                displayHomeScore = game.q3_home_score
-                displayAwayScore = game.q3_away_score
-                currentPeriod = 'End Q3'
-              } else if (game.halftime_home_score !== null && game.halftime_away_score !== null) {
-                displayHomeScore = game.halftime_home_score
-                displayAwayScore = game.halftime_away_score
-                currentPeriod = 'Halftime'
-              } else if (game.q1_home_score !== null && game.q1_away_score !== null) {
-                displayHomeScore = game.q1_home_score
-                displayAwayScore = game.q1_away_score
-                currentPeriod = 'End Q1'
-              }
-            } else {
-              // Score change mode uses game.home_score/away_score directly
-              displayHomeScore = game.home_score
-              displayAwayScore = game.away_score
-            }
-
+            // Quarters are typed in one by one, so show the latest; otherwise the game's own score is it
+            const latest = scoringMode === 'quarter' ? latestQuarterScore(game) : null
+            const displayHomeScore = scoringMode === 'quarter' ? latest?.home ?? null : game.home_score
+            const displayAwayScore = scoringMode === 'quarter' ? latest?.away ?? null : game.away_score
             const hasScores = displayHomeScore !== null && displayAwayScore !== null
 
             return (
@@ -435,8 +417,8 @@ export function PublicRealtimeGames({
                     {game.game_name}
                   </span>
                   <div className="flex items-center gap-2">
-                    {scoringMode === 'quarter' && isLive && currentPeriod && (
-                      <span className="text-xs font-semibold text-stamp">{currentPeriod}</span>
+                    {isLive && latest?.period && (
+                      <span className="text-xs font-semibold text-stamp">{latest.period}</span>
                     )}
                     <Badge
                       variant={isFinal ? 'secondary' : 'outline'}
@@ -470,34 +452,18 @@ export function PublicRealtimeGames({
                     </div>
                   </div>
                 </div>
-                {/* Quarter scores for quarter mode */}
                 {scoringMode === 'quarter' && (
-                  <div className="mt-3 grid grid-cols-4 gap-2 border-t border-rule pt-3 text-center text-xs">
-                    <div>
-                      <div className="font-semibold uppercase tracking-[0.06em] text-ink-muted">Q1</div>
-                      <div className="numeral text-xl">
-                        {game.q1_away_score ?? '-'} - {game.q1_home_score ?? '-'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="font-semibold uppercase tracking-[0.06em] text-ink-muted">Half</div>
-                      <div className="numeral text-xl">
-                        {game.halftime_away_score ?? '-'} - {game.halftime_home_score ?? '-'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="font-semibold uppercase tracking-[0.06em] text-ink-muted">Q3</div>
-                      <div className="numeral text-xl">
-                        {game.q3_away_score ?? '-'} - {game.q3_home_score ?? '-'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="font-semibold uppercase tracking-[0.06em] text-ink-muted">Final</div>
-                      <div className="numeral text-xl text-ink">
-                        {game.away_score ?? '-'} - {game.home_score ?? '-'}
-                      </div>
-                    </div>
-                  </div>
+                  <MomentScores
+                    game={game}
+                    moments={winMoments}
+                    className="border-rule"
+                    labelClassName="font-semibold uppercase tracking-[0.06em] text-ink-muted"
+                    scoreClassName="numeral text-xl"
+                  />
+                )}
+                {/* One-game pools choose when a winner is picked, so the page says it */}
+                {scoringMode && game.round === 'single_game' && (
+                  <p className="mt-3 text-center text-xs text-ink-muted">Winners: {momentsInWords(winMoments, countsEveryScore(scoringMode))}</p>
                 )}
 
                 {/* Current winners based on score */}
@@ -531,7 +497,7 @@ export function PublicRealtimeGames({
         )}
 
         {/* Score Change Log for score_change and hybrid modes */}
-        {(scoringMode === 'score_change' || scoringMode === 'hybrid') && scoreChanges.length > 0 && (
+        {countsEveryScore(scoringMode) && scoreChanges.length > 0 && (
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className={sheetHeadingClass}>Every score</CardTitle>

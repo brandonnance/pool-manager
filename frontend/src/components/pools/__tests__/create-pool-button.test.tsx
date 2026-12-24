@@ -189,26 +189,53 @@ describe('the two steps', () => {
     expect(screen.getByText('What kind of pool?')).toBeInTheDocument()
   })
 
-  it.each([
-    ['After each quarter', 'quarter', true],
-    ['Each time the score changes', 'score_change', false],
-    ['Every score change and each quarter', 'hybrid', true],
-  ])('one game: how winners are picked is one dropdown, and "%s" is saved', async (words, mode, halftime) => {
-    fake = makeFakeSupabase({ 'pools:insert': POOL_ROW, 'sq_pools:insert': { data: { id: 'sq-1' }, error: null } })
+  const moment = (name: string) => screen.getByRole('button', { name })
+  async function oneGame() {
+    fake = makeFakeSpy()
     const user = await openAt('squares')
-    expect(screen.queryByRole('combobox', { name: 'How winners are picked' })).not.toBeInTheDocument()
-    await user.click(await screen.findByRole('button', { name: /^one game/i }))
-    const picked = screen.getByRole('combobox', { name: 'How winners are picked' })
-    expect(picked).toHaveTextContent('After each quarter')
-    await user.click(picked)
-    expect(screen.getAllByRole('option')).toHaveLength(3)
-    await user.click(screen.getByRole('option', { name: words }))
-    expect(picked).toHaveTextContent(words)
-    await user.type(screen.getByLabelText(/pool name/i), 'Test Pool')
-    await submit(user)
+    expect(screen.queryByText('When is a winner picked?')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^one game/i }))
+    return user
+  }
+
+  it('one game: all four quarters count unless changed, and the final cannot be turned off', async () => {
+    const user = await oneGame()
+    expect(screen.getByText('When is a winner picked?')).toBeInTheDocument()
+    for (const name of ['Q1', 'Half', 'Q3', 'Final']) expect(moment(name)).toHaveAttribute('aria-pressed', 'true')
+    expect(moment('Final')).toBeDisabled()
+    expect(screen.getByText('The final score always counts.')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Also every time the score changes' })).not.toBeChecked()
+    await user.click(moment('Q1'))
+    await user.click(moment('Q1'))
+    await createPoolFromHere('Test Pool')
     await waitFor(() => expect(mockPush).toHaveBeenCalled())
-    expect(fake.calls.find(c => c.startsWith('sq_pools:insert'))).toContain(`"scoring_mode":"${mode}"`)
+    const insert = fake.calls.find(c => c.startsWith('sq_pools:insert'))
+    expect(insert).toContain('"scoring_mode":"quarter"')
+    expect(insert).toContain('"win_moments":["q1","halftime","q3","final"]')
+  })
+
+  it.each([
+    ['just the final', ['Q1', 'Half', 'Q3'], false, 'quarter', '["final"]', false],
+    ['half and final', ['Q1', 'Q3'], false, 'quarter', '["halftime","final"]', true],
+    ['every score and the final', ['Q3', 'Half', 'Q1'], true, 'score_change', '["final"]', false],
+    ['every score, half and final', ['Q1', 'Q3'], true, 'hybrid', '["halftime","final"]', true],
+  ])('one game: %s', async (_, off, every, mode, moments, halftime) => {
+    const user = await oneGame()
+    for (const name of off) await user.click(moment(name))
+    if (every) await user.click(screen.getByRole('checkbox', { name: 'Also every time the score changes' }))
+    await createPoolFromHere('Test Pool')
+    await waitFor(() => expect(mockPush).toHaveBeenCalled())
+    const insert = fake.calls.find(c => c.startsWith('sq_pools:insert'))
+    expect(insert).toContain(`"scoring_mode":"${mode}"`)
+    expect(insert).toContain(`"win_moments":${moments}`)
     expect(fake.calls.find(c => c.startsWith('sq_games:insert'))).toContain(`"pays_halftime":${halftime}`)
+  })
+
+  it('a pool of many games saves no moments: each game has its own rule', async () => {
+    fake = makeFakeSpy()
+    await createPool('squares')
+    await waitFor(() => expect(mockPush).toHaveBeenCalled())
+    expect(fake.calls.find(c => c.startsWith('sq_pools:insert'))).not.toContain('win_moments')
   })
 
   it('asks no season label and no reverse scoring, and a squares pool still counts reverse winners', async () => {

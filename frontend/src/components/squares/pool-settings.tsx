@@ -6,6 +6,8 @@ import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { formatSlugInput, validateSlugFormat } from '@/lib/slug'
 import { squaresOn, type GridSize } from '@/lib/squares/grid-size'
+import { momentsInWords, scoringModeFor } from '@/lib/squares/win-moments'
+import { MomentsPicker, type MomentsChoice } from './moments-picker'
 import { squaresEventName } from '@/lib/squares/labels'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -26,7 +28,8 @@ interface PoolSettingsProps {
   eventType?: string | null
   /** The pool's games, so a college pool can be named for what it holds (playoff only, or bowls too) */
   games?: Array<{ round: string; included?: boolean | null }>
-  scoringMode: string | null
+  /** One-game pools: when a winner is picked. Left out by pools of many games. */
+  winners?: MomentsChoice
   poolStatus: string
   isSuperAdmin?: boolean
   gridSize: GridSize
@@ -45,13 +48,11 @@ const RANDOM_NAMES = [
   'Gina', 'Hugo', 'Iris', 'Jake', 'Kim', 'Liam', 'Mia', 'Nick'
 ]
 
-const SCORING: Record<string, string> = { score_change: 'every score', hybrid: 'every score and quarter' }
-
-type Asking = { kind: 'reverse'; on: boolean } | { kind: 'fill' }
+type Asking = { kind: 'reverse'; on: boolean } | { kind: 'fill' } | { kind: 'winners'; to: MomentsChoice }
 
 /** The Settings tab of a Squares pool. Locking and finishing are on the status strip. */
 export function PoolSettings({
-  sqPoolId, publicSlug, numbersLocked, reverseScoring, mode, eventType = null, games, scoringMode, poolStatus,
+  sqPoolId, publicSlug, numbersLocked, reverseScoring, mode, eventType = null, games, winners, poolStatus,
   isSuperAdmin = false, gridSize, openSquares, anyGameStarted = false,
 }: PoolSettingsProps) {
   const router = useRouter()
@@ -63,6 +64,16 @@ export function PoolSettings({
     setBusy(true)
     const { error } = await createClient().from('sq_pools').update({ reverse_scoring: on }).eq('id', sqPoolId)
     if (error) toast.error(error.message)
+    setBusy(false)
+    router.refresh()
+  }
+
+  const setWinners = async ({ moments, everyScore }: MomentsChoice) => {
+    setBusy(true)
+    const { data, error } = await createClient().from('sq_pools')
+      .update({ scoring_mode: scoringModeFor(moments, everyScore), win_moments: moments }).eq('id', sqPoolId).select('id')
+    if (error || !data?.length) toast.error(error?.message ?? 'That was not saved. Reload the page and try again.')
+    else toast.success('When winners are picked is saved')
     setBusy(false)
     router.refresh()
   }
@@ -88,6 +99,7 @@ export function PoolSettings({
   const confirmed = () => {
     if (asking?.kind === 'reverse') void setReverse(asking.on)
     if (asking?.kind === 'fill') void fill()
+    if (asking?.kind === 'winners') void setWinners(asking.to)
     setAsking(null)
   }
 
@@ -98,10 +110,19 @@ export function PoolSettings({
           <CardTitle className="text-base">Rules for this pool</CardTitle>
           <CardDescription>
             {squaresEventName({ mode, event_type: eventType }, games)}
-            {mode === 'single_game' && `, ${SCORING[scoringMode ?? ''] ?? 'quarter'} scoring`}, {gridSize}×{gridSize} grid
+            , {gridSize}×{gridSize} grid
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
+          {winners && (
+            <WinnersRule
+              key={`${winners.moments.join()} ${winners.everyScore}`}
+              saved={winners}
+              busy={busy}
+              fixed={anyGameStarted || finished}
+              onSave={(to) => (numbersLocked ? setAsking({ kind: 'winners', to }) : void setWinners(to))}
+            />
+          )}
           <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
             <span>
               Count reversed digits too
@@ -115,7 +136,7 @@ export function PoolSettings({
             />
           </label>
           {(anyGameStarted || finished) && (
-            <p className="text-ink-muted">{finished ? "This can't change now that the pool is finished." : "This can't change now that a game has started."}</p>
+            <p className="text-ink-muted">{`${winners ? 'These' : 'This'} can't change now that ${finished ? 'the pool is finished' : 'a game has started'}.`}</p>
           )}
         </CardContent>
       </Card>
@@ -139,22 +160,36 @@ export function PoolSettings({
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {asking.kind === 'fill' ? 'Fill with made-up names?' : asking.on ? 'Count reversed digits too?' : 'Stop counting reversed digits?'}
+                {asking.kind === 'fill' ? 'Fill with made-up names?' : asking.kind === 'winners' ? 'Change when a winner is picked?' : asking.on ? 'Count reversed digits too?' : 'Stop counting reversed digits?'}
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {asking.kind === 'fill'
                   ? `This puts a made-up name on ${openSquares === 1 ? 'the 1 open square' : `all ${openSquares} open squares`}, marked verified. Each one has to be cleared by hand afterwards, so never do it in a real pool.`
-                  : 'The numbers are already drawn, so this changes who wins every game in this pool.'}
+                  : asking.kind === 'winners'
+                    ? `The numbers are already drawn and people may be counting on the rule they saw. Winners would be picked at: ${momentsInWords(asking.to.moments, asking.to.everyScore)}.`
+                    : 'The numbers are already drawn, so this changes who wins every game in this pool.'}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={confirmed}>{asking.kind === 'fill' ? 'Fill them' : asking.on ? 'Count them' : 'Stop counting them'}</AlertDialogAction>
+              <AlertDialogAction onClick={confirmed}>{asking.kind === 'fill' ? 'Fill them' : asking.kind === 'winners' ? 'Change it' : asking.on ? 'Count them' : 'Stop counting them'}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         )}
       </AlertDialog>
     </>
+  )
+}
+
+/** The picker with its own Save, which shows only once something differs from what is saved */
+function WinnersRule({ saved, busy, fixed, onSave }: { saved: MomentsChoice; busy: boolean; fixed: boolean; onSave: (to: MomentsChoice) => void }) {
+  const [choice, setChoice] = useState(saved)
+  const changed = choice.everyScore !== saved.everyScore || choice.moments.join() !== saved.moments.join()
+  return (
+    <div className="space-y-2 border-b border-rule pb-3">
+      <MomentsPicker value={fixed ? saved : choice} onChange={setChoice} disabled={busy || fixed} />
+      {changed && !fixed && <Button disabled={busy} aria-label="Save when winners are picked" onClick={() => onSave(choice)}>{busy ? 'Saving…' : 'Save'}</Button>}
+    </div>
   )
 }
 

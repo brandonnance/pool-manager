@@ -2275,6 +2275,7 @@ export type Database = {
           row_numbers: number[] | null
           scores_synced_at: string | null
           scoring_mode: string | null
+          win_moments: string[]
         }
         Insert: {
           col_numbers?: number[] | null
@@ -2296,6 +2297,7 @@ export type Database = {
           row_numbers?: number[] | null
           scores_synced_at?: string | null
           scoring_mode?: string | null
+          win_moments?: string[]
         }
         Update: {
           col_numbers?: number[] | null
@@ -2317,6 +2319,7 @@ export type Database = {
           row_numbers?: number[] | null
           scores_synced_at?: string | null
           scoring_mode?: string | null
+          win_moments?: string[]
         }
         Relationships: [
           {

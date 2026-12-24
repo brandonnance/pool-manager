@@ -568,7 +568,6 @@ export function PlayoffContent({
               mode={mode}
               eventType={eventType}
               games={games}
-              scoringMode={null}
               poolStatus={poolStatus}
               isSuperAdmin={isSuperAdmin}
               gridSize={gridSize}

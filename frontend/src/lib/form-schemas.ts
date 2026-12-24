@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MOMENTS } from './squares/win-moments'
 
 // ============================================================================
 // Settings
@@ -37,7 +38,9 @@ export const createPoolSchema = z.object({
   // Database values (sq_pools_event_type_check). 'custom' is the bowl-season pool:
   // see lib/squares/event-types.ts
   squaresEventType: z.enum(['nfl_playoffs', 'march_madness', 'single_game', 'custom']),
-  scoringMode: z.enum(['quarter', 'score_change', 'hybrid']),
+  // One game only: see lib/squares/win-moments.ts
+  winMoments: z.array(z.enum(MOMENTS)),
+  everyScore: z.boolean(),
   gridSize: z.union([z.literal(5), z.literal(10)]),
   gameName: z.string().trim().optional().or(z.literal('')),
   homeTeam: z.string().trim().optional().or(z.literal('')),

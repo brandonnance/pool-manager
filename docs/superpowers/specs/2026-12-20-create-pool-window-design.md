@@ -61,10 +61,9 @@ available card goes to step 2. Step 1 always shows, even if only one type is on.
   stays as it is today.
 - **Squares only, "Which games?"**: NFL playoffs (13 games), March Madness (63 games), One game
   (Super Bowl and the like), College football (the playoff, or every bowl too). For One game: the
-  game's name, the two teams (optional, can be set later), and how winners are picked: after each
-  quarter, every score, or both. That last one is a single dropdown with `After each quarter` already
-  chosen (2026-12-23: three cards made the one-game step too busy). It is asked here because it cannot
-  be changed later.
+  game's name, the two teams (optional, can be set later), and when a winner is
+  picked: tap Q1, Half, Q3 (the final always counts), plus a checkbox for every score. See
+  `2026-12-23-squares-pick-the-moments-design.md`; it can be changed on Settings until the game starts.
 - Bowl Buster and Desperation keep their one line saying the schedule loads from ESPN afterward.
 - **Reverse scoring** leaves this window. New Squares pools start with it on, as today; it is
   already a switch on the pool's Settings tab.

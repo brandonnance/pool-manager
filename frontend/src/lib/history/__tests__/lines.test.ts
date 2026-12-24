@@ -44,6 +44,8 @@ describe('what each change is called', () => {
 
     ['numbers', changed('sq_pools', { numbers_locked: false }, { numbers_locked: true }), 'locked the numbers'],
     ['reverse scoring', changed('sq_pools', { reverse_scoring: true }, { reverse_scoring: false }), 'turned off reverse scoring'],
+    ['when winners are picked', changed('sq_pools', { scoring_mode: 'quarter', win_moments: ['q1', 'halftime', 'q3', 'final'] }, { win_moments: ['halftime', 'final'] }), 'set when winners are picked: halftime and the final'],
+    ['every score as well', changed('sq_pools', { scoring_mode: 'quarter', win_moments: ['final'] }, { scoring_mode: 'score_change' }), 'set when winners are picked: every score and the final'],
     ['the public address', changed('sq_pools', { public_slug: 'a' }, { public_slug: 'b' }), 'changed the public address'],
     ['a typed score', changed('sq_games', { home_team: 'Chiefs', away_team: 'Bills', home_score: 0, away_score: 0 }, { home_score: 24, away_score: 17 }), 'changed the score of Bills at Chiefs to 17–24'],
     ['a typed final', changed('sq_games', { home_team: 'Chiefs', away_team: 'Bills', status: 'in_progress', home_score: 0, away_score: 0 }, { status: 'final', home_score: 24, away_score: 17 }), 'marked Bills at Chiefs final, 17–24'],

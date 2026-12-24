@@ -11,16 +11,44 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { replaceGameWinners, type WinnerInsert } from '@/lib/squares/winners'
 import { addScoreChange, markGameFinal, reopenGame } from '@/lib/squares/score-changes'
+import { cn } from '@/lib/utils'
 import { winnersForScore } from '@/lib/squares/game-winners'
 import { type GridSize } from '@/lib/squares/grid-size'
 import { validateScoreChange, validateScoreValue, validateStageProgression } from '@/lib/squares'
+import { MOMENT_LABEL, scoreAt, winMoments as readMoments, type Moment } from '@/lib/squares/win-moments'
 import type { SqGame, SqWinner, ScoreChange } from './types'
+
+type Typed = Record<Moment, { home: string; away: string }>
+const typedScores = (game: SqGame): Typed => {
+  const text = (m: Moment) => {
+    const { home, away } = scoreAt(game, m)
+    return { home: home?.toString() ?? '', away: away?.toString() ?? '' }
+  }
+  return { q1: text('q1'), halftime: text('halftime'), q3: text('q3'), final: text('final') }
+}
+
+/** The columns a moment's score is kept in, what its row is called, and its name in an error */
+const QUARTER_FORM: Record<Moment, { column: string; row: string; name: string }> = {
+  q1: { column: 'q1_', row: 'End of Q1', name: 'Q1' },
+  halftime: { column: 'halftime_', row: 'Halftime', name: 'Halftime' },
+  q3: { column: 'q3_', row: 'End of Q3', name: 'Q3' },
+  final: { column: '', row: 'Final Score', name: 'Final' },
+}
+
+const MARKED_CLASS: Record<Moment, string> = {
+  q1: 'bg-hl-blue text-ink hover:bg-hl-blue',
+  halftime: 'bg-hl-green text-ink hover:bg-hl-green',
+  q3: 'bg-hl-orange text-ink hover:bg-hl-orange',
+  final: 'bg-hl-violet text-ink hover:bg-hl-violet',
+}
+const MARK_COLUMNS: Record<number, string> = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' }
 
 // Score Entry Component
 export function ScoreEntry({
   game,
   sqPoolId,
   scoringMode,
+  winMoments,
   reverseScoring,
   squares,
   rowNumbers,
@@ -36,6 +64,8 @@ export function ScoreEntry({
   game: SqGame
   sqPoolId: string
   scoringMode: string
+  /** From `winMoments()`: only these are asked for */
+  winMoments: Moment[]
   reverseScoring: boolean
   squares: Square[]
   rowNumbers: number[]
@@ -76,14 +106,9 @@ export function ScoreEntry({
   const [newScoreAway, setNewScoreAway] = useState('')
 
   // Quarter mode state
-  const [q1Home, setQ1Home] = useState(game.q1_home_score?.toString() ?? '')
-  const [q1Away, setQ1Away] = useState(game.q1_away_score?.toString() ?? '')
-  const [halfHome, setHalfHome] = useState(game.halftime_home_score?.toString() ?? '')
-  const [halfAway, setHalfAway] = useState(game.halftime_away_score?.toString() ?? '')
-  const [q3Home, setQ3Home] = useState(game.q3_home_score?.toString() ?? '')
-  const [q3Away, setQ3Away] = useState(game.q3_away_score?.toString() ?? '')
-  const [finalHome, setFinalHome] = useState(game.home_score?.toString() ?? '')
-  const [finalAway, setFinalAway] = useState(game.away_score?.toString() ?? '')
+  const [typed, setTyped] = useState(() => typedScores(game))
+  const type = (moment: Moment, side: 'home' | 'away', value: string) =>
+    setTyped((prev) => ({ ...prev, [moment]: { ...prev[moment], [side]: value } }))
   const [status, setStatus] = useState(game.status ?? 'scheduled')
 
   const isHybridMode = scoringMode === 'hybrid'
@@ -95,12 +120,7 @@ export function ScoreEntry({
   const lastAwayScore = lastScoreChange?.away_score ?? 0
 
   // Track which quarters are marked (for hybrid mode)
-  const quartersMarked = {
-    q1: localScoreChanges.some((sc) => sc.quarter_marker?.includes('q1')),
-    halftime: localScoreChanges.some((sc) => sc.quarter_marker?.includes('halftime')),
-    q3: localScoreChanges.some((sc) => sc.quarter_marker?.includes('q3')),
-    final: localScoreChanges.some((sc) => sc.quarter_marker?.includes('final')),
-  }
+  const isMarked = (moment: Moment) => localScoreChanges.some((sc) => sc.quarter_marker?.includes(moment))
 
   const handleOpen = () => {
     if (scoringMode === 'score_change' || scoringMode === 'hybrid') {
@@ -108,14 +128,7 @@ export function ScoreEntry({
       setNewScoreAway(lastAwayScore.toString())
     } else {
       // Quarter mode - reset to current values
-      setQ1Home(game.q1_home_score?.toString() ?? '')
-      setQ1Away(game.q1_away_score?.toString() ?? '')
-      setHalfHome(game.halftime_home_score?.toString() ?? '')
-      setHalfAway(game.halftime_away_score?.toString() ?? '')
-      setQ3Home(game.q3_home_score?.toString() ?? '')
-      setQ3Away(game.q3_away_score?.toString() ?? '')
-      setFinalHome(game.home_score?.toString() ?? '')
-      setFinalAway(game.away_score?.toString() ?? '')
+      setTyped(typedScores(game))
       setStatus(game.status ?? 'scheduled')
     }
     setError(null)
@@ -125,10 +138,27 @@ export function ScoreEntry({
   const grid = { squares, rowNumbers, colNumbers, gridSize, reverseScoring }
 
   /**
+   * The rule can change until the game starts, from another device too, and a sheet opened before that
+   * would save winners of the old rule. So every save asks first; the database freezes the rule after.
+   */
+  const ruleStillStands = async () => {
+    const { data, error: readError } = await createClient().from('sq_pools').select('scoring_mode, win_moments').eq('id', sqPoolId).single()
+    if (readError || !data) {
+      setError(`Nothing was saved (${readError?.message ?? 'the pool could not be read'}). Try again.`)
+      return false
+    }
+    if ((data.scoring_mode ?? 'quarter') === scoringMode && readMoments(data).join() === winMoments.join()) return true
+    setError('When winners are picked has changed since this page was opened. Close this window and open it again.')
+    router.refresh()
+    return false
+  }
+
+  /**
    * Save one score change with its winners and the game score: all of it or
    * none of it. The screen only shows it once the database has it.
    */
   const saveScoreChange = async (homeScore: number, awayScore: number, changeOrder: number) => {
+    if (!(await ruleStillStands())) return false
     const { error: saveError, winners: saved } = await addScoreChange(createClient(), {
       gameId: game.id,
       homeScore,
@@ -237,6 +267,10 @@ export function ScoreEntry({
 
     setIsLoading(true)
     setError(null)
+    if (!(await ruleStillStands())) {
+      setIsLoading(false)
+      return
+    }
     const { error: finalError } = await markGameFinal(createClient(), {
       gameId: game.id,
       homeScore: lastScoreChange.home_score,
@@ -285,7 +319,7 @@ export function ScoreEntry({
   }
 
   // Mark quarter winner (hybrid mode)
-  const handleMarkQuarter = async (quarter: 'q1' | 'halftime' | 'q3' | 'final') => {
+  const handleMarkQuarter = async (quarter: Moment) => {
     if (!lastScoreChange) return
     if (
       quarter === 'final' &&
@@ -298,6 +332,10 @@ export function ScoreEntry({
 
     setIsLoading(true)
     setError(null)
+    if (!(await ruleStillStands())) {
+      setIsLoading(false)
+      return
+    }
     const supabase = createClient()
 
     // Build new quarter_marker array by appending to existing (or creating new array)
@@ -404,16 +442,13 @@ export function ScoreEntry({
     setError(null)
 
     // Validate entered scores before writing anything
-    const scoreFields: Array<[string, string]> = [
-      [q1Home, `${game.home_team ?? 'Home'} Q1 score`],
-      [q1Away, `${game.away_team ?? 'Away'} Q1 score`],
-      [halfHome, `${game.home_team ?? 'Home'} halftime score`],
-      [halfAway, `${game.away_team ?? 'Away'} halftime score`],
-      [q3Home, `${game.home_team ?? 'Home'} Q3 score`],
-      [q3Away, `${game.away_team ?? 'Away'} Q3 score`],
-      [finalHome, `${game.home_team ?? 'Home'} final score`],
-      [finalAway, `${game.away_team ?? 'Away'} final score`],
-    ]
+    const scoreFields = winMoments.flatMap((m): Array<[string, string]> => {
+      const name = m === 'q1' || m === 'q3' ? QUARTER_FORM[m].name : QUARTER_FORM[m].name.toLowerCase()
+      return [
+        [typed[m].home, `${game.home_team ?? 'Home'} ${name} score`],
+        [typed[m].away, `${game.away_team ?? 'Away'} ${name} score`],
+      ]
+    })
     for (const [value, label] of scoreFields) {
       if (value === '') continue
       const result = validateScoreValue(parseInt(value, 10), label)
@@ -424,36 +459,35 @@ export function ScoreEntry({
     }
 
     // Cumulative scores: each stage must be >= the previous one
-    const stage = (home: string, away: string, label: string) =>
-      home !== '' && away !== ''
-        ? { label, home: parseInt(home, 10), away: parseInt(away, 10) }
-        : null
-    const progression = validateStageProgression([
-      stage(q1Home, q1Away, 'Q1'),
-      stage(halfHome, halfAway, 'Halftime'),
-      stage(q3Home, q3Away, 'Q3'),
-      stage(finalHome, finalAway, 'Final'),
-    ])
+    const entered = winMoments.flatMap((moment) => {
+      const { home, away } = typed[moment]
+      return home !== '' && away !== '' ? [{ moment, label: QUARTER_FORM[moment].name, home: parseInt(home, 10), away: parseInt(away, 10) }] : []
+    })
+    const progression = validateStageProgression(entered)
     if (!progression.isValid) {
       setError(progression.error)
       return
     }
 
+    // The final always counts, so a final game with no final score would end with no final winner
+    if (status === 'final' && !entered.some((e) => e.moment === 'final')) {
+      setError('Type the final score before marking the game final.')
+      return
+    }
+
     setIsLoading(true)
+    if (!(await ruleStillStands())) {
+      setIsLoading(false)
+      return
+    }
 
     const supabase = createClient()
 
-    // Update game with quarter scores
-    const updates: Record<string, unknown> = {
-      status,
-      q1_home_score: q1Home !== '' ? parseInt(q1Home, 10) : null,
-      q1_away_score: q1Away !== '' ? parseInt(q1Away, 10) : null,
-      halftime_home_score: halfHome !== '' ? parseInt(halfHome, 10) : null,
-      halftime_away_score: halfAway !== '' ? parseInt(halfAway, 10) : null,
-      q3_home_score: q3Home !== '' ? parseInt(q3Home, 10) : null,
-      q3_away_score: q3Away !== '' ? parseInt(q3Away, 10) : null,
-      home_score: finalHome !== '' ? parseInt(finalHome, 10) : null,
-      away_score: finalAway !== '' ? parseInt(finalAway, 10) : null,
+    // Only the moments that count are on the form, so only they are written
+    const updates: Record<string, unknown> = { status }
+    for (const m of winMoments) {
+      updates[`${QUARTER_FORM[m].column}home_score`] = typed[m].home !== '' ? parseInt(typed[m].home, 10) : null
+      updates[`${QUARTER_FORM[m].column}away_score`] = typed[m].away !== '' ? parseInt(typed[m].away, 10) : null
     }
 
     const { error: updateError } = await supabase
@@ -468,34 +502,14 @@ export function ScoreEntry({
     }
 
     // Recompute the full winner set and replace atomically (single transaction)
-    const newWinners: WinnerInsert[] = []
-
-    const collectWinner = (
-      homeScore: number,
-      awayScore: number,
-      winType: string,
-      reverseWinType: string
-    ) => {
+    const newWinners: WinnerInsert[] = entered.flatMap(({ moment, home, away }) => {
+      // The final has a winner only once the game is over; until then it is the score so far
+      if (moment === 'final' && status !== 'final') return []
+      // The saved names for the final are score_change_final and its reverse (the database allows no plain 'final')
+      const name = moment === 'final' ? 'score_change_final' : moment
       // With reverse scoring on, a same-digit score is two wins for the one square
-      newWinners.push(
-        ...winnersForScore({ home: homeScore, away: awayScore }, grid, { forward: winType, reverse: reverseWinType })
-      )
-    }
-
-    // Calculate winners for each quarter that has scores
-    if (q1Home !== '' && q1Away !== '') {
-      collectWinner(parseInt(q1Home, 10), parseInt(q1Away, 10), 'q1', 'q1_reverse')
-    }
-    if (halfHome !== '' && halfAway !== '') {
-      collectWinner(parseInt(halfHome, 10), parseInt(halfAway, 10), 'halftime', 'halftime_reverse')
-    }
-    if (q3Home !== '' && q3Away !== '') {
-      collectWinner(parseInt(q3Home, 10), parseInt(q3Away, 10), 'q3', 'q3_reverse')
-    }
-    if (status === 'final' && finalHome !== '' && finalAway !== '') {
-      // Use score_change_final types (DB constraint doesn't allow 'final'/'final_reverse')
-      collectWinner(parseInt(finalHome, 10), parseInt(finalAway, 10), 'score_change_final', 'score_change_final_reverse')
-    }
+      return winnersForScore({ home, away }, grid, { forward: name, reverse: `${name}_reverse` })
+    })
 
     const { error: winnersError } = await replaceGameWinners(supabase, game.id, newWinners)
     if (winnersError) {
@@ -552,93 +566,34 @@ export function ScoreEntry({
                 <div className="text-center text-xs text-muted-foreground truncate">{game.home_team}</div>
               </div>
 
-              {/* Q1 */}
-              <div>
-                <Label className="text-sm font-medium mb-2 block">End of Q1</Label>
-                <div className="grid grid-cols-3 gap-2 items-center">
-                  <Input
-                    type="number"
-                    min="0"
-                    value={q1Away}
-                    onChange={(e) => setQ1Away(e.target.value)}
-                    className="text-center"
-                  />
-                  <div className="text-center text-muted-foreground text-sm">-</div>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={q1Home}
-                    onChange={(e) => setQ1Home(e.target.value)}
-                    className="text-center"
-                  />
-                </div>
-              </div>
-
-              {/* Halftime */}
-              <div>
-                <Label className="text-sm font-medium mb-2 block">Halftime</Label>
-                <div className="grid grid-cols-3 gap-2 items-center">
-                  <Input
-                    type="number"
-                    min="0"
-                    value={halfAway}
-                    onChange={(e) => setHalfAway(e.target.value)}
-                    className="text-center"
-                  />
-                  <div className="text-center text-muted-foreground text-sm">-</div>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={halfHome}
-                    onChange={(e) => setHalfHome(e.target.value)}
-                    className="text-center"
-                  />
-                </div>
-              </div>
-
-              {/* Q3 */}
-              <div>
-                <Label className="text-sm font-medium mb-2 block">End of Q3</Label>
-                <div className="grid grid-cols-3 gap-2 items-center">
-                  <Input
-                    type="number"
-                    min="0"
-                    value={q3Away}
-                    onChange={(e) => setQ3Away(e.target.value)}
-                    className="text-center"
-                  />
-                  <div className="text-center text-muted-foreground text-sm">-</div>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={q3Home}
-                    onChange={(e) => setQ3Home(e.target.value)}
-                    className="text-center"
-                  />
-                </div>
-              </div>
-
-              {/* Final */}
-              <div>
-                <Label className="text-sm font-medium mb-2 block">Final Score</Label>
-                <div className="grid grid-cols-3 gap-2 items-center">
-                  <Input
-                    type="number"
-                    min="0"
-                    value={finalAway}
-                    onChange={(e) => setFinalAway(e.target.value)}
-                    className="text-center text-lg font-bold"
-                  />
-                  <div className="text-center text-muted-foreground">-</div>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={finalHome}
-                    onChange={(e) => setFinalHome(e.target.value)}
-                    className="text-center text-lg font-bold"
-                  />
-                </div>
-              </div>
+              {winMoments.map((m) => {
+                const boxClass = m === 'final' ? 'text-center text-lg font-bold' : 'text-center'
+                const { row } = QUARTER_FORM[m]
+                return (
+                  <div key={m}>
+                    <Label className="text-sm font-medium mb-2 block">{row}</Label>
+                    <div className="grid grid-cols-3 gap-2 items-center">
+                      <Input
+                        type="number"
+                        min="0"
+                        aria-label={`${game.away_team ?? 'Away'}, ${row}`}
+                        value={typed[m].away}
+                        onChange={(e) => type(m, 'away', e.target.value)}
+                        className={boxClass}
+                      />
+                      <div className="text-center text-muted-foreground text-sm">-</div>
+                      <Input
+                        type="number"
+                        min="0"
+                        aria-label={`${game.home_team ?? 'Home'}, ${row}`}
+                        value={typed[m].home}
+                        onChange={(e) => type(m, 'home', e.target.value)}
+                        className={boxClass}
+                      />
+                    </div>
+                  </div>
+                )
+              })}
 
               {/* Status */}
               <div className="space-y-2 pt-2">
@@ -750,47 +705,25 @@ export function ScoreEntry({
                 <div className="text-xs text-muted-foreground mb-2">
                   Current score ({lastAwayScore}-{lastHomeScore}) will be marked as quarter winner
                 </div>
-                <div className="grid grid-cols-4 gap-2">
-                  <Button
-                    type="button"
-                    onClick={() => handleMarkQuarter('q1')}
-                    disabled={isLoading || quartersMarked.q1}
-                    variant={quartersMarked.q1 ? 'default' : 'outline'}
-                    size="sm"
-                    className={quartersMarked.q1 ? 'bg-hl-blue text-ink hover:bg-hl-blue' : ''}
-                  >
-                    {quartersMarked.q1 ? '✓ Q1' : 'Q1'}
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => handleMarkQuarter('halftime')}
-                    disabled={isLoading || quartersMarked.halftime || !quartersMarked.q1}
-                    variant={quartersMarked.halftime ? 'default' : 'outline'}
-                    size="sm"
-                    className={quartersMarked.halftime ? 'bg-hl-green text-ink hover:bg-hl-green' : ''}
-                  >
-                    {quartersMarked.halftime ? '✓ Half' : 'Half'}
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => handleMarkQuarter('q3')}
-                    disabled={isLoading || quartersMarked.q3 || !quartersMarked.halftime}
-                    variant={quartersMarked.q3 ? 'default' : 'outline'}
-                    size="sm"
-                    className={quartersMarked.q3 ? 'bg-hl-orange text-ink hover:bg-hl-orange' : ''}
-                  >
-                    {quartersMarked.q3 ? '✓ Q3' : 'Q3'}
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => handleMarkQuarter('final')}
-                    disabled={isLoading || quartersMarked.final || !quartersMarked.q3}
-                    variant={quartersMarked.final ? 'default' : 'outline'}
-                    size="sm"
-                    className={quartersMarked.final ? 'bg-hl-violet text-ink hover:bg-hl-violet' : ''}
-                  >
-                    {quartersMarked.final ? '✓ Final' : 'Final'}
-                  </Button>
+                <div className={cn('grid gap-2', MARK_COLUMNS[winMoments.length])}>
+                  {winMoments.map((m, i) => {
+                    const marked = isMarked(m)
+                    // In game order: each waits for the one before it that counts
+                    const waiting = i > 0 && !isMarked(winMoments[i - 1])
+                    return (
+                      <Button
+                        key={m}
+                        type="button"
+                        onClick={() => handleMarkQuarter(m)}
+                        disabled={isLoading || marked || waiting}
+                        variant={marked ? 'default' : 'outline'}
+                        size="sm"
+                        className={marked ? MARKED_CLASS[m] : ''}
+                      >
+                        {marked ? `✓ ${MOMENT_LABEL[m]}` : MOMENT_LABEL[m]}
+                      </Button>
+                    )
+                  })}
                 </div>
               </div>
             )}

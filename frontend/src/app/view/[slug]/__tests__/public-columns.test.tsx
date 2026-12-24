@@ -75,6 +75,7 @@ beforeEach(() => {
       col_numbers: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
       mode: 'full_playoff',
       scoring_mode: 'score_change',
+      win_moments: ['q1', 'halftime', 'q3', 'final'],
       reverse_scoring: false,
       event_type: 'custom',
       grid_size: 10,
@@ -100,6 +101,7 @@ describe('the public squares page names the columns it reads', () => {
   it('asks for exactly the columns the page and its live components use', async () => {
     await PublicViewPage({ params })
 
+    expect(columns(selects.sq_pools[0])).toEqual(expect.arrayContaining(['scoring_mode', 'win_moments', 'grid_size']))
     expect(columns(selects.sq_games[0])).toEqual([
       'id', 'game_name', 'home_team', 'away_team',
       'home_score', 'away_score',

@@ -1,5 +1,6 @@
+import { cloneElement } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 
 /**
  * The public page's winners and score-change subscriptions are filtered on the
@@ -8,13 +9,17 @@ import { cleanup, render } from '@testing-library/react'
 
 const bindings: Array<{ channel: string; config: Record<string, unknown> }> = []
 const removed: string[] = []
+let onGame: (payload: unknown) => void = () => {}
+const refresh = vi.fn()
+const router = { refresh }
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     channel: (name: string) => {
       const channel = {
         name,
-        on: (_type: string, config: Record<string, unknown>) => {
+        on: (_type: string, config: Record<string, unknown>, handler: (payload: unknown) => void) => {
+          if (config.table === 'sq_games') onGame = handler
           bindings.push({ channel: name, config })
           return channel
         },
@@ -27,7 +32,7 @@ vi.mock('@supabase/supabase-js', () => ({
     },
   }),
 }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('@/hooks/use-score-refresh', () => ({ useScoreRefresh: vi.fn() }))
 
 import { PublicRealtimeGames } from '../public-realtime-games'
@@ -74,6 +79,7 @@ function gamesList(ids: string[], refreshesScores?: boolean) {
       gridSize={10}
       reverseScoring={false}
       scoringMode="score_change"
+      winMoments={['final']}
       eventType="nfl_playoffs"
       refreshesScores={refreshesScores}
     />
@@ -109,6 +115,21 @@ beforeEach(() => {
   vi.mocked(useScoreRefresh).mockClear()
 })
 afterEach(cleanup)
+
+describe('when a one-game pool kicks off', () => {
+  it('the page reads the rule again: it could change until now', () => {
+    vi.useFakeTimers()
+    refresh.mockClear()
+    render(cloneElement(gamesList(['g1']), { initialGames: [{ ...game('g1'), round: 'single_game' }] }))
+    act(() => onGame({ eventType: 'UPDATE', new: { ...game('g1'), round: 'single_game', status: 'in_progress' } }))
+    act(() => { vi.advanceTimersByTime(2000) })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    act(() => onGame({ eventType: 'UPDATE', new: { ...game('g1'), round: 'single_game', status: 'in_progress', home_score: 7 } }))
+    act(() => { vi.advanceTimersByTime(2000) })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+  })
+})
 
 describe('public squares realtime filters', () => {
   it('games list: winners and score changes arrive for this pool only', () => {

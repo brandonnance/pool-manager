@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { GridSize } from '@/lib/squares/grid-size'
+import type { Moment } from '@/lib/squares/win-moments'
 
 /** Each screen that scores, marks or fills a grid does it by the pool's own size. */
 
@@ -27,6 +28,7 @@ beforeEach(() => {
   const done = Promise.resolve({ data: [], error: null })
   const query: Record<string, unknown> = { then: done.then.bind(done) }
   for (const step of ['select', 'eq', 'not', 'in', 'order', 'update']) query[step] = () => query
+  query.single = async () => ({ data: { scoring_mode: 'quarter', win_moments: ALL }, error: null })
   query.insert = (rows: never) => { inserted.push(rows); return done }
   const channel = { on: () => channel, subscribe: () => channel }
   makeClient.current = () => ({
@@ -35,6 +37,7 @@ beforeEach(() => {
   })
 })
 
+const ALL: Moment[] = ['q1', 'halftime', 'q3', 'final']
 const ROWS = [7, 2, 0, 9, 4, 1, 8, 3, 6, 5]
 const COLS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 const grid = (size: GridSize) => Array.from({ length: size * size }, (_, i) => {
@@ -67,7 +70,7 @@ describe.each([
   })
 
   it('marks who is winning now on the commissioner\'s grid, one game', async () => {
-    render(<SingleGameContent {...pool(size)} mode="single_game" scoringMode="quarter" scoreChanges={[]} />)
+    render(<SingleGameContent {...pool(size)} mode="single_game" scoringMode="quarter" winMoments={ALL} scoreChanges={[]} />)
     await open(/Grid/)
     expect(liveNames()).toEqual(names)
   })
@@ -79,7 +82,7 @@ describe.each([
 
   it.each(['nfl_playoffs', 'custom'])('names who is winning now on the public list of games (%s)', (eventType) => {
     const round = eventType === 'custom' ? 'cfb_bowl' : 'wild_card'
-    render(<PublicRealtimeGames {...publicPool(size)} initialGames={[game({ round })]} initialScoreChanges={[]} scoringMode={null} eventType={eventType} numbersLocked />)
+    render(<PublicRealtimeGames {...publicPool(size)} initialGames={[game({ round })]} initialScoreChanges={[]} scoringMode={null} winMoments={ALL} eventType={eventType} numbersLocked />)
     for (const name of names) expect(screen.getAllByText(new RegExp(name)).length).toBeGreaterThan(0)
   })
 
@@ -100,7 +103,7 @@ describe.each([
   })
 
   it('hands its size to the score sheet of one game', async () => {
-    render(<SingleGameContent {...pool(size)} mode="single_game" scoringMode="quarter" scoreChanges={[]} />)
+    render(<SingleGameContent {...pool(size)} mode="single_game" scoringMode="quarter" winMoments={ALL} scoreChanges={[]} />)
     await userEvent.click((await open(/Games/)).getByRole('button', { name: 'Enter Scores' }))
     const dialog = within(await screen.findByRole('dialog'))
     const [away, home] = dialog.getAllByRole('spinbutton')
@@ -116,7 +119,7 @@ describe.each([
 
   it.each(['many games', 'one game'])('fills only its own squares with made-up names (%s)', async (kind) => {
     const draft = { ...pool(size), numbersLocked: false, rowNumbers: null, colNumbers: null, squares: [], poolStatus: 'draft', isSuperAdmin: true }
-    render(kind === 'many games' ? <PlayoffContent {...draft} /> : <SingleGameContent {...draft} mode="single_game" scoringMode="quarter" scoreChanges={[]} />)
+    render(kind === 'many games' ? <PlayoffContent {...draft} /> : <SingleGameContent {...draft} mode="single_game" scoringMode="quarter" winMoments={ALL} scoreChanges={[]} />)
     await userEvent.click((await open(/Settings/)).getByRole('button', { name: /made-up names/i }))
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^Fill/ }))
     await waitFor(() => expect(inserted).toHaveLength(1))
@@ -125,7 +128,7 @@ describe.each([
 
   it.each(['many games', 'one game'])('Select All Available takes only its own squares (%s)', async (kind) => {
     const draft = { ...pool(size), numbersLocked: false, rowNumbers: null, colNumbers: null, squares: [], poolStatus: 'draft' }
-    render(kind === 'many games' ? <PlayoffContent {...draft} /> : <SingleGameContent {...draft} mode="single_game" scoringMode="quarter" scoreChanges={[]} />)
+    render(kind === 'many games' ? <PlayoffContent {...draft} /> : <SingleGameContent {...draft} mode="single_game" scoringMode="quarter" winMoments={ALL} scoreChanges={[]} />)
     await userEvent.click((await open(/Grid/)).getByRole('button', { name: 'Add people' }))
     const dialog = within(await screen.findByRole('dialog'))
     fireEvent.change(dialog.getByLabelText(/participant name/i), { target: { value: 'Pat' } })
@@ -133,5 +136,31 @@ describe.each([
     await userEvent.click(dialog.getByRole('button', { name: new RegExp(`^Assign ${size * size} `) }))
     await waitFor(() => expect(inserted).toHaveLength(1))
     expect(filled()).toEqual(everySquare)
+  })
+})
+
+describe('the public page of one game says when winners are picked', () => {
+  const show = (scoringMode: string, winMoments: Moment[], over = {}) => render(
+    <PublicRealtimeGames {...publicPool(10)} initialGames={[game({ round: 'single_game', home_score: null, away_score: null, status: 'scheduled', ...over })]} initialScoreChanges={[]} scoringMode={scoringMode} winMoments={winMoments} eventType="single_game" numbersLocked />
+  )
+  it('in words, with a box for each quarter that counts', () => {
+    show('quarter', ['halftime', 'final'])
+    expect(screen.getByText('Winners: halftime and the final')).toBeInTheDocument()
+    expect(screen.getByTestId('moments')).toHaveTextContent('Half- - -Final- - -')
+  })
+  it('just the final: no row of boxes, and a game under way is not called final', () => {
+    show('quarter', ['final'], { home_score: 7, away_score: 3, status: 'in_progress' })
+    expect(screen.getByText('Winners: the final')).toBeInTheDocument()
+    expect(screen.queryByTestId('moments')).not.toBeInTheDocument()
+    expect(screen.queryByText('Final')).not.toBeInTheDocument()
+    expect(screen.getByText('P03')).toBeInTheDocument()
+  })
+  it('every score', () => {
+    show('score_change', ['final'])
+    expect(screen.getByText('Winners: every score and the final')).toBeInTheDocument()
+  })
+  it('a pool of many games says nothing about it', () => {
+    render(<PublicRealtimeGames {...publicPool(10)} initialScoreChanges={[]} scoringMode={null} winMoments={ALL} eventType="nfl_playoffs" numbersLocked />)
+    expect(screen.queryByText(/^Winners:/)).not.toBeInTheDocument()
   })
 })

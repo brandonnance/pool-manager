@@ -9,6 +9,7 @@ import { getEnabledPoolTypes, getGamesTemplateForEventType, type PoolTypes } fro
 import { formatSlugInput, generateSlugFromName, checkSlugAvailability as checkSlugAvail, type SlugTable } from '@/lib/slug'
 import { bowlSeasonYear } from '@/lib/bowl/settings'
 import { createPoolSchema, type CreatePoolValues } from '@/lib/form-schemas'
+import { MOMENTS, scoringModeFor } from '@/lib/squares/win-moments'
 import { linkPrefix, namePlaceholder, poolTypeCards, poolTypeName, type PoolTypeCard } from '@/lib/pools/pool-type-choices'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -42,7 +43,8 @@ const DEFAULTS: CreatePoolValues = {
   // Not asked in the window: a new squares pool counts reverse winners, switched on the Settings tab
   reverseScoring: true,
   squaresEventType: 'nfl_playoffs',
-  scoringMode: 'quarter',
+  winMoments: [...MOMENTS],
+  everyScore: false,
   gridSize: 10,
   gameName: '',
   homeTeam: '',
@@ -222,7 +224,9 @@ export function CreatePoolButton({ orgId, label = 'Create Pool', variant }: Crea
           mode: sqMode,
           event_type: values.squaresEventType,
           grid_size: values.gridSize,
-          scoring_mode: values.squaresEventType === 'single_game' ? values.scoringMode : null,
+          ...(values.squaresEventType === 'single_game'
+            ? { scoring_mode: scoringModeFor(values.winMoments, values.everyScore), win_moments: values.winMoments }
+            : { scoring_mode: null }),
           public_slug: values.publicSlug || null,
         })
         .select()
@@ -264,7 +268,7 @@ export function CreatePoolButton({ orgId, label = 'Create Pool', variant }: Crea
             away_team: values.awayTeam || 'TBD',
             round: 'single_game',
             display_order: 1,
-            pays_halftime: values.scoringMode === 'quarter' || values.scoringMode === 'hybrid',
+            pays_halftime: values.winMoments.includes('halftime'),
             status: 'scheduled',
           })
         if (gameError) {

@@ -46,6 +46,7 @@ import { squaresFormatLabel } from '@/lib/squares/labels'
 import { isBowlSeason, refreshesScoresOnView } from '@/lib/squares/event-types'
 import { isIncluded, postseasonKind } from '@/lib/squares/bowl-season'
 import { toGridSize } from '@/lib/squares/grid-size'
+import { countsEveryScore, winMoments } from '@/lib/squares/win-moments'
 import { refreshBowlSeasonScoresSafely } from '@/lib/squares/refresh-scores'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -107,6 +108,7 @@ export default async function PublicViewPage({ params }: PageProps) {
       grid_size,
       mode,
       scoring_mode,
+      win_moments,
       reverse_scoring,
       event_type
     `)
@@ -215,7 +217,7 @@ export default async function PublicViewPage({ params }: PageProps) {
       winners = winnersData ?? []
 
       // Fetch score changes for score_change and hybrid modes
-      if (sqPool.scoring_mode === 'score_change' || sqPool.scoring_mode === 'hybrid') {
+      if (countsEveryScore(sqPool.scoring_mode)) {
         const { data: scoreChangesData } = await supabase
           .from('sq_score_changes')
           .select('id, sq_game_id, home_score, away_score, change_order, quarter_marker')
@@ -325,6 +327,7 @@ export default async function PublicViewPage({ params }: PageProps) {
             gridSize={toGridSize(sqPool.grid_size)}
             reverseScoring={sqPool.reverse_scoring ?? false}
             scoringMode={sqPool.scoring_mode}
+            winMoments={winMoments(sqPool)}
             eventType={sqPool.event_type ?? 'nfl_playoffs'}
             numbersLocked={sqPool.numbers_locked ?? false}
             refreshesScores={refreshesScores}

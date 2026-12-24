@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
+import { countsEveryScore } from '@/lib/squares/win-moments'
 
 /**
  * Squares pool data fetching.
@@ -89,7 +90,7 @@ export async function getSquaresData(
     sqWinnersData = winners ?? []
 
     // Get score changes (for single_game mode with score_change or hybrid scoring)
-    if (sqPool.mode === 'single_game' && (sqPool.scoring_mode === 'score_change' || sqPool.scoring_mode === 'hybrid')) {
+    if (sqPool.mode === 'single_game' && countsEveryScore(sqPool.scoring_mode)) {
       const { data: scoreChanges } = await supabase
         .from('sq_score_changes')
         .select('*')
