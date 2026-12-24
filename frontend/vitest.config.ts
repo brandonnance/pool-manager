@@ -9,12 +9,19 @@ process.env.TZ = 'America/Chicago'
 export default defineConfig({
   plugins: [react()],
   test: {
-    environment: 'jsdom',
     globals: true,
     // Every deploy waits on these tests (vercel.json), and its machine is slower than ours
     testTimeout: 20_000,
     setupFiles: ['./src/__tests__/setup.ts'],
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    // A .tsx test draws a screen and gets a browser (jsdom); a .ts test is rules or server code and gets
+    // plain Node, which starts far faster. A .ts test that needs a browser: name it .tsx.
+    projects: [
+      {
+        extends: true,
+        test: { name: 'screens', environment: 'jsdom', include: ['src/**/*.{test,spec}.tsx'], setupFiles: ['./src/__tests__/setup-browser.ts'] },
+      },
+      { extends: true, test: { name: 'rules', environment: 'node', include: ['src/**/*.{test,spec}.ts'] } },
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
